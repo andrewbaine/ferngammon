@@ -1,0 +1,78 @@
+/* Full expansion of a position: every legal successor of all 21 rolls, which
+ * is what one Bellman backup needs.
+ *
+ *   V(s) = sum over rolls of w * max over the roll's plays of -V(successor)
+ *
+ * states holds each distinct successor once, ready to evaluate as a batch.
+ * Each roll has a range of plays, and idx maps a play to its state. A roll with
+ * no legal play has one play, the pass, so every roll has at least one. */
+#ifndef FERN_EXPAND_H
+#define FERN_EXPAND_H
+
+#include <stddef.h>
+
+#include "state.h"
+
+/* A play of a roll is fixed by which checkers take which dice. A double shares
+ * 4 steps among 15 checkers, so at most C(18,4) = 3060 plays. A non-double
+ * gives each die to one of 15 checkers, plus a second route for each checker
+ * that takes both, so at most 240. */
+enum {
+    ROLLS = 21,
+    ROLL_PLAYS_MAX = 3060,
+    PLAYS_MAX = 15 * 240 + 6 * ROLL_PLAYS_MAX,
+    EXPAND_TABLE_BITS = 16,
+    EXPAND_TABLE_SIZE = 1 << EXPAND_TABLE_BITS
+};
+
+typedef struct {
+    GameState states[PLAYS_MAX]; /* the distinct successors */
+    int nstates;
+    uint16_t roll_start[ROLLS + 1]; /* a roll's plays, as a range of idx */
+    uint16_t idx[PLAYS_MAX];        /* play to index in states */
+    uint32_t path[PLAYS_MAX];       /* how the play is made; see expand.c */
+
+    /* Working storage. */
+    GameState leaves[ROLL_PLAYS_MAX];
+    uint32_t leaf_paths[ROLL_PLAYS_MAX];
+    uint8_t seen_in_roll[PLAYS_MAX];
+    uint32_t table[EXPAND_TABLE_SIZE];
+    uint32_t generation;
+} Expansion;
+
+/* An Expansion is over a megabyte, so it lives on the heap and gets reused. */
+Expansion *expansion_new(void);
+void expansion_free(Expansion *e);
+
+/* Rolls are numbered 0..20, in the order 11, 21, 22, 31, ..., 66. The order of
+ * the dice does not matter. */
+int roll_index(int d1, int d2);
+
+void expand(const GameState *s, Expansion *e);
+
+/* Expands one roll, for when no backup is wanted. The result reads as expand's
+ * does, except that the other rolls have no plays. */
+void expand_roll(const GameState *s, int roll, Expansion *e);
+
+static inline int roll_plays(const Expansion *e, int roll) {
+    return e->roll_start[roll + 1] - e->roll_start[roll];
+}
+
+/* The index in states of play i of a roll. */
+static inline int roll_state_index(const Expansion *e, int roll, int i) {
+    return e->idx[e->roll_start[roll] + i];
+}
+
+static inline const GameState *roll_state(const Expansion *e, int roll, int i) {
+    return &e->states[roll_state_index(e, roll, i)];
+}
+
+/* True if this roll's only play is to pass. The roll must have been expanded. */
+bool roll_passes(const Expansion *e, int roll);
+
+/* Writes play i of a roll in standard notation, such as "bar/22 13/8*", or an
+ * empty string for a pass. parent is the state that was expanded. */
+void play_format(const Expansion *e, const GameState *parent, int roll, int i,
+                 char *buf, size_t size);
+
+#endif
