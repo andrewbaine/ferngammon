@@ -1,4 +1,5 @@
 #include "expand.h"
+#include "log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -241,7 +242,7 @@ static void flush_roll(Search *q, int roll, int *nplays) {
 Expansion *expansion_new(void) {
     Expansion *e = aligned_alloc(alignof(Expansion), sizeof *e);
     if (e == NULL) {
-        fputs("out of memory\n", stderr);
+        log_line(stderr, "out of memory");
         abort();
     }
     memset(e->table, 0, sizeof e->table);
@@ -411,4 +412,255 @@ void play_format(const Expansion *e, const GameState *parent, int roll, int i,
         if (dst > 0)
             c[dst] = hit ? 1 : (int8_t)(c[dst] + 1);
     }
+}
+
+/* Parsing a play. The text becomes a list of moves, each a source, a
+ * destination and whether a hit was marked there. A search then makes the
+ * moves in every order and with every split of the dice, and each position
+ * it reaches is looked up among the roll's plays. */
+enum { PARSE_MOVES_MAX = 4 };
+
+typedef struct {
+    int8_t src, dst; /* dst 0 is off */
+    bool hit;        /* "*" was written at dst */
+} ParsedMove;
+
+typedef struct {
+    const Expansion *e;
+    const GameState *parent;
+    int roll;
+    ParsedMove moves[PARSE_MOVES_MAX];
+    int nmoves;
+    int dice[4];
+    int ndice;
+    int found;     /* the play, or -1 */
+    int found_bar; /* the opponent's bar after it: fewer is fewer hits */
+    bool ambiguous;
+    int most_dice; /* the most dice any reading used */
+} Parse;
+
+static bool word_is(const char *s, size_t n, const char *word) {
+    if (strlen(word) != n)
+        return false;
+    for (size_t i = 0; i < n; i++)
+        if ((s[i] | 0x20) != word[i])
+            return false;
+    return true;
+}
+
+/* A point: 1..25, "bar" or "b" for 25, "off", "o" or 0 for off. Returns -1
+ * if there is none at *p. */
+static int parse_point(const char **p) {
+    const char *s = *p;
+    size_t n = 0;
+    while (s[n] >= '0' && s[n] <= '9' && n < 3)
+        n++;
+    if (n > 0) {
+        if (n > 2)
+            return -1;
+        *p = s + n;
+        int v = s[0] - '0';
+        if (n == 2)
+            v = v * 10 + s[1] - '0';
+        return v <= BAR ? v : -1;
+    }
+    while (((s[n] | 0x20) >= 'a' && (s[n] | 0x20) <= 'z'))
+        n++;
+    *p = s + n;
+    if (word_is(s, n, "bar") || word_is(s, n, "b"))
+        return BAR;
+    if (word_is(s, n, "off") || word_is(s, n, "o"))
+        return 0;
+    return -1;
+}
+
+/* Splits text into moves. Returns NULL or what is wrong. */
+static const char *parse_moves(Parse *q, const char *text) {
+    const char *p = text;
+    q->nmoves = 0;
+    for (;;) {
+        while (*p == ' ' || *p == ',' || *p == '\t')
+            p++;
+        if (*p == '\0')
+            return NULL;
+
+        ParsedMove chain[PARSE_MOVES_MAX];
+        int nchain = 0;
+        int src = parse_point(&p);
+        if (src < 1)
+            return "a move starts at a point, 1 to 24, or the bar";
+        while (*p == '/') {
+            p++;
+            int dst = parse_point(&p);
+            if (dst < 0 || dst == BAR)
+                return "a move ends at a point, 1 to 24, or off";
+            if (dst >= src)
+                return "a move goes from a higher point to a lower one";
+            bool hit = *p == '*';
+            if (hit && dst == 0)
+                return "nothing is hit when bearing off";
+            if (hit)
+                p++;
+            if (nchain == PARSE_MOVES_MAX)
+                return "that is more moves than the roll has";
+            chain[nchain++] = (ParsedMove){(int8_t)src, (int8_t)dst, hit};
+            if (dst == 0)
+                break;
+            src = dst;
+        }
+        if (nchain == 0)
+            return "a move is written from/to, as in 13/8";
+
+        int times = 1;
+        if (*p == '(') {
+            p++;
+            if (*p < '1' || *p > '4' || p[1] != ')')
+                return "a count is written (2), (3) or (4)";
+            times = *p - '0';
+            p += 2;
+        }
+        if (*p != '\0' && *p != ' ' && *p != ',' && *p != '\t')
+            return "moves are written as in 13/8 or bar/22*, apart";
+
+        for (int t = 0; t < times; t++)
+            for (int i = 0; i < nchain; i++) {
+                if (q->nmoves == PARSE_MOVES_MAX)
+                    return "that is more moves than the roll has";
+                q->moves[q->nmoves++] = chain[i];
+            }
+    }
+}
+
+/* All moves made: find the position among the plays. */
+static void parse_finish(Parse *q, const int8_t c[BAR + 1], int ndice) {
+    if (ndice > q->most_dice)
+        q->most_dice = ndice;
+
+    GameState after = *q->parent;
+    memcpy(after.checkers, c, BAR + 1);
+    after = state_next(&after);
+    for (int i = 0; i < roll_plays(q->e, q->roll); i++) {
+        const GameState *s = roll_state(q->e, q->roll, i);
+        if (memcmp(s->checkers, after.checkers, BAR + 1) != 0)
+            continue;
+        int bar = s->checkers[BAR];
+        if (q->found < 0 || bar < q->found_bar) {
+            q->found = i;
+            q->found_bar = bar;
+            q->ambiguous = false;
+        } else if (bar == q->found_bar && i != q->found) {
+            q->ambiguous = true;
+        }
+        return;
+    }
+}
+
+static void parse_search(Parse *q, const int8_t c[BAR + 1], unsigned done,
+                         unsigned used);
+
+/* Moves the checker at "at" on toward move k's destination, one die at a
+ * time, then goes on to the other moves. */
+static void parse_step(Parse *q, const int8_t c[BAR + 1], unsigned done,
+                       unsigned used, int k, int at) {
+    const ParsedMove *m = &q->moves[k];
+    for (int d = 0; d < q->ndice; d++) {
+        if (used & (1u << d))
+            continue;
+        /* Equal dice give equal branches. */
+        bool repeat = false;
+        for (int x = 0; x < d; x++)
+            if (!(used & (1u << x)) && q->dice[x] == q->dice[d])
+                repeat = true;
+        if (repeat)
+            continue;
+
+        int to = at - q->dice[d];
+        int8_t n[BAR + 1];
+        memcpy(n, c, sizeof n);
+        n[at]--;
+        if (to <= 0) {
+            if (m->dst == 0)
+                parse_search(q, n, done | (1u << k), used | (1u << d));
+            continue;
+        }
+        if (to < m->dst || n[to] <= -2)
+            continue;
+        bool hit = n[to] == -1;
+        if (hit) {
+            n[to] = 1;
+            n[OPP_BAR]--;
+        } else {
+            n[to]++;
+        }
+        if (to == m->dst) {
+            if (m->hit && !hit)
+                continue;
+            parse_search(q, n, done | (1u << k), used | (1u << d));
+        } else {
+            parse_step(q, n, done, used | (1u << d), k, to);
+        }
+    }
+}
+
+/* Makes each move not yet done next, in turn. */
+static void parse_search(Parse *q, const int8_t c[BAR + 1], unsigned done,
+                         unsigned used) {
+    if (done == (1u << q->nmoves) - 1) {
+        int ndice = 0;
+        for (int d = 0; d < q->ndice; d++)
+            ndice += (used >> d) & 1;
+        parse_finish(q, c, ndice);
+        return;
+    }
+    for (int k = 0; k < q->nmoves; k++) {
+        if (done & (1u << k))
+            continue;
+        /* Equal moves give equal branches; take the first one left. */
+        bool repeat = false;
+        for (int x = 0; x < k; x++)
+            if (!(done & (1u << x)) && q->moves[x].src == q->moves[k].src &&
+                q->moves[x].dst == q->moves[k].dst &&
+                q->moves[x].hit == q->moves[k].hit)
+                repeat = true;
+        if (repeat || c[q->moves[k].src] <= 0)
+            continue;
+        parse_step(q, c, done, used, k, q->moves[k].src);
+    }
+}
+
+int play_parse(const Expansion *e, const GameState *parent, int roll,
+               const char *text, char *err, size_t size) {
+    Parse q = {.e = e, .parent = parent, .roll = roll, .found = -1};
+    const char *why = parse_moves(&q, text);
+
+    if (why == NULL && roll_passes(e, roll))
+        why = q.nmoves == 0 ? NULL : "there is no legal move";
+    else if (why == NULL && q.nmoves == 0)
+        why = "enter a play, such as 13/8 6/5";
+    if (why != NULL || roll_passes(e, roll)) {
+        if (why != NULL)
+            snprintf(err, size, "%s", why);
+        return why != NULL ? -1 : 0;
+    }
+
+    int hi = ROLL_DICE[roll][0], lo = ROLL_DICE[roll][1];
+    q.ndice = hi == lo ? 4 : 2;
+    for (int d = 0; d < q.ndice; d++)
+        q.dice[d] = d == 1 && hi != lo ? lo : hi;
+
+    parse_search(&q, parent->checkers, 0, 0);
+    if (q.found >= 0 && !q.ambiguous)
+        return q.found;
+
+    int need = path_nsteps(e->path[e->roll_start[roll]]);
+    if (q.found >= 0)
+        snprintf(err, size, "that can be played more than one way; give "
+                            "each step, as in 24/18/13");
+    else if (q.most_dice == 0)
+        snprintf(err, size, "that cannot be played with %d-%d", hi, lo);
+    else if (q.most_dice < need)
+        snprintf(err, size, "that leaves part of the %d-%d unplayed", hi, lo);
+    else
+        snprintf(err, size, "that is not a legal play of %d-%d", hi, lo);
+    return -1;
 }

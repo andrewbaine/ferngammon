@@ -7,11 +7,13 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 fern=${FERN:-./build/fern}
 run=$dir/run
+# Log lines start with the local time, as 2026-11-11T10:54:55-0500.
+ts='[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9][-+][0-9]\{4\} '
 
 $fern <<SCRIPT > "$dir/out1"
 # a tiny cubeful job
-set doubling on
-set gammons jacoby
+set cube use on
+set jacoby on
 set hidden 32,16
 set activation sigmoid,relu
 set episodes 6
@@ -22,23 +24,25 @@ set checkpoints $run
 train
 SCRIPT
 test -f "$run/config.json" && test -f "$run/4.net" && test -f "$run/6.net" && test -f "$run/latest.net"
-grep -q "^games        6" "$dir/out1"
-grep -q "net 32,16 sigmoid,relu:" "$dir/out1"
-grep -q '"gammons": "jacoby"' "$run/config.json"
+grep -q "^${ts}games        6" "$dir/out1"
+grep -q "net 32,16 sigmoid,relu tesauro+derived:" "$dir/out1"
+grep -q '"cube use": "on"' "$run/config.json"
+grep -q '"gammons": "on"' "$run/config.json"
+grep -q '"jacoby": "on"' "$run/config.json"
 grep -q '"hidden": \[32, 16\]' "$run/config.json"
 grep -q '"activation": \["sigmoid", "relu"\]' "$run/config.json"
 grep -q '"episodes": 6,' "$run/config.json"
 
 # The directory of a run is never reused by train.
 if printf 'set checkpoints %s\ntrain\n' "$run" | $fern 2> "$dir/err2"; then echo "expected train to refuse"; exit 1; fi
-grep -q "^line 2: $run: .*use resume" "$dir/err2"
+grep -q "^${ts}line 2: $run: .*use resume" "$dir/err2"
 
 # A finished run says so; a run extended by editing its config continues from
 # latest.net with the count it had.
 printf 'resume %s\n' "$run" | $fern | grep -q "already trained to 6 games"
 sed -i.bak 's/"episodes": 6,/"episodes": 9,/' "$run/config.json"
 $fern --exec resume "$run" > "$dir/out3"
-grep -q "loaded $run/latest.net: jacoby, net 32,16 sigmoid,relu, 6 games" "$dir/out3"
+grep -q "loaded $run/latest.net: jacoby, net 32,16 sigmoid,relu tesauro+derived, 6 games" "$dir/out3"
 grep -q "training to 9 games from 6" "$dir/out3"
 test -f "$run/9.net"
 
@@ -47,8 +51,8 @@ test -f "$run/9.net"
 mkdir "$dir/early"
 cp "$run/config.json" "$dir/early/"
 $fern <<SCRIPT > "$dir/out4"
-set doubling on
-set gammons jacoby
+set cube use on
+set jacoby on
 set episodes 2
 set threads 2
 set checkpoints $dir/fresh
@@ -62,19 +66,32 @@ printf 'set gammons off\nset episodes 1\nresume %s\n' "$run" | $fern | grep -q "
 
 # A loaded net brings its rules; training it under others is refused, as is
 # a combination that is not a game. Bad input stops a script with its line.
-if printf 'load %s/9.net\nset gammons on\nset checkpoints %s/x\ntrain\n' "$run" "$dir" | $fern > /dev/null 2> "$dir/err5"; then echo "expected a rules mismatch"; exit 1; fi
+if printf 'load %s/9.net\nset jacoby off\nset checkpoints %s/x\ntrain\n' "$run" "$dir" | $fern > /dev/null 2> "$dir/err5"; then echo "expected a rules mismatch"; exit 1; fi
 grep -q "line 4: the loaded net was trained under other rules" "$dir/err5"
 test ! -d "$dir/x"
-if printf 'set doubling off\nset gammons jacoby\nset checkpoints %s/y\ntrain\n' "$dir" | $fern 2> "$dir/err6"; then echo "expected a rules error"; exit 1; fi
-grep -q "^line 4: jacoby needs doubling on" "$dir/err6"
+if printf 'set cube use off\nset jacoby on\nset checkpoints %s/y\ntrain\n' "$dir" | $fern 2> "$dir/err6"; then echo "expected a rules error"; exit 1; fi
+grep -q "^${ts}line 4: jacoby needs the cube in use" "$dir/err6"
+if printf 'set cube use on\nset gammons off\ntui\n' | $fern 2> "$dir/err12"; then echo "expected a rules error"; exit 1; fi
+grep -q "^${ts}line 3: the cube with gammons off is not a game" "$dir/err12"
+if printf 'set cube use maybe\n' | $fern 2> "$dir/err13"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: cube use is on or off" "$dir/err13"
+if printf 'set doubling on\n' | $fern 2> "$dir/err14"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: unknown setting" "$dir/err14"
+
+# A run configured before the cube settings were renamed still resumes.
+mkdir "$dir/old"
+sed -e 's/"cube use": "on"/"doubling": "on"/' -e 's/"gammons": "on"/"gammons": "jacoby"/' \
+    -e '/"jacoby": "on"/d' "$run/config.json" > "$dir/old/config.json"
+cp "$run/latest.net" "$dir/old/"
+$fern --exec resume "$dir/old" | grep -q "already trained to 9 games"
 if printf 'set alpha 2\n' | $fern 2> "$dir/err7"; then echo "expected an error"; exit 1; fi
 if printf 'set hidden 100\nbench 1 1\n' | $fern 2> "$dir/err9"; then echo "expected an error"; exit 1; fi
-grep -q "^line 2: widths are positive multiples of 16" "$dir/err9"
+grep -q "^${ts}line 2: widths are positive multiples of 16" "$dir/err9"
 if printf 'set hidden 32,32\nset activation relu,relu,relu\nbench 1 1\n' | $fern 2> "$dir/err10"; then echo "expected an error"; exit 1; fi
-grep -q "^line 3: activation needs one entry" "$dir/err10"
-grep -q "^line 1: alpha" "$dir/err7"
+grep -q "^${ts}line 3: activation needs one entry" "$dir/err10"
+grep -q "^${ts}line 1: alpha" "$dir/err7"
 if printf 'train\n' | $fern 2> "$dir/err8"; then echo "expected an error"; exit 1; fi
-grep -q "^line 1: set checkpoints" "$dir/err8"
+grep -q "^${ts}line 1: set checkpoints" "$dir/err8"
 $fern --exec moves 4HPwATDgc/ABMA 3 1 | grep -q "^8/5 6/5$"
 $fern --exec "moves 4HPwATDgc/ABMA 3 1" | grep -q "^8/5 6/5$"
 # a script by file: resumes the run, and errors name the file
@@ -82,5 +99,58 @@ printf 'resume %s\n' "$run" > "$dir/job.fern"
 $fern "$dir/job.fern" | grep -q "already trained"
 printf 'set alpha 0.01\nset alpha x\n' > "$dir/bad.fern"
 if $fern "$dir/bad.fern" 2> "$dir/err11"; then echo "expected an error"; exit 1; fi
-grep -q "^$dir/bad.fern 2: alpha" "$dir/err11"
+grep -q "^${ts}$dir/bad.fern 2: alpha" "$dir/err11"
+# A game at the keyboard against the random mover, scripted: the list, a
+# refused play, plays in notation, the cube, and quitting. Notation is the
+# only way to give a play: a number is refused.
+printf 'set seed 4\nset cube use on\nset jacoby on\ntui\n?\n13/9\n7\n6/5 13/9\nd\n24/18 24/22\nq\nshow 4HPwATDgc/ABMA\n' |
+    $fern > "$dir/tui1"
+grep -q "X wins the opening roll$" "$dir/tui1"
+# The roll is on the panel, on the side of the board of the side on turn: X
+# rolled 41 to open, and O's 33 sits on O's side, above the bar.
+grep -q "|        Rolled 41$" "$dir/tui1"
+awk '/BAR/{below=1} /Rolled 41/{if (!below) exit 1} /^    12 11/{below=0}' "$dir/tui1"
+grep -q "|        On roll$" "$dir/tui1" # before X's double, the dice are hidden
+grep -q "^    13/9 6/5$" "$dir/tui1"
+grep -q "a move is written from/to, as in 13/8" "$dir/tui1"
+grep -q "that leaves part of the 4-1 unplayed" "$dir/tui1"
+grep -q "X plays 13/9 6/5" "$dir/tui1"
+grep -q "O plays " "$dir/tui1" # O moves by itself
+grep -q "X doubles to 2" "$dir/tui1"
+grep -q "O takes" "$dir/tui1"
+grep -q "cube 2" "$dir/tui1"
+grep -q "|        Rolled 62$" "$dir/tui1"
+grep -q "X plays 24/18 24/22" "$dir/tui1"
+! grep -q "O Roll or double\|O Take or drop\|O to play" "$dir/tui1"
+! grep -q "rolled [1-6]-[1-6]" "$dir/tui1" # no narration of the roll
+grep -q "Game abandoned" "$dir/tui1"
+grep -q "^ 13 14 15" "$dir/tui1" # the reader carries on after the game
+# Against a loaded net, O plays the net's choice. A tesauro+derived net of
+# the run above's rules: refused under other rules, and with its own, O's
+# first play is the net's best one.
+printf 'set encoding tesauro+derived\nset hidden 32\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/tpd\ntrain\n' "$dir" |
+    $fern > "$dir/tpd.out" # not straight into grep -q, which would stop train early
+grep -q "net 32 relu tesauro+derived: training to 2 games" "$dir/tpd.out"
+printf 'load %s/tpd/latest.net\nset seed 4\ntui\n13/9 6/5\nq\n' "$dir" | $fern > "$dir/tui2"
+grep -q "loaded .*: cubeless, net 32 relu tesauro+derived, 2 games" "$dir/tui2"
+grep -q "O plays " "$dir/tui2"
+if printf 'load %s/tpd/latest.net\nset cube use on\nset jacoby on\ntui\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
+grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
+grep -q '"encoding": "tesauro+derived"' "$dir/tpd/config.json"
+
+# The encodings by name: tpd is short for tesauro+derived; tesauro trains
+# and records its name; the retired table is refused, as setting and as run.
+printf 'set encoding tpd\nset encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"
+$fern "$dir/tes.fern" > "$dir/tes.out"
+grep -q "net 16 relu tesauro: training to 1 games" "$dir/tes.out"
+grep -q '"encoding": "tesauro"' "$dir/tes/config.json"
+if printf 'set encoding table\n' | $fern 2> "$dir/err16"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: encoding is tesauro+derived (or tpd) or tesauro" "$dir/err16"
+mkdir "$dir/oldtable"
+sed '/"encoding"/d' "$dir/tes/config.json" > "$dir/oldtable/config.json"
+if $fern --exec resume "$dir/oldtable" 2> "$dir/err17"; then echo "expected an error"; exit 1; fi
+grep -q "encoding: the table encoding is retired; start a new run" "$dir/err17"
+
+# A whole game, X's plays from a file.
+(printf 'set seed 7\ntui\n'; cat test/data/tui-seed7.plays) | $fern | grep -q "^  X wins 1 point.$"
 echo "smoke ok"

@@ -8,7 +8,7 @@ state layout, the cube maths, the net and the checkpoint format.
 ## Build and test
 
     make            # build/fern
-    make test       # build/test plus test/smoke.sh, about 15 s
+    make test       # build/test, the speedy goldens, test/smoke.sh; about 15 s
     make asan       # tests under ASan + UBSan
     make tsan       # tests under TSan
     make clean
@@ -29,13 +29,17 @@ state layout, the cube maths, the net and the checkpoint format.
 | Path               | Contents                                              |
 | ------------------ | ----------------------------------------------------- |
 | `src/state.*`      | `GameState`, flipping, pips, win value, gnubg IDs, diagram |
-| `src/expand.*`     | Every legal successor of one roll or all 21           |
+| `src/expand.*`     | Every legal successor of one roll or all 21; play notation |
 | `src/game.*`       | Rules variants, opening roll, cube actions, turn loop |
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
+| `src/tpd.*`        | Speedy's tesauro and tesauro+derived encodings        |
+| `src/tui.*`        | Keyboard game vs. a random mover (`tui` command)      |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
+| `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, `play`, ...) |
 | `test/test.c`      | Unit tests, invariants, golden digest                 |
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
+| `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 
 ## Invariants: do not break these
@@ -64,7 +68,20 @@ state layout, the cube maths, the net and the checkpoint format.
   to a temporary file and renamed into place. Keep that.
 - Hidden widths are positive multiples of 16 (`NET_WIDTH_STEP`), so that rows
   stay vector-aligned.
+- `calculate_half_inputs` in `src/tpd.c` is speedy's port of gnubg's
+  `CalculateHalfInputs`, kept line for line so the three can be compared.
+  Don't restyle or "clean up" it; the only change is the `held_points`
+  escapes. A change to its output fails the gnubg goldens in `test_tpd`.
+- The `Encoding` values are stored in checkpoints: `ENC_TPD` is 1 and
+  `ENC_TESAURO` 2. 0 was the retired table encoding; never reuse it. Table
+  checkpoints (`fernnet2`, or encoding 0) and runs (no `"encoding"` in
+  `config.json`) are refused with a clear message.
 - Position IDs use gnubg's format. The start position is `4HPwATDgc/ABMA`.
+
+- Every log line goes through `log_line` (`src/log.h`), which stamps it
+  with the local time: status, progress and every error or warning, on
+  stdout or stderr. Data output (`show`, `moves`, `help`) and `tui` screens
+  are not log lines. `test/smoke.sh` matches log lines with `^${ts}`.
 
 ## Style
 
@@ -80,10 +97,15 @@ state layout, the cube maths, the net and the checkpoint format.
   declarative, with no jargon padding.
 - Large scratch structures (such as `Expansion`, over 1 MB) live on the heap
   and get reused. Do not put them on the stack.
-- Keep the project dependency-free: only libc and pthreads.
+- Keep the project dependency-free: only libc and pthreads. libedit (its own
+  `histedit.h` API, not the readline one) is optional: the Makefile probes for
+  it, and the code must build and work without it (`make LIBEDIT=`) behind
+  `#ifdef FERN_LIBEDIT`.
 
 ## Tests
 
+- `test/data/successors-golden.10-games.jsonl.gz` is copied from speedy.
+  Never edit or regenerate it; a mismatch means fern's generator changed.
 - Add rule cases to `test/test.c` with the `EXPECT(state, d1, d2, "plays|...")`
   and `CHECK(cond)` macros, and register new `test_*` functions in `main`.
 - New `fern` commands or settings need a check in `test/smoke.sh`, including

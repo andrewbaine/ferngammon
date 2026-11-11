@@ -1,0 +1,18 @@
+# One hidden layer of 128, speedy's tesauro+derived encoding, no cube,
+# gammons counting, Jacoby off. relu at alpha 0.01 won a 20k-game pilot
+# against relu 0.003 and tanh 0.003 and 0.01, but diverged after 100k games
+# of the full run, which was resumed from 100000.net at 0.003 by editing
+# runs/tpd128/config.json. Start a new run at 0.003.
+set cube use off
+set gammons on
+set jacoby off
+set hidden 128
+set activation relu
+set encoding tesauro+derived
+set alpha 0.003
+set episodes 1000000
+set checkpoint-every 50000
+set threads 6
+set seed 2026
+set checkpoints runs/tpd128
+train

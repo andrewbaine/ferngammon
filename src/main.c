@@ -14,21 +14,32 @@
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
+#ifdef FERN_LIBEDIT
+#include <histedit.h>
+#endif
 
 #include "expand.h"
 #include "game.h"
 #include "net.h"
 #include "rng.h"
 #include "state.h"
+#include "tui.h"
+#include "log.h"
 
 static const char HELP[] =
     "fern                           commands from stdin, one per line\n"
     "fern <file>                    commands from a file\n"
     "fern --exec <command>          one command\n"
-    "set doubling on|off            cube in play (default off)\n"
-    "set gammons on|off|jacoby      gammons count (default on)\n"
+    "set cube use on|off            cube in play (default off)\n"
+    "set gammons on|off             gammons count (default on)\n"
+    "set jacoby on|off              gammons count only once the cube is turned\n"
+    "                               (default off; needs the cube and gammons)\n"
     "set hidden <w1,w2,...>         hidden widths, multiples of 16 (default 128,64)\n"
     "set activation <a1,a2,...>     relu|sigmoid|tanh per layer, or one for all\n"
+    "set encoding <name>            the net's input, from speedy:\n"
+    "                               tesauro+derived or tpd for short (default;\n"
+    "                               with gnubg's hand-crafted contact\n"
+    "                               features), or tesauro\n"
     "set episodes <games>           games to train to (default 100000)\n"
     "set alpha <rate>               learning rate (default 0.003)\n"
     "set threads <n>                threads for training (default: physical\n"
@@ -42,6 +53,8 @@ static const char HELP[] =
     "                               latest.net and <games>.net to checkpoints\n"
     "resume <dir>                   continue a run from its directory\n"
     "play                           a game against the net, or a random mover\n"
+    "tui                            a game at the keyboard against the loaded\n"
+    "                               net, or a random mover\n"
     "selfplay <games>               random vs random, with statistics\n"
     "bench <threads> [plies]        time training from random weights\n"
     "show <id>                      draw a position (gnubg position ID)\n"
@@ -49,12 +62,14 @@ static const char HELP[] =
     "quit\n";
 
 typedef struct {
-    bool doubling;
-    int gammons; /* 0 off, 1 on, 2 jacoby */
+    bool cube;
+    bool gammons;
+    bool jacoby;
     int layers;
     int width[NET_MAX_LAYERS];
     int nact; /* activations given: one for all layers, or one each */
     Activation act[NET_MAX_LAYERS];
+    Encoding encoding;
     long episodes;
     float alpha;
     int threads;
@@ -63,9 +78,8 @@ typedef struct {
     long checkpoint_every;
     Net *net;
     uint64_t games; /* that trained net */
+    uint64_t tui_games; /* played this session */
 } Session;
-
-enum { GAMMONS_OFF, GAMMONS_ON, GAMMONS_JACOBY };
 
 static volatile sig_atomic_t stopping;
 
@@ -82,18 +96,15 @@ static double now(void) {
 
 /* Errors are returned as messages; the caller adds the line number. */
 static const char *rules_of(const Session *s, Rules *rules) {
-    if (!s->doubling && s->gammons == GAMMONS_ON)
-        *rules = CUBELESS;
-    else if (!s->doubling && s->gammons == GAMMONS_OFF)
-        *rules = DMP;
-    else if (s->doubling && s->gammons == GAMMONS_ON)
-        *rules = CUBEFUL;
-    else if (s->doubling && s->gammons == GAMMONS_JACOBY)
-        *rules = JACOBY;
-    else if (s->doubling)
-        return "doubling on with gammons off is not a game; try jacoby";
-    else
-        return "jacoby needs doubling on; without a cube, gammons are off";
+    if (s->jacoby && !s->cube)
+        return "jacoby needs the cube in use";
+    if (s->jacoby && !s->gammons)
+        return "jacoby needs gammons on";
+    if (s->cube && !s->gammons)
+        return "the cube with gammons off is not a game; try jacoby on";
+    *rules = !s->cube    ? (s->gammons ? CUBELESS : DMP)
+             : s->jacoby ? JACOBY
+                         : CUBEFUL;
     return NULL;
 }
 
@@ -104,6 +115,7 @@ static const char *shape_of(const Session *s, NetShape *shape) {
         shape->width[k] = s->width[k];
         shape->act[k] = s->nact == 1 ? s->act[0] : s->act[k];
     }
+    shape->encoding = s->encoding;
     if (s->nact != 1 && s->nact != s->layers)
         return "activation needs one entry, or one per hidden layer";
     return shape_check(shape);
@@ -250,6 +262,24 @@ static const char *cmd_play(Session *s) {
     return NULL;
 }
 
+static const char *cmd_tui(Session *s) {
+    Rules rules;
+    const char *err = rules_of(s, &rules);
+    if (err != NULL)
+        return err;
+    /* Each game of a session gets its own dice, without disturbing the seed
+     * that a later train would use. */
+    if (s->net != NULL && s->net->rules != rules)
+        return "the loaded net was trained under other rules";
+    Rng rng = rng_seed(s->seed + 0x9e3779b97f4a7c15ULL * s->tui_games++);
+    NetPlayer *np = s->net != NULL ? net_player_new(s->net) : NULL;
+    Player o = np != NULL ? net_player(np) : (Player){0};
+    tui_play(rules, &rng, &o, stdin, stdout);
+    if (np != NULL)
+        net_player_free(np);
+    return NULL;
+}
+
 static const char *cmd_selfplay(Session *s, long games) {
     Rules rules;
     const char *err = rules_of(s, &rules);
@@ -276,7 +306,7 @@ static const char *cmd_selfplay(Session *s, long games) {
     expansion_free(e);
     double n = (double)games;
 
-    printf("%s, seed %llu, %ld games in %.2fs (%.0f games/s, %.0f plies/s)\n",
+    log_line(stdout, "%s, seed %llu, %ld games in %.2fs (%.0f games/s, %.0f plies/s)",
            rules_name(rules), (unsigned long long)s->seed, games, secs,
            n / secs, (double)plies / secs);
     printf("side 0 wins  %6.2f%%\n", 100.0 * (double)wins[0] / n);
@@ -350,7 +380,7 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     }
     double secs = now() - start;
 
-    printf("%s, %d threads: %.1f us/ply, %.0f plies/s, %ld games\n",
+    log_line(stdout, "%s, %d threads: %.1f us/ply, %.0f plies/s, %ld games",
            rules_name(rules), threads, secs * 1e6 / (double)plies,
            (double)plies / secs, games);
     trainer_free(t);
@@ -427,22 +457,22 @@ static const char *write_config(const Session *s) {
     if (f == NULL ||
         fprintf(f,
                 "{\n"
-                "  \"version\": 1,\n"
-                "  \"doubling\": \"%s\",\n"
+                "  \"version\": 2,\n"
+                "  \"cube use\": \"%s\",\n"
                 "  \"gammons\": \"%s\",\n"
+                "  \"jacoby\": \"%s\",\n"
                 "  \"hidden\": [%s],\n"
                 "  \"activation\": [%s],\n"
+                "  \"encoding\": \"%s\",\n"
                 "  \"episodes\": %ld,\n"
                 "  \"alpha\": %s,\n"
                 "  \"threads\": %d,\n"
                 "  \"seed\": %llu,\n"
                 "  \"checkpoint-every\": %ld\n"
                 "}\n",
-                s->doubling ? "on" : "off",
-                s->gammons == GAMMONS_ON    ? "on"
-                : s->gammons == GAMMONS_OFF ? "off"
-                                            : "jacoby",
-                hidden, activation, s->episodes, alpha, s->threads,
+                s->cube ? "on" : "off", s->gammons ? "on" : "off",
+                s->jacoby ? "on" : "off",
+                hidden, activation, encoding_name(sh->encoding), s->episodes, alpha, s->threads,
                 (unsigned long long)s->seed, s->checkpoint_every) < 0 ||
         fclose(f) != 0) {
         snprintf(msg, sizeof msg, "cannot write %s: %s", path, strerror(errno));
@@ -502,12 +532,35 @@ static const char *read_config(Session *s, const char *dir) {
     fclose(f);
     text[n] = '\0';
 
+    /* Version 1 wrote the rules as doubling on|off and gammons on|off|jacoby. */
+    char value[256];
+    bool v1 = json_field(text, "doubling", value, sizeof value);
+    if (v1) {
+        s->cube = strcmp(value, "on") == 0;
+        if (!json_field(text, "gammons", value, sizeof value)) {
+            snprintf(msg, sizeof msg, "%s: gammons: missing", path);
+            return msg;
+        }
+        s->gammons = strcmp(value, "off") != 0;
+        s->jacoby = strcmp(value, "jacoby") == 0;
+    }
+
+    /* Runs from before the encoding was a setting used the retired table. */
+    if (!json_field(text, "encoding", value, sizeof value))
+        strcpy(value, "table");
+    const char *bad = strcmp(value, "table") == 0
+                          ? "the table encoding is retired; start a new run"
+                          : cmd_set(s, "encoding", value);
+    if (bad != NULL) {
+        snprintf(msg, sizeof msg, "%s: encoding: %s", path, bad);
+        return msg;
+    }
+
     /* threads is left to the session: it belongs to the machine, not the run. */
-    static const char *const keys[] = {"doubling", "gammons", "hidden",
-                                       "activation", "episodes", "alpha",
-                                       "seed", "checkpoint-every"};
-    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
-        char value[256];
+    static const char *const keys[] = {"cube use", "gammons", "jacoby",
+                                       "hidden", "activation", "episodes",
+                                       "alpha", "seed", "checkpoint-every"};
+    for (size_t i = v1 ? 3 : 0; i < sizeof keys / sizeof keys[0]; i++) {
         const char *err = json_field(text, keys[i], value, sizeof value)
                               ? cmd_set(s, keys[i], value)
                               : "missing";
@@ -534,6 +587,8 @@ static const char *cmd_train(Session *s) {
         return err;
     if (s->net != NULL && s->net->rules != rules)
         return "the loaded net was trained under other rules";
+    if (s->net != NULL && s->net->shape.encoding != s->encoding)
+        return "the loaded net has another encoding";
     if (s->checkpoints[0] == '\0')
         return "set checkpoints <dir> first";
     if (mkdir(s->checkpoints, 0777) != 0) {
@@ -568,10 +623,11 @@ static const char *cmd_resume(Session *s, const char *dir) {
         return err;
 
     snprintf(path, sizeof path, "%s/latest.net", dir);
+    Encoding encoding = s->encoding;
     err = cmd_load(s, path);
     if (err != NULL)
         return err;
-    if (s->net->rules != rules)
+    if (s->net->rules != rules || s->net->shape.encoding != encoding)
         return "latest.net does not match config.json";
     return train_run(s, rules);
 }
@@ -579,7 +635,8 @@ static const char *cmd_resume(Session *s, const char *dir) {
 static const char *train_run(Session *s, Rules rules) {
     const char *err = NULL;
     if ((long)s->games >= s->episodes) {
-        printf("already trained to %llu games\n", (unsigned long long)s->games);
+        log_line(stdout, "already trained to %llu games",
+                 (unsigned long long)s->games);
         return NULL;
     }
 
@@ -593,11 +650,10 @@ static const char *train_run(Session *s, Rules rules) {
 
     char shape[256];
     shape_format(&s->net->shape, shape, sizeof shape);
-    printf("%s, net %s: training to %ld games from %llu, alpha %g, %d "
-           "threads, seed %llu\n",
-           rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
-           (double)s->alpha, s->threads, (unsigned long long)s->seed);
-    fflush(stdout);
+    log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %g, %d "
+             "threads, seed %llu",
+             rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
+             (double)s->alpha, s->threads, (unsigned long long)s->seed);
 
     game_new(&g, &rng, rules);
     while ((long)s->games < s->episodes && !stopping) {
@@ -618,11 +674,10 @@ static const char *train_run(Session *s, Rules rules) {
         double secs = now() - start;
         double win_rate, ppg;
         probe(s->net, rules, 200, &win_rate, &ppg);
-        printf("games %8llu  plies/s %6.0f  drops %5.1f%%  vs random: win "
-               "%5.1f%% pts %+.3f\n",
-               (unsigned long long)s->games, (double)plies / secs,
-               100.0 * (double)drops / (double)since, 100 * win_rate, ppg);
-        fflush(stdout);
+        log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%  vs random: "
+                 "win %5.1f%% pts %+.3f",
+                 (unsigned long long)s->games, (double)plies / secs,
+                 100.0 * (double)drops / (double)since, 100 * win_rate, ppg);
 
         char name[64];
         snprintf(name, sizeof name, "%llu.net", (unsigned long long)s->games);
@@ -638,8 +693,8 @@ static const char *train_run(Session *s, Rules rules) {
     }
     trainer_free(t);
     if (stopping && err == NULL)
-        printf("stopped by signal at %llu games\n",
-               (unsigned long long)s->games);
+        log_line(stdout, "stopped by signal at %llu games",
+                 (unsigned long long)s->games);
     return err;
 }
 
@@ -649,21 +704,23 @@ static const char *cmd_load(Session *s, const char *path) {
     Net *n = net_load(path, &games);
     if (n == NULL) {
         snprintf(msg, sizeof msg, "cannot load %s: %s", path,
-                 errno == EINVAL ? "not a checkpoint of this net" : strerror(errno));
+                 errno == EINVAL ? "not a checkpoint of this net, or of the "
+                                   "retired table encoding"
+                                 : strerror(errno));
         return msg;
     }
     if (s->net != NULL)
         net_free(s->net);
     s->net = n;
     s->games = games;
-    s->doubling = rules_has_cube(n->rules);
-    s->gammons = n->rules == DMP        ? GAMMONS_OFF
-                 : n->rules == JACOBY ? GAMMONS_JACOBY
-                                      : GAMMONS_ON;
+    s->cube = rules_has_cube(n->rules);
+    s->gammons = n->rules != DMP;
+    s->jacoby = n->rules == JACOBY;
+    s->encoding = n->shape.encoding;
     char shape[256];
     shape_format(&n->shape, shape, sizeof shape);
-    printf("loaded %s: %s, net %s, %llu games\n", path, rules_name(n->rules),
-           shape, (unsigned long long)games);
+    log_line(stdout, "loaded %s: %s, net %s, %llu games", path,
+             rules_name(n->rules), shape, (unsigned long long)games);
     return NULL;
 }
 
@@ -690,19 +747,17 @@ static bool parse_long(const char *text, long min, long *out) {
 
 static const char *cmd_set(Session *s, const char *key, const char *value) {
     long n;
-    if (strcmp(key, "doubling") == 0) {
-        if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
-            return "doubling is on or off";
-        s->doubling = value[1] == 'n';
-    } else if (strcmp(key, "gammons") == 0) {
-        if (strcmp(value, "on") == 0)
-            s->gammons = GAMMONS_ON;
-        else if (strcmp(value, "off") == 0)
-            s->gammons = GAMMONS_OFF;
-        else if (strcmp(value, "jacoby") == 0)
-            s->gammons = GAMMONS_JACOBY;
-        else
-            return "gammons is on, off or jacoby";
+    bool *flag = strcmp(key, "cube use") == 0  ? &s->cube
+                 : strcmp(key, "gammons") == 0 ? &s->gammons
+                 : strcmp(key, "jacoby") == 0  ? &s->jacoby
+                                               : NULL;
+    if (flag != NULL) {
+        static char msg[64];
+        if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0) {
+            snprintf(msg, sizeof msg, "%s is on or off", key);
+            return msg;
+        }
+        *flag = strcmp(value, "on") == 0;
     } else if (strcmp(key, "hidden") == 0) {
         char list[256], *save = NULL;
         if (strlen(value) >= sizeof list)
@@ -733,6 +788,9 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (count == 0)
             return "activation needs at least one entry";
         s->nact = count;
+    } else if (strcmp(key, "encoding") == 0) {
+        if (!encoding_parse(value, &s->encoding))
+            return "encoding is tesauro+derived (or tpd) or tesauro";
     } else if (strcmp(key, "episodes") == 0) {
         if (!parse_long(value, 1, &s->episodes))
             return "episodes is a positive number of games";
@@ -785,9 +843,19 @@ static const char *run(Session *s, char *line) {
         fputs(HELP, stdout);
         return NULL;
     }
-    if (strcmp(cmd, "set") == 0)
-        return n == 3 ? cmd_set(s, words[1], words[2])
+    if (strcmp(cmd, "set") == 0) {
+        /* A setting's name may be more than one word, as in "cube use". */
+        char key[64] = "";
+        for (int i = 1; i < n - 1; i++) {
+            if (strlen(key) + strlen(words[i]) + 2 > sizeof key)
+                return "unknown setting";
+            if (i > 1)
+                strcat(key, " ");
+            strcat(key, words[i]);
+        }
+        return n >= 3 ? cmd_set(s, key, words[n - 1])
                       : "usage: set <setting> <value>";
+    }
     if (strcmp(cmd, "load") == 0)
         return n == 2 ? cmd_load(s, words[1]) : "usage: load <file>";
     if (strcmp(cmd, "save") == 0)
@@ -798,6 +866,8 @@ static const char *run(Session *s, char *line) {
         return n == 2 ? cmd_resume(s, words[1]) : "usage: resume <dir>";
     if (strcmp(cmd, "play") == 0)
         return n == 1 ? cmd_play(s) : "usage: play";
+    if (strcmp(cmd, "tui") == 0)
+        return n == 1 ? cmd_tui(s) : "usage: tui";
     if (strcmp(cmd, "selfplay") == 0)
         return n == 2 && parse_long(words[1], 1, &a) ? cmd_selfplay(s, a)
                                                      : "usage: selfplay <games>";
@@ -815,6 +885,97 @@ static const char *run(Session *s, char *line) {
     return "unknown command; try help";
 }
 
+/* The prompt's line editing and history, by libedit. The commands typed at
+ * the prompt are kept in a file, so the up arrow recalls them in the next
+ * session too. Without libedit, the prompt is plain. */
+#ifdef FERN_LIBEDIT
+enum { HISTORY_MAX = 1000 };
+
+static EditLine *editor;
+static History *history_list;
+static char history_path[1024];
+
+static char *prompt(EditLine *el) {
+    (void)el;
+    return "fern> ";
+}
+
+/* Puts the terminal back as it was, however fern exits. */
+static void prompt_close(void) {
+    if (editor != NULL)
+        el_end(editor);
+    if (history_list != NULL)
+        history_end(history_list);
+    editor = NULL;
+    history_list = NULL;
+}
+#endif
+
+static void prompt_open(const char *argv0) {
+#ifdef FERN_LIBEDIT
+    HistEvent ev;
+    const char *path = getenv("FERN_HISTORY"), *home = getenv("HOME");
+
+    if (path != NULL)
+        snprintf(history_path, sizeof history_path, "%s", path);
+    else if (home != NULL)
+        snprintf(history_path, sizeof history_path, "%s/.fern_history", home);
+
+    history_list = history_init();
+    editor = el_init(argv0, stdin, stdout, stderr);
+    if (history_list == NULL || editor == NULL) {
+        prompt_close(); /* fall back to the plain prompt */
+        return;
+    }
+    history(history_list, &ev, H_SETSIZE, HISTORY_MAX);
+    history(history_list, &ev, H_SETUNIQUE, 1); /* no line twice in a row */
+    if (history_path[0] != '\0')
+        history(history_list, &ev, H_LOAD, history_path); /* none yet is fine */
+
+    el_set(editor, EL_PROMPT, prompt);
+    el_set(editor, EL_EDITOR, "emacs");
+    el_set(editor, EL_SIGNAL, 1); /* restore the terminal on a signal */
+    el_set(editor, EL_HIST, history, history_list);
+    /* Tab completes file names, for load, save, resume and the like:
+     * libedit's own completer, which lists the choices on a second Tab. */
+    el_set(editor, EL_ADDFN, "fern-complete", "complete a file name",
+           _el_fn_complete);
+    el_set(editor, EL_BIND, "^I", "fern-complete", NULL);
+    el_source(editor, NULL); /* ~/.editrc, if there is one */
+    atexit(prompt_close);
+#else
+    (void)argv0;
+#endif
+}
+
+/* Reads one command at the prompt into line. False at end of input. */
+static bool prompt_line(char *line, size_t size) {
+#ifdef FERN_LIBEDIT
+    if (editor != NULL) {
+        int n;
+        const char *got = el_gets(editor, &n);
+        if (got == NULL || n <= 0) {
+            fputs("\n", stdout);
+            return false;
+        }
+        /* Blank lines are not worth recalling. */
+        if (got[strspn(got, " \t\r\n")] != '\0') {
+            HistEvent ev;
+            history(history_list, &ev, H_ENTER, got);
+            /* Written after every command, so a crash or a kill loses
+             * nothing. */
+            if (history_path[0] != '\0')
+                history(history_list, &ev, H_SAVE, history_path);
+        }
+        snprintf(line, size, "%s", got);
+        return true;
+    }
+#endif
+    fputs("fern> ", stdout);
+    fflush(stdout);
+    return fgets(line, (int)size, stdin) != NULL;
+}
+
 /* Hyperthreads slow a ply down, so where the count of real cores is easy to
  * get it is the default. */
 static int default_threads(void) {
@@ -829,7 +990,8 @@ static int default_threads(void) {
 }
 
 int main(int argc, char **argv) {
-    Session s = {.gammons = GAMMONS_ON,
+    Session s = {.gammons = true,
+                 .encoding = ENC_TPD,
                  .layers = 2,
                  .width = {128, 64},
                  .nact = 1,
@@ -853,7 +1015,7 @@ int main(int argc, char **argv) {
         line[0] = '\0';
         for (int i = 2; i < argc; i++) {
             if (strlen(line) + strlen(argv[i]) + 2 > sizeof line) {
-                fputs("command too long\n", stderr);
+                log_line(stderr, "command too long");
                 return 2;
             }
             strcat(line, argv[i]);
@@ -861,7 +1023,7 @@ int main(int argc, char **argv) {
         }
         const char *err = run(&s, line);
         if (err != NULL && strcmp(err, "quit") != 0) {
-            fprintf(stderr, "%s\n", err);
+            log_line(stderr, "%s", err);
             return 2;
         }
         return 0;
@@ -873,20 +1035,23 @@ int main(int argc, char **argv) {
     if (argc == 2) {
         name = argv[1];
         if ((in = fopen(name, "r")) == NULL) {
-            fprintf(stderr, "%s: %s\n", name, strerror(errno));
+            log_line(stderr, "%s: %s", name, strerror(errno));
             return 2;
         }
     }
 
     bool interactive = in == stdin && isatty(STDIN_FILENO);
     int status = 0;
+    if (interactive)
+        prompt_open(argv[0]);
     for (int lineno = 1;; lineno++) {
-        if (interactive) {
-            fputs("fern> ", stdout);
-            fflush(stdout);
-        }
-        if (fgets(line, sizeof line, in) == NULL)
+        if (interactive ? !prompt_line(line, sizeof line)
+                        : fgets(line, sizeof line, in) == NULL)
             break;
+        /* Ctrl-C at the prompt only clears the line; it must not stop the
+         * next training run before it starts. */
+        if (interactive)
+            stopping = 0;
         const char *err = run(&s, line);
         if (err == NULL)
             continue;
@@ -895,7 +1060,7 @@ int main(int argc, char **argv) {
         if (interactive) {
             printf("%s\n", err);
         } else {
-            fprintf(stderr, "%s %d: %s\n", name, lineno, err);
+            log_line(stderr, "%s %d: %s", name, lineno, err);
             status = 1;
             break;
         }

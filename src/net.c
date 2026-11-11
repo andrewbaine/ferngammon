@@ -1,7 +1,9 @@
 #include "net.h"
+#include "log.h"
 
 #include <errno.h>
 #include <math.h>
+#include <stddef.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -17,8 +19,34 @@ typedef int32_t NetMask
 #define CVEC(p) (*(const NetVec *)(p))
 
 static const char *const ACT_NAMES[] = {"relu", "sigmoid", "tanh"};
+const NetShape NET_DEFAULT_SHAPE = {2, {128, 64}, {ACT_RELU, ACT_RELU},
+                                    ENC_TPD};
 
-const NetShape NET_DEFAULT_SHAPE = {2, {128, 64}, {ACT_RELU, ACT_RELU}};
+static bool encoding_valid(uint32_t e) {
+    return e == ENC_TPD || e == ENC_TESAURO;
+}
+
+const char *encoding_name(Encoding e) {
+    return e == ENC_TESAURO ? "tesauro" : "tesauro+derived";
+}
+
+bool encoding_parse(const char *name, Encoding *e) {
+    if (strcmp(name, "tesauro+derived") == 0 || strcmp(name, "tpd") == 0)
+        *e = ENC_TPD;
+    else if (strcmp(name, "tesauro") == 0)
+        *e = ENC_TESAURO;
+    else
+        return false;
+    return true;
+}
+
+static int encoding_features(Encoding e) {
+    return e == ENC_TESAURO ? TESAURO_FEATURES : TPD_FEATURES;
+}
+
+int net_input_rows(const NetShape *shape) {
+    return encoding_features(shape->encoding) + NET_CUBE_INPUTS;
+}
 
 const char *activation_name(Activation a) {
     return ACT_NAMES[a];
@@ -47,6 +75,8 @@ const char *shape_check(const NetShape *shape) {
     }
     if (units > NET_MAX_UNITS)
         return "at most 4096 hidden units in all";
+    if (!encoding_valid((uint32_t)shape->encoding))
+        return "unknown encoding";
     return NULL;
 }
 
@@ -58,12 +88,14 @@ void shape_format(const NetShape *shape, char *buf, size_t size) {
     for (int k = 0; k < shape->layers && used < size; k++)
         used += (size_t)snprintf(buf + used, size - used, "%s%s", k ? "," : " ",
                                  ACT_NAMES[shape->act[k]]);
+    if (used < size)
+        snprintf(buf + used, size - used, " %s", encoding_name(shape->encoding));
 }
 
 static void *alloc_aligned(size_t size) {
     void *p = aligned_alloc(64, (size + 63) / 64 * 64);
     if (p == NULL) {
-        fputs("out of memory\n", stderr);
+        log_line(stderr, "out of memory");
         abort();
     }
     return p;
@@ -78,7 +110,7 @@ static size_t layout(Net *n) {
         n->field = n->blob == NULL ? NULL : n->blob + at;                   \
         at += (count);                                                      \
     } while (0)
-    PLACE(table, (size_t)NET_INPUTS * NET_COUNTS * (size_t)sh->width[0]);
+    PLACE(table, (size_t)net_input_rows(sh) * (size_t)sh->width[0]);
     PLACE(bias[0], (size_t)sh->width[0]);
     for (int k = 1; k < sh->layers; k++) {
         PLACE(weight[k], (size_t)sh->width[k - 1] * (size_t)sh->width[k]);
@@ -114,15 +146,15 @@ static void randomize(float *p, size_t count, Rng *r, float scale) {
 
 Net *net_new(uint64_t seed, Rules rules, const NetShape *shape) {
     if (shape_check(shape) != NULL) {
-        fprintf(stderr, "bad net shape: %s\n", shape_check(shape));
+        log_line(stderr, "bad net shape: %s", shape_check(shape));
         abort();
     }
     Net *n = net_alloc(rules, shape);
     Rng r = rng_seed(seed);
     const NetShape *sh = &n->shape;
 
-    randomize(n->table, (size_t)NET_INPUTS * NET_COUNTS * (size_t)sh->width[0],
-              &r, 0.1f);
+    randomize(n->table, (size_t)net_input_rows(sh) * (size_t)sh->width[0], &r,
+              0.1f);
     for (int k = 1; k < sh->layers; k++)
         randomize(n->weight[k], (size_t)sh->width[k - 1] * (size_t)sh->width[k],
                   &r, 0.1f);
@@ -142,20 +174,27 @@ bool net_equal(const Net *a, const Net *b) {
            memcmp(a->blob, b->blob, a->nfloats * sizeof(float)) == 0;
 }
 
+/* Version 3 added the encoding. A version 2 file, and a version 3 one with
+ * encoding 0, is a net of the retired table encoding, and is refused. */
 typedef struct {
     char magic[8];
     uint32_t rules, layers;
     int32_t width[NET_MAX_LAYERS];
     uint32_t act[NET_MAX_LAYERS];
     uint64_t games;
+    uint32_t encoding; /* version 3 on */
+    uint32_t reserved;
 } NetHeader;
 
-static const char NET_MAGIC[8] = "fernnet2";
+enum { NET_HEADER_V2_SIZE = offsetof(NetHeader, encoding) };
+
+static const char NET_MAGIC[8] = "fernnet3";
 
 bool net_save(const Net *n, const char *path, uint64_t games) {
     NetHeader h = {.rules = (uint32_t)n->rules,
                    .layers = (uint32_t)n->shape.layers,
-                   .games = games};
+                   .games = games,
+                   .encoding = (uint32_t)n->shape.encoding};
     memcpy(h.magic, NET_MAGIC, sizeof h.magic);
     for (int k = 0; k < n->shape.layers; k++) {
         h.width[k] = n->shape.width[k];
@@ -186,13 +225,18 @@ Net *net_load(const char *path, uint64_t *games) {
     if (f == NULL)
         return NULL;
 
-    NetHeader h;
+    NetHeader h = {0};
     NetShape shape = {0};
     Net *n = NULL;
-    bool ok = fread(&h, sizeof h, 1, f) == 1 &&
+    bool ok = fread(&h, NET_HEADER_V2_SIZE, 1, f) == 1 &&
               memcmp(h.magic, NET_MAGIC, sizeof h.magic) == 0 &&
-              h.rules <= CUBEFUL && h.layers >= 1 && h.layers <= NET_MAX_LAYERS;
+              fread((char *)&h + NET_HEADER_V2_SIZE,
+                    sizeof h - NET_HEADER_V2_SIZE, 1, f) == 1 &&
+              encoding_valid(h.encoding);
+    ok = ok && h.rules <= CUBEFUL && h.layers >= 1 &&
+         h.layers <= NET_MAX_LAYERS;
     if (ok) {
+        shape.encoding = (Encoding)h.encoding;
         shape.layers = (int)h.layers;
         for (int k = 0; k < shape.layers; k++) {
             shape.width[k] = h.width[k];
@@ -275,22 +319,35 @@ static inline float sum_lanes(NetVec v) {
     return sum;
 }
 
-/* The table rows a state selects: its 26 counts, then the cube as the player
- * on turn sees it. Six cube inputs occur: centered, own or the opponent's,
- * each with or without a double available this turn. */
-static inline const float *input_row(const Net *n, const GameState *s, int i) {
-    int width = n->shape.width[0];
-    if (i < NET_POINTS)
-        return n->table + ((size_t)i * NET_COUNTS + (size_t)(s->checkers[i] + CHECKERS)) * (size_t)width;
-
+/* The cube as the player on turn sees it. Six inputs occur: centered, own or
+ * the opponent's, each with or without a double available this turn. */
+static inline int cube_input(const GameState *s) {
     int position = s->cube == CUBE_CENTERED ? 0 : s->cube == s->turn ? 1 : 2;
-    return n->table + ((size_t)i * NET_COUNTS + (size_t)(2 * position + s->can_double)) * (size_t)width;
+    return 2 * position + s->can_double;
+}
+
+/* The input rows a state selects and how much of each: its features that are
+ * not zero, then its cube. Returns how many. */
+static int gather(const Net *n, const GameState *s, const float **rows,
+                  float *x) {
+    size_t width = (size_t)n->shape.width[0];
+    uint16_t idx[TPD_ACTIVE_MAX];
+    int m = n->shape.encoding == ENC_TESAURO ? tesauro_encode(s, idx, x)
+                                             : tpd_encode(s, idx, x);
+    for (int i = 0; i < m; i++)
+        rows[i] = n->table + (size_t)idx[i] * width;
+    rows[m] = n->table +
+              (size_t)(encoding_features(n->shape.encoding) + cube_input(s)) *
+                  width;
+    x[m] = 1.0f;
+    return m + 1;
 }
 
 /* out = act(bias + sum over inputs of in[j] * row j of W). A block of B
  * vectors of outputs is summed at once so the sums stay in registers; B is a
- * compile-time constant, so the compiler unrolls the lanes. The table layer is
- * the same sum with the rows gathered by the state and each weighted 1. */
+ * compile-time constant, so the compiler unrolls the lanes. The input layer is
+ * the same sum over the rows the state's features select, each weighted by
+ * its feature. */
 #define DEFINE_BLOCK(NAME, B, ROW, X)                                        \
     static void NAME(const float *in, int nin, const float *W, size_t stride,  \
                      const float *const *rows, const float *bias, int o,     \
@@ -317,10 +374,10 @@ DEFINE_BLOCK(dense8, 8, DENSE_ROW, in[j])
 DEFINE_BLOCK(dense4, 4, DENSE_ROW, in[j])
 DEFINE_BLOCK(dense2, 2, DENSE_ROW, in[j])
 DEFINE_BLOCK(dense1, 1, DENSE_ROW, in[j])
-DEFINE_BLOCK(table8, 8, rows[j], 1.0f)
-DEFINE_BLOCK(table4, 4, rows[j], 1.0f)
-DEFINE_BLOCK(table2, 2, rows[j], 1.0f)
-DEFINE_BLOCK(table1, 1, rows[j], 1.0f)
+DEFINE_BLOCK(sparse8, 8, rows[j], in[j])
+DEFINE_BLOCK(sparse4, 4, rows[j], in[j])
+DEFINE_BLOCK(sparse2, 2, rows[j], in[j])
+DEFINE_BLOCK(sparse1, 1, rows[j], in[j])
 
 typedef void BlockFn(const float *, int, const float *, size_t,
                      const float *const *, const float *, int, Activation,
@@ -330,8 +387,8 @@ static void dense_layer(const float *in, int nin, const float *W,
                         const float *const *rows, const float *bias, int nout,
                         Activation act, float *out) {
     static BlockFn *const dense[4] = {dense8, dense4, dense2, dense1};
-    static BlockFn *const table[4] = {table8, table4, table2, table1};
-    BlockFn *const *fn = rows != NULL ? table : dense;
+    static BlockFn *const sparse[4] = {sparse8, sparse4, sparse2, sparse1};
+    BlockFn *const *fn = rows == NULL ? dense : sparse;
 
     for (int o = 0; o < nout;) {
         int left = (nout - o) / NET_LANES;
@@ -341,16 +398,16 @@ static void dense_layer(const float *in, int nin, const float *W,
     }
 }
 
-/* Runs the net, leaving each layer's outputs in act (layer k at act + at[k]). */
-static float forward(const Net *n, const GameState *s, float *act, int *at) {
+/* Runs the net, leaving each layer's outputs in act (layer k at act + at[k]),
+ * and the input rows it used in rows and x, nin of them. */
+static float forward(const Net *n, const GameState *s, float *act, int *at,
+                     const float **rows, float *x, int *nin) {
     const NetShape *sh = &n->shape;
-    const float *rows[NET_INPUTS];
-    for (int i = 0; i < NET_INPUTS; i++)
-        rows[i] = input_row(n, s, i);
+    *nin = gather(n, s, rows, x);
 
     at[0] = 0;
-    dense_layer(NULL, NET_INPUTS, NULL, rows, n->bias[0], sh->width[0],
-                sh->act[0], act);
+    dense_layer(x, *nin, NULL, rows, n->bias[0], sh->width[0], sh->act[0],
+                act);
     for (int k = 1; k < sh->layers; k++) {
         at[k] = at[k - 1] + sh->width[k - 1];
         dense_layer(act + at[k - 1], sh->width[k - 1], n->weight[k], NULL,
@@ -371,17 +428,21 @@ float net_value(const Net *n, const GameState *s) {
         return (float)-points;
 
     alignas(64) float act[NET_MAX_UNITS];
-    int at[NET_MAX_LAYERS];
-    return forward(n, s, act, at);
+    int at[NET_MAX_LAYERS], nin;
+    const float *rows[NET_GATHER_MAX];
+    float x[NET_GATHER_MAX];
+    return forward(n, s, act, at, rows, x, &nin);
 }
 
 float net_update(Net *n, const GameState *s, float target, float alpha) {
     const NetShape *sh = &n->shape;
     alignas(64) float act[NET_MAX_UNITS];
     alignas(64) float d[NET_MAX_UNITS]; /* step times dV/d(layer input sum) */
-    int at[NET_MAX_LAYERS];
+    int at[NET_MAX_LAYERS], nin;
+    const float *rows[NET_GATHER_MAX];
+    float x[NET_GATHER_MAX];
 
-    float delta = target - forward(n, s, act, at);
+    float delta = target - forward(n, s, act, at, rows, x, &nin);
     float step = alpha * delta;
 
     /* The output layer. */
@@ -415,13 +476,13 @@ float net_update(Net *n, const GameState *s, float target, float alpha) {
             VEC(din + j) *= slope(CVEC(in + j), sh->act[k - 1]);
     }
 
-    /* The table: its rows for this state, each weighted 1. */
+    /* The input layer: the rows this state used, each by its input. */
     for (int o = 0; o < sh->width[0]; o += NET_LANES)
         VEC(n->bias[0] + o) += CVEC(d + o);
-    for (int i = 0; i < NET_INPUTS; i++) {
-        float *row = (float *)input_row(n, s, i);
+    for (int i = 0; i < nin; i++) {
+        float *row = (float *)rows[i];
         for (int o = 0; o < sh->width[0]; o += NET_LANES)
-            VEC(row + o) += CVEC(d + o);
+            VEC(row + o) += x[i] * CVEC(d + o);
     }
     return delta;
 }
@@ -499,7 +560,7 @@ NetPool *net_pool_new(const Net *n, int threads) {
     p->threads = threads;
     p->workers = calloc((size_t)threads, sizeof *p->workers);
     if (p->workers == NULL) {
-        fputs("out of memory\n", stderr);
+        log_line(stderr, "out of memory");
         abort();
     }
     atomic_init(&p->generation, 0);
@@ -511,7 +572,7 @@ NetPool *net_pool_new(const Net *n, int threads) {
         p->workers[i].index = i;
         if (pthread_create(&p->workers[i].thread, NULL, worker_main,
                            &p->workers[i]) != 0) {
-            fputs("cannot start thread\n", stderr);
+            log_line(stderr, "cannot start thread");
             abort();
         }
     }
@@ -719,7 +780,7 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
      * before it can overwrite anything worth keeping. */
     float delta = net_update(t->net, &g->state, target, t->alpha);
     if (!isfinite(delta)) {
-        fprintf(stderr, "training diverged at alpha %g\n", (double)t->alpha);
+        log_line(stderr, "training diverged at alpha %g", (double)t->alpha);
         abort();
     }
 

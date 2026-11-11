@@ -10,12 +10,14 @@
  *
  *   V(s) <- sum over rolls of w * max over the roll's plays of -V(successor)
  *
- * The input is a table: each of the 26 bytes of checkers, and the cube's
- * position, picks a learned vector and the vectors are added. Any per-point
- * input encoding is a special case. Then dense layers, each with its own
+ * The input is one of speedy's two encodings (tpd.h): tesauro, 196 features
+ * of the points, bars and borne-off counts, or tesauro+derived, 244 with
+ * gnubg's hand-crafted contact features among them. Either is followed by the
+ * cube's position as 6 more. The first layer is a dense layer over the
+ * features that are not zero. Then dense layers, each with its own
  * activation, and one linear output:
  *
- *   table sum -> act -> dense -> act -> ... -> one linear output
+ *   input layer -> act -> dense -> act -> ... -> one linear output
  */
 #ifndef FERN_NET_H
 #define FERN_NET_H
@@ -26,6 +28,7 @@
 #include "game.h"
 #include "rng.h"
 #include "state.h"
+#include "tpd.h"
 
 /* Floats per vector: 8 suits AVX2 and 16 suits AVX-512. It only sets how the
  * work is grouped, so other hardware runs any width, if not always well. */
@@ -34,45 +37,58 @@
 #endif
 
 enum {
-    NET_POINTS = 26,
-    NET_INPUTS = NET_POINTS + 1,   /* the checkers, then the cube */
-    NET_COUNTS = 2 * CHECKERS + 1, /* -15..15 */
     NET_MAX_LAYERS = 8,            /* hidden layers */
     NET_MAX_UNITS = 4096,          /* hidden units in all */
-    NET_WIDTH_STEP = 16            /* widths are multiples of this */
+    NET_WIDTH_STEP = 16,           /* widths are multiples of this */
+    NET_CUBE_INPUTS = 6,           /* the cube's position, one-hot */
+    NET_GATHER_MAX = TPD_ACTIVE_MAX + 1 /* input rows a state selects, at most */
 };
+
+/* The values are what checkpoints store. 0 was fern's first encoding, a table
+ * of learned vectors per point and count, since retired: tesauro+derived and
+ * tesauro both beat it. */
+typedef enum { ENC_TPD = 1, ENC_TESAURO = 2 } Encoding;
+
+/* "tesauro+derived" or "tesauro". */
+const char *encoding_name(Encoding e);
+
+/* Reads "tesauro+derived", "tpd" for short, or "tesauro". */
+bool encoding_parse(const char *name, Encoding *e);
 
 typedef enum { ACT_RELU, ACT_SIGMOID, ACT_TANH } Activation;
 
 const char *activation_name(Activation a);
 bool activation_parse(const char *name, Activation *a);
 
-/* The hidden layers: the table's width is width[0]. */
+/* The hidden layers, and the input encoding feeding the first, whose width is
+ * width[0]. */
 typedef struct {
     int layers;
     int width[NET_MAX_LAYERS];
     Activation act[NET_MAX_LAYERS];
+    Encoding encoding;
 } NetShape;
 
-extern const NetShape NET_DEFAULT_SHAPE; /* 128, 64; relu */
+extern const NetShape NET_DEFAULT_SHAPE; /* 128, 64; relu; tesauro+derived */
 
 /* NULL if the shape can be built, else what is wrong with it. */
 const char *shape_check(const NetShape *shape);
 
-/* Writes the shape as "128,64 relu,relu". */
+/* Writes the shape as "128,64 relu,relu tesauro+derived". */
 void shape_format(const NetShape *shape, char *buf, size_t size);
 
 typedef float NetVec
     __attribute__((vector_size(NET_LANES * sizeof(float)), may_alias));
 
-/* All weights live in one 64-byte aligned block, in this order: table, then
+/* All weights live in one 64-byte aligned block, in this order: the input
+ * layer's rows (table), then
  * for each layer its bias and (from layer 1) its weights by input unit, then
  * the output weights and bias. Rows start on 64-byte boundaries because widths
  * are multiples of 16. */
 typedef struct {
     Rules rules;
     NetShape shape;
-    float *table;                  /* [NET_INPUTS][NET_COUNTS][width[0]] */
+    float *table;                  /* [net_input_rows][width[0]] */
     float *bias[NET_MAX_LAYERS];   /* [width[k]] */
     float *weight[NET_MAX_LAYERS]; /* [width[k-1]][width[k]], k >= 1 */
     float *output;                 /* [width[layers-1]] */
@@ -81,12 +97,16 @@ typedef struct {
     size_t nfloats;
 } Net;
 
+/* The rows of the input layer: the encoding's features, then the cube's. */
+int net_input_rows(const NetShape *shape);
+
 Net *net_new(uint64_t seed, Rules rules, const NetShape *shape);
 void net_free(Net *n);
 bool net_equal(const Net *a, const Net *b);
 
-/* A checkpoint: the weights, the rules, the shape and how many games trained
- * them. The file is written whole and renamed into place, so a crash cannot
+/* A checkpoint: the weights, the rules, the shape with its encoding and how
+ * many games trained them. Checkpoints of the retired table encoding are
+ * refused. The file is written whole and renamed into place, so a crash cannot
  * leave a torn one. Both return false and set errno on failure; a file that is
  * not a checkpoint gives EINVAL. Lane width does not matter. */
 bool net_save(const Net *n, const char *path, uint64_t games);

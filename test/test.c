@@ -14,6 +14,7 @@
 #include "reference.h"
 #include "rng.h"
 #include "state.h"
+#include "tpd.h"
 
 static int failures, checks;
 static Expansion *e, *single;
@@ -330,6 +331,10 @@ static void check_position(const GameState *s) {
                 move_format(m, ref_text, sizeof ref_text);
                 CHECK(strcmp(mine_text, ref_text) == 0);
 
+                /* The notation reads back as the same play. */
+                char err[96];
+                CHECK(play_parse(e, s, roll, mine_text, err, sizeof err) == i);
+
                 GameState mine = state_next(a); /* back on the mover's side */
                 CHECK(state_valid(a));
                 CHECK(a->turn == !s->turn);
@@ -370,6 +375,112 @@ static void test_random_games(void) {
                 break;
         }
     }
+}
+
+/* Reads text as a play of d1-d2 from s: the play's notation, or the error. */
+static void expect_parse(int line, GameState s, int d1, int d2,
+                         const char *text, const char *want) {
+    char got[96], err[96] = "";
+    int roll = roll_index(d1, d2);
+
+    expand_roll(&s, roll, single);
+    int i = play_parse(single, &s, roll, text, err, sizeof err);
+    if (i >= 0)
+        play_format(single, &s, roll, i, got, sizeof got);
+    else
+        snprintf(got, sizeof got, "error: %s", err);
+    checks++;
+    if (strcmp(got, want) != 0) {
+        failures++;
+        printf("%s:%d: %d-%d \"%s\"\n  want %s\n  got  %s\n", __FILE__,
+               line, d1, d2, text, want, got);
+    }
+}
+#define EXPECT_PARSE(b, d1, d2, text, want)                                  \
+    expect_parse(__LINE__, b, d1, d2, text, want)
+
+static void test_play_parse(void) {
+    GameState start = state_start(P1);
+
+    EXPECT_PARSE(start, 3, 1, "8/5 6/5", "8/5 6/5");
+    EXPECT_PARSE(start, 3, 1, "6/5,8/5", "8/5 6/5");
+    EXPECT_PARSE(start, 3, 1, "  6/5   8/5 ", "8/5 6/5");
+    EXPECT_PARSE(start, 6, 5, "24/13", "24/18 18/13");
+    EXPECT_PARSE(start, 6, 5, "24/18/13", "24/18 18/13");
+    EXPECT_PARSE(start, 6, 5, "24/19/13", "error: that cannot be played with 6-5");
+    EXPECT_PARSE(start, 3, 3, "8/5(2) 6/3(2)", "8/5 8/5 6/3 6/3");
+    EXPECT_PARSE(start, 3, 3, "13/7(2)", "13/10 13/10 10/7 10/7");
+    EXPECT_PARSE(start, 3, 1, "8/5", "error: that leaves part of the 3-1 unplayed");
+    EXPECT_PARSE(start, 3, 1, "8/4", "8/5 5/4");
+    EXPECT_PARSE(start, 3, 1, "8/1", "error: that cannot be played with 3-1");
+    EXPECT_PARSE(start, 6, 6, "24/18(2) 13/7(3)",
+                 "error: that is more moves than the roll has");
+    EXPECT_PARSE(start, 3, 1, "8/5*", "error: that cannot be played with 3-1");
+    EXPECT_PARSE(start, 3, 1, "5/8", "error: a move goes from a higher point to a lower one");
+    EXPECT_PARSE(start, 3, 1, "x", "error: a move starts at a point, 1 to 24, or the bar");
+    EXPECT_PARSE(start, 3, 1, "", "error: enter a play, such as 13/8 6/5");
+
+    /* The bar, hits, and bearing off. */
+    GameState s = STATE([25] = 1, [6] = 2, [20] = -1, [22] = -1, [0] = 0);
+    EXPECT_PARSE(s, 5, 3, "bar/20* 6/3", "bar/20* 6/3");
+    EXPECT_PARSE(s, 5, 3, "b/20 6/3", "bar/20* 6/3");
+    EXPECT_PARSE(s, 5, 3, "25/22* 6/1", "bar/22* 6/1");
+    EXPECT_PARSE(s, 5, 3, "6/1 bar/22", "bar/22* 6/1");
+    EXPECT_PARSE(s, 5, 3, "bar/17", "error: that can be played more than one "
+                                    "way; give each step, as in 24/18/13");
+    EXPECT_PARSE(s, 5, 3, "bar/22/17", "bar/22* 22/17");
+
+    /* A chain through a blot: the plain reading unless the hit is marked. */
+    GameState c = STATE([13] = 2, [10] = -1, [6] = 2, [1] = -2);
+    EXPECT_PARSE(c, 3, 2, "13/8", "13/11 11/8");
+    EXPECT_PARSE(c, 3, 2, "13/10*/8", "13/10* 10/8");
+
+    GameState off = STATE([1] = 2, [24] = -1);
+    EXPECT_PARSE(off, 6, 5, "1/off 1/off", "1/off 1/off");
+    EXPECT_PARSE(off, 6, 5, "1/0(2)", "1/off 1/off");
+    EXPECT_PARSE(off, 6, 5, "1/o 1/o", "1/off 1/off");
+
+    /* Chains: written step by step, or from start to end, with doubles too,
+     * and with a count. */
+    EXPECT_PARSE(start, 4, 4, "24/20/16 13/9/5", "24/20 20/16 13/9 9/5");
+    EXPECT_PARSE(start, 4, 4, "24/16 13/5", "24/20 20/16 13/9 9/5");
+    EXPECT_PARSE(start, 4, 4, "24/20/16(2)", "24/20 24/20 20/16 20/16");
+    EXPECT_PARSE(start, 4, 4, "24/16(2)", "24/20 24/20 20/16 20/16");
+    EXPECT_PARSE(start, 2, 2, "13/11/9/7/5", "13/11 11/9 9/7 7/5");
+    EXPECT_PARSE(start, 2, 2, "13/5", "13/11 11/9 9/7 7/5");
+    EXPECT_PARSE(start, 6, 6, "24/18(2) 13/7(2)", "24/18 24/18 13/7 13/7");
+    EXPECT_PARSE(start, 1, 1, "8/7(2) 6/5(2)", "8/7 8/7 6/5 6/5");
+    EXPECT_PARSE(start, 5, 5, "13/3(2)", "13/8 13/8 8/3 8/3");
+
+    /* b for the bar, o and 0 for off, in chains, counts, and any case. */
+    GameState barred = STATE([25] = 2, [13] = 2, [6] = 5, [1] = -2);
+    EXPECT_PARSE(barred, 4, 4, "b/21(2) 13/9(2)", "bar/21 bar/21 13/9 13/9");
+    EXPECT_PARSE(barred, 4, 4, "b/21/17(2)", "bar/21 bar/21 21/17 21/17");
+    EXPECT_PARSE(barred, 4, 4, "bar/17(2)", "bar/21 bar/21 21/17 21/17");
+    EXPECT_PARSE(barred, 4, 4, "BAR/21(2) B/17(2)",
+                 "error: that cannot be played with 4-4");
+    EXPECT_PARSE(barred, 4, 4, "BAR/21(2) 13/9 6/2", "bar/21 bar/21 13/9 6/2");
+    GameState home = STATE([6] = 2, [5] = 2, [2] = 1, [24] = -1);
+    EXPECT_PARSE(home, 6, 6, "6/o(2) 5/o(2)", "6/off 6/off 5/off 5/off");
+    EXPECT_PARSE(home, 6, 6, "6/0(2) 5/0(2)", "6/off 6/off 5/off 5/off");
+    EXPECT_PARSE(home, 6, 6, "6/OFF(2) 5/Off(2)", "6/off 6/off 5/off 5/off");
+    EXPECT_PARSE(home, 3, 3, "6/3/o(2)", "6/3 6/3 3/off 3/off");
+    EXPECT_PARSE(home, 3, 3, "6/3/0 6/3/0", "6/3 6/3 3/off 3/off");
+    EXPECT_PARSE(home, 3, 3, "6/0(2)", "6/3 6/3 3/off 3/off");
+    EXPECT_PARSE(home, 4, 2, "6/2/o", "6/2 2/off");
+    EXPECT_PARSE(home, 4, 2, "6/o", "6/2 2/off");
+
+    /* Counts are 1 to 4, closed, and only after a move. */
+    EXPECT_PARSE(start, 3, 3, "8/5(1) 8/5 6/3(2)", "8/5 8/5 6/3 6/3");
+    EXPECT_PARSE(start, 3, 3, "8/5(5)", "error: a count is written (2), (3) or (4)");
+    EXPECT_PARSE(start, 3, 3, "8/5(2", "error: a count is written (2), (3) or (4)");
+    EXPECT_PARSE(start, 3, 3, "(2)", "error: a move starts at a point, 1 to 24, or the bar");
+
+    /* A pass is the empty play. */
+    GameState blocked = STATE([25] = 1, [19] = -2, [20] = -2, [21] = -2,
+                              [22] = -2, [23] = -2, [24] = -2);
+    EXPECT_PARSE(blocked, 6, 6, "", "");
+    EXPECT_PARSE(blocked, 6, 6, "bar/19", "error: there is no legal move");
 }
 
 /* Boards no game would reach, heavy on the bar, bear-offs, and blocks. */
@@ -502,11 +613,14 @@ static void test_net_gradient_for(const NetShape *shape, uint64_t seed) {
     Net *n = net_new(seed, CUBELESS, shape);
     int last = shape->layers - 1;
 
+    uint16_t idx[TPD_ACTIVE_MAX];
+    float val[TPD_ACTIVE_MAX];
+    int m = shape->encoding == ENC_TESAURO ? tesauro_encode(&s, idx, val)
+                                           : tpd_encode(&s, idx, val);
     for (int trial = 0; trial < 30; trial++) {
-        int point = (int)rng_below(&r, NET_POINTS);
+        int feature = idx[rng_below(&r, (uint32_t)m)];
         int h0 = (int)rng_below(&r, (uint32_t)shape->width[0]);
-        int count = s.checkers[point] + CHECKERS;
-        check_slope(n, &s, n->table + ((size_t)point * NET_COUNTS + (size_t)count) * (size_t)shape->width[0] + h0);
+        check_slope(n, &s, n->table + (size_t)feature * (size_t)shape->width[0] + h0);
         check_slope(n, &s, &n->bias[0][h0]);
         for (int k = 1; k < shape->layers; k++) {
             int i = (int)rng_below(&r, (uint32_t)shape->width[k - 1]);
@@ -521,28 +635,30 @@ static void test_net_gradient_for(const NetShape *shape, uint64_t seed) {
 }
 
 static void test_net_gradient(void) {
-    NetShape sigmoid = {2, {64, 32}, {ACT_SIGMOID, ACT_SIGMOID}};
-    NetShape mixed = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID}};
-    NetShape one = {1, {16}, {ACT_TANH}};
+    NetShape sigmoid = {2, {64, 32}, {ACT_SIGMOID, ACT_SIGMOID}, ENC_TESAURO};
+    NetShape mixed = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID}, ENC_TPD};
+    NetShape one = {1, {16}, {ACT_TANH}, ENC_TESAURO};
     test_net_gradient_for(&NET_DEFAULT_SHAPE, 3);
     test_net_gradient_for(&sigmoid, 4);
     test_net_gradient_for(&mixed, 5);
     test_net_gradient_for(&one, 6);
 
     /* The shape is checked. */
-    NetShape bad = {2, {128, 24}, {ACT_RELU, ACT_RELU}};
+    NetShape bad = {2, {128, 24}, {ACT_RELU, ACT_RELU}, ENC_TPD};
     CHECK(shape_check(&bad) != NULL);
     bad = (NetShape){0};
     CHECK(shape_check(&bad) != NULL);
-    bad = (NetShape){1, {4096 + 16}, {ACT_RELU}};
+    bad = (NetShape){1, {4096 + 16}, {ACT_RELU}, ENC_TPD};
+    CHECK(shape_check(&bad) != NULL);
+    bad = (NetShape){1, {16}, {ACT_RELU}, 0}; /* the retired table */
     CHECK(shape_check(&bad) != NULL);
     CHECK(shape_check(&NET_DEFAULT_SHAPE) == NULL);
     char text[64];
     shape_format(&mixed, text, sizeof text);
-    CHECK(strcmp(text, "32,48,16 tanh,relu,sigmoid") == 0);
+    CHECK(strcmp(text, "32,48,16 tanh,relu,sigmoid tesauro+derived") == 0);
 
     /* The vector sigmoid and tanh agree with the C library. */
-    NetShape s1 = {1, {16}, {ACT_SIGMOID}}, t1 = {1, {16}, {ACT_TANH}};
+    NetShape s1 = {1, {16}, {ACT_SIGMOID}, ENC_TESAURO}, t1 = {1, {16}, {ACT_TANH}, ENC_TESAURO};
     Net *ns = net_new(1, CUBELESS, &s1), *nt = net_new(1, CUBELESS, &t1);
     for (size_t i = 0; i < ns->nfloats; i++)
         ns->blob[i] = nt->blob[i] = 0;
@@ -846,7 +962,7 @@ static void test_net_file(void) {
     CHECK(fd >= 0);
     close(fd);
 
-    NetShape shape = {3, {32, 64, 16}, {ACT_SIGMOID, ACT_RELU, ACT_TANH}};
+    NetShape shape = {3, {32, 64, 16}, {ACT_SIGMOID, ACT_RELU, ACT_TANH}, ENC_TESAURO};
     Net *n = net_new(7, JACOBY, &shape);
     uint64_t games = 0;
     CHECK(net_save(n, path, 1234));
@@ -857,6 +973,32 @@ static void test_net_file(void) {
         CHECK(back->rules == JACOBY);
         CHECK(net_equal(back, n));
         net_free(back);
+    }
+
+    /* A net of the retired table encoding is refused: a version 2 file,
+     * which is the same header without its last 8 bytes, and a version 3 one
+     * with encoding 0. */
+    {
+        FILE *in = fopen(path, "rb");
+        char *bytes = malloc(1 << 20);
+        size_t len = fread(bytes, 1, 1 << 20, in);
+        fclose(in);
+        size_t v2 = 8 + 4 + 4 + 4 * NET_MAX_LAYERS * 2 + 8; /* up to games */
+        char *v3 = malloc(len);
+        memcpy(v3, bytes, len);
+        memcpy(bytes, "fernnet2", 8);
+        FILE *out = fopen(path, "wb");
+        fwrite(bytes, 1, v2, out);
+        fwrite(bytes + v2 + 8, 1, len - v2 - 8, out);
+        fclose(out);
+        CHECK(net_load(path, &games) == NULL && errno == EINVAL);
+        memset(v3 + v2, 0, 4);
+        out = fopen(path, "wb");
+        fwrite(v3, 1, len, out);
+        fclose(out);
+        CHECK(net_load(path, &games) == NULL && errno == EINVAL);
+        free(bytes);
+        free(v3);
     }
 
     /* A file of the wrong shape or with trailing bytes is refused. */
@@ -870,6 +1012,220 @@ static void test_net_file(void) {
     CHECK(net_load(path, &games) == NULL && errno == EINVAL);
     CHECK(net_load("/nonexistent/x.net", &games) == NULL && errno != EINVAL);
     remove(path);
+    net_free(n);
+}
+
+/* Each side's 25 tesauro+derived features, for 5 positions, as gnubg
+ * 1.08.003's own eval.c computes them. Copied from speedy,
+ * tests/test_tesauro_plus_derived.cpp, which made them with a program that
+ * compiles eval.c's CalculateHalfInputs and menOffAll as they are. own and
+ * opp count from each side's own ace (0) to its 24-point (23), [24] the bar. */
+static const struct {
+    unsigned own[25], opp[25];
+    float more_own[TPD_MORE], more_opp[TPD_MORE];
+} TPD_GOLDEN[] = {
+    /* A: standard opening (both sides symmetric). */
+    {{0, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0},
+     {0, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0},
+     {0, 0, 0, 1.0f, 0.958333313f, 0.958333313f, 0.166666672f, 0, 0, 0, 0.666666687f, 0.388888896f, 0.151234567f, 0.388888896f, 0.151234567f, 0.62055558f, 0.104999997f, 0, 0.305555552f, 0.519999981f, 0.939393938f, 0, 0.25f, 0, 0.5f},
+     {0, 0, 0, 1.0f, 0.958333313f, 0.958333313f, 0.166666672f, 0, 0, 0, 0.666666687f, 0.388888896f, 0.151234567f, 0.388888896f, 0.151234567f, 0.62055558f, 0.104999997f, 0, 0.305555552f, 0.519999981f, 0.939393938f, 0, 0.25f, 0, 0.5f}},
+    /* B: contact middlegame. */
+    {{2, 0, 0, 3, 0, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0},
+     {0, 1, 0, 0, 2, 0, 3, 0, 2, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0},
+     {0, 0, 0, 0.562874258f, 0.958333313f, 0.958333313f, 1.0f, 0.585648119f, 0.305555552f, 0, 0.805555582f, 0.194444448f, 0.0378086418f, 0.333333343f, 0.111111119f, 0.477222234f, 0.234999999f, 0, 0.305555552f, 0.230000004f, 0.75f, 0.25f, 0, 0.140000001f, 0.805555582f},
+     {0, 0, 0, 1.0f, 0.791666687f, 0.791666687f, 0.833333313f, 0, 0, 0, 0.555555582f, 0.472222209f, 0.222993821f, 0.472222209f, 0.222993821f, 0.674166679f, 0.075000003f, 0, 0.75f, 0.579999983f, 0.704545498f, 0, 0.375f, 0, 0.472222209f}},
+    /* C: own has two on the bar against a strong board. */
+    {{0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2},
+     {2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+     {0, 0, 0, 0.227544904f, 1.0f, 0.5f, 2.0f, 0, 0, 0, 0.972222209f, 0, 0, 0.388888896f, 0.151234567f, 0.616388917f, 0.122500002f, 0.714285731f, 0.972222209f, 1.10000002f, 0, 0, 0, 0.639999986f, 0.972222209f},
+     {0, 0, 0, 0.610778451f, 0.5f, 0.5f, 2.0f, 0, 0, 0, 0.305555552f, 0.694444418f, 0.482253045f, 0.472222209f, 0.222993821f, 0.272222221f, 0.122500002f, 0, 0, 0.180000007f, 0.681818187f, 0, 0, 0, 0.305555552f}},
+    /* D: own has one on the bar. */
+    {{0, 0, 0, 0, 0, 3, 2, 2, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+     {2, 0, 2, 0, 2, 0, 3, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+     {0, 0, 0, 0.245508984f, 1.0f, 0.625f, 1.5f, 0, 0, 0, 0.777777791f, 0, 0, 0.583333313f, 0.340277761f, 0.630833328f, 0.137500003f, 0.244897962f, 0.75f, 0.939999998f, 0.477272749f, 0, 0, 0.479999989f, 0.777777791f},
+     {0, 0, 0, 0.826347291f, 0.541666687f, 0.541666687f, 1.83333337f, 0, 0, 0, 0.416666657f, 0.583333313f, 0.340277761f, 0.444444448f, 0.197530866f, 0.403333336f, 0.0625f, 0, 0.305555552f, 0.519999981f, 0.636363626f, 0, 0, 0, 0.416666657f}},
+    /* E: near-race, five borne off each side. */
+    {{3, 3, 2, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+     {0, 0, 2, 3, 0, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+     {1.0f, 0, 0, 0, 0.208333328f, 0.0833333358f, 2.0f, 0, 0, 0, 1.0f, 0, 0, 0.111111112f, 0.0123456791f, 0, 0.0125000002f, 0, 0.555555582f, 0.00999999978f, 0, 0, 0, 0.25f, 0},
+     {1.0f, 0, 0, 0, 0.375f, 0.375f, 2.0f, 0, 0, 0, 1.0f, 0, 0, 0.5f, 0.25f, 0.119999997f, 0.0199999996f, 0, 0.75f, 0.200000003f, 0.151515126f, 0, 0, 0.600000024f, 0}},
+};
+
+/* The state with own on turn and opp the opponent, from gnubg's arrays. */
+static GameState from_sides(const unsigned own[25], const unsigned opp[25]) {
+    GameState s = {.cube = CUBE_CENTERED};
+    for (int p = 1; p <= 24; p++)
+        s.checkers[p] = (int8_t)(own[p - 1] - opp[BAR - p - 1]);
+    s.checkers[BAR] = (int8_t)own[24];
+    s.checkers[OPP_BAR] = (int8_t)-opp[24];
+    return s;
+}
+
+static bool close_to(float a, float b) {
+    return fabsf(a - b) < 1e-5f; /* as speedy's tests allow */
+}
+
+static void test_tpd(void) {
+    float f[TPD_FEATURES], g[TPD_FEATURES];
+
+    /* gnubg's own numbers, for both sides. */
+    for (size_t c = 0; c < sizeof TPD_GOLDEN / sizeof TPD_GOLDEN[0]; c++) {
+        GameState s = from_sides(TPD_GOLDEN[c].own, TPD_GOLDEN[c].opp);
+        tpd_encode_dense(&s, f);
+        for (int i = 0; i < TPD_MORE; i++) {
+            CHECK(close_to(f[TPD_MORE_ON_TURN + i], TPD_GOLDEN[c].more_own[i]));
+            CHECK(close_to(f[TPD_MORE_OPP + i], TPD_GOLDEN[c].more_opp[i]));
+        }
+    }
+
+    /* The points and bars, by hand: the opening, then checkers on both bars
+     * and a tall stack. */
+    GameState s = state_start(P1);
+    tpd_encode_dense(&s, f);
+    CHECK(f[(24 - 1) * 8 + 1] == 1); /* two of ours on 24 */
+    CHECK(f[(13 - 1) * 8 + 3] == 2); /* five on 13: 5 - 3 */
+    CHECK(f[(1 - 1) * 8 + 5] == -1); /* two of theirs on 1 */
+    CHECK(f[(12 - 1) * 8 + 7] == -2); /* five of theirs on 12 */
+    CHECK(f[TPD_BAR] == 0 && f[TPD_BAR + 1] == 0);
+    GameState b = STATE([25] = 2, [0] = -3, [6] = 7, [19] = -1, [3] = -4);
+    tpd_encode_dense(&b, f);
+    CHECK(f[TPD_BAR] == 1.0f && f[TPD_BAR + 1] == -1.5f);
+    CHECK(f[(6 - 1) * 8 + 3] == 4);
+    CHECK(f[(19 - 1) * 8 + 4] == -1);
+    CHECK(f[(3 - 1) * 8 + 7] == -1);
+
+    /* tesauro is the same 194 features, then the borne-off counts. */
+    float t[TESAURO_FEATURES];
+    GameState race = STATE([6] = 4, [3] = 2, [20] = -3, [24] = -1, [0] = -1);
+    tpd_encode_dense(&race, f);
+    tesauro_encode_dense(&race, t);
+    CHECK(memcmp(f, t, TESAURO_OFF * sizeof *f) == 0);
+    CHECK(t[TESAURO_OFF] == 9.0f / 15 && t[TESAURO_OFF + 1] == -10.0f / 15);
+    GameState start2 = state_start(P1);
+    tesauro_encode_dense(&start2, t);
+    CHECK(t[TESAURO_OFF] == 0 && t[TESAURO_OFF + 1] == 0);
+
+    /* The sparse form is the dense one, ascending, with no zeros; and the
+     * opponent's view swaps the two blocks of 25. A side with nothing left on
+     * the board gives finite features. */
+    Rng r = rng_seed(21);
+    for (int i = 0; i < 300; i++) {
+        GameState o = odd_board(&r);
+        uint16_t idx[TPD_ACTIVE_MAX];
+        float val[TPD_ACTIVE_MAX];
+        int n = tpd_encode(&o, idx, val);
+        tpd_encode_dense(&o, f);
+        CHECK(n <= TPD_ACTIVE_MAX);
+        int nonzero = 0;
+        for (int k = 0; k < TPD_FEATURES; k++) {
+            nonzero += f[k] != 0;
+            CHECK(isfinite(f[k]));
+        }
+        CHECK(n == nonzero);
+        for (int k = 0; k < n; k++) {
+            CHECK(val[k] != 0 && f[idx[k]] == val[k]);
+            CHECK(k == 0 || idx[k] > idx[k - 1]);
+        }
+        float td[TESAURO_FEATURES];
+        int tn = tesauro_encode(&o, idx, val);
+        tesauro_encode_dense(&o, td);
+        CHECK(tn <= TESAURO_ACTIVE_MAX);
+        int tnonzero = 0;
+        for (int k = 0; k < TESAURO_FEATURES; k++)
+            tnonzero += td[k] != 0;
+        CHECK(tn == tnonzero);
+        for (int k = 0; k < tn; k++)
+            CHECK(val[k] != 0 && td[idx[k]] == val[k] &&
+                  (k == 0 || idx[k] > idx[k - 1]));
+        CHECK(memcmp(td, f, TESAURO_OFF * sizeof *f) == 0);
+        GameState other = state_next(&o);
+        tpd_encode_dense(&other, g);
+        for (int k = 0; k < TPD_MORE; k++) {
+            CHECK(f[TPD_MORE_ON_TURN + k] == g[TPD_MORE_OPP + k]);
+            CHECK(f[TPD_MORE_OPP + k] == g[TPD_MORE_ON_TURN + k]);
+        }
+    }
+    GameState lone = STATE([6] = 5, [8] = 3, [13] = 5, [24] = 2);
+    tpd_encode_dense(&lone, f);
+    for (int k = 0; k < TPD_FEATURES; k++)
+        CHECK(isfinite(f[k]));
+    CHECK(f[TPD_MORE_OPP + I_MOMENT2] == 0);
+    CHECK(f[TPD_MORE_OPP + I_OFF3] == 1); /* all 15 off */
+}
+
+/* A tesauro+derived net learns by the same backpropagation: each weight's
+ * slope matches a finite difference, on positions that light up the derived
+ * features and the bars. */
+static void test_net_tpd(void) {
+    NetShape one = {1, {32}, {ACT_TANH}, ENC_TPD};
+    NetShape two = {2, {32, 16}, {ACT_SIGMOID, ACT_RELU}, ENC_TPD};
+    const NetShape *shapes[] = {&one, &two};
+    Rng r = rng_seed(31);
+
+    for (int k = 0; k < 2; k++) {
+        const NetShape *sh = shapes[k];
+        Net *n = net_new(9 + (uint64_t)k, CUBELESS, sh);
+        CHECK(net_input_rows(sh) == TPD_FEATURES + NET_CUBE_INPUTS);
+        GameState positions[3] = {
+            state_start(P1),
+            STATE([25] = 1, [0] = -2, [6] = 4, [13] = 3, [20] = -1, [8] = 2),
+            STATE([6] = 3, [5] = 2, [2] = 1, [24] = -1, [1] = -4),
+        };
+        for (int p = 0; p < 3; p++) {
+            GameState *s = &positions[p];
+            uint16_t idx[TPD_ACTIVE_MAX];
+            float val[TPD_ACTIVE_MAX];
+            int m = tpd_encode(s, idx, val);
+            for (int trial = 0; trial < 10; trial++) {
+                int f = idx[rng_below(&r, (uint32_t)m)];
+                int h = (int)rng_below(&r, (uint32_t)sh->width[0]);
+                check_slope(n, s, n->table + (size_t)f * (size_t)sh->width[0] + h);
+                check_slope(n, s, &n->bias[0][h]);
+                int last = sh->layers - 1;
+                check_slope(n, s, &n->output[rng_below(&r, (uint32_t)sh->width[last])]);
+            }
+            /* The cube's row is used too. */
+            check_slope(n, s, n->table + (size_t)TPD_FEATURES * (size_t)sh->width[0]);
+        }
+        net_free(n);
+    }
+
+    /* It saves and loads with its encoding, and plays. */
+    char path[] = "/tmp/fern-test-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    Net *n = net_new(5, DMP, &one);
+    uint64_t games = 0;
+    CHECK(net_save(n, path, 77));
+    Net *back = net_load(path, &games);
+    CHECK(back != NULL && games == 77);
+    if (back != NULL) {
+        CHECK(back->shape.encoding == ENC_TPD && net_equal(back, n));
+        net_free(back);
+    }
+    remove(path);
+    char text[64];
+    shape_format(&one, text, sizeof text);
+    CHECK(strcmp(text, "32 tanh tesauro+derived") == 0);
+    Encoding enc;
+    CHECK(encoding_parse("tesauro+derived", &enc) && enc == ENC_TPD);
+    CHECK(encoding_parse("tpd", &enc) && enc == ENC_TPD);
+    CHECK(encoding_parse("tesauro", &enc) && enc == ENC_TESAURO);
+    CHECK(!encoding_parse("table", &enc));
+    CHECK(strcmp(encoding_name(ENC_TPD), "tesauro+derived") == 0);
+    CHECK(strcmp(encoding_name(ENC_TESAURO), "tesauro") == 0);
+
+    NetPlayer *np = net_player_new(n);
+    Player players[2] = {net_player(np), net_player(np)};
+    Expansion *scratch = expansion_new();
+    for (int i = 0; i < 5; i++) {
+        Game g;
+        game_new(&g, &r, DMP);
+        CHECK(game_run(&g, &r, players, scratch) == 1);
+    }
+    expansion_free(scratch);
+    net_player_free(np);
     net_free(n);
 }
 
@@ -953,6 +1309,7 @@ int main(void) {
     test_opening_counts();
     test_random_games();
     test_odd_boards();
+    test_play_parse();
     test_golden();
     test_net_gradient();
     test_net_update();
@@ -962,6 +1319,8 @@ int main(void) {
     test_trainer_cube();
     test_net_file();
     test_net_player();
+    test_tpd();
+    test_net_tpd();
 
     expansion_free(e);
     expansion_free(single);

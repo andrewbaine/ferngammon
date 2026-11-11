@@ -14,17 +14,26 @@ gammons always counting. There are no beavers.
     make asan       # tests under ASan and UBSan
     make tsan       # tests under TSan
 
-`fern` reads commands, one per line, from stdin, `fern <file>` reads them from
-a file, and `fern --exec <command>` runs one. A training job is a script:
+`fern` reads commands, one per line, from stdin. At a terminal it gives a
+prompt with line editing, if libedit was found at build time (macOS has it;
+on Linux it is libedit-dev; `make LIBEDIT=` builds without). Commands typed there are kept in
+`~/.fern_history`, or the file `FERN_HISTORY` names, so the up arrow recalls
+them in later sessions too. `fern <file>` reads commands from a file, and
+`fern --exec <command>` runs one. A training job is a script:
 
-    set doubling on
-    set gammons jacoby
+    set cube use on
+    set jacoby on
     set hidden 128,64
     set activation relu
     set episodes 2000000
     set threads 8
     set checkpoints /home/checkpoints
     train
+
+Every log line, on stdout or stderr, starts with the local time in ISO 8601,
+such as `2026-11-11T10:54:55-0500`: training progress, `loaded`, `bench`,
+`selfplay`, and every error and warning. Output that is data (`show`,
+`moves`, `help`) and the screens of `tui` are not log lines.
 
 `train` makes the checkpoints directory, which must not exist yet, and writes
 `config.json` and the starting weights to it before the first game. It then
@@ -34,8 +43,20 @@ come from `config.json` (threads excepted, since that belongs to the machine)
 and the weights from `latest.net`. To extend a finished run, raise `episodes`
 in `config.json` and resume. SIGINT or SIGTERM makes training checkpoint and
 stop. `load <file>` sets up `play` against a net, or starts a new run from its
-weights. `help` lists the rest: `save`, `selfplay`, `bench`, `show`, `moves`.
-The rules are two settings: `doubling on|off` and `gammons on|off|jacoby`.
+weights. `help` lists the rest: `save`, `selfplay`, `bench`, `show`, `moves`, `tui`.
+The rules are three settings, each `on` or `off`: `cube use` (default off),
+`gammons` (default on) and `jacoby` (default off), which needs the other two.
+The cube with gammons off is not a game.
+
+`tui` is a game at the keyboard, under the session's rules: you play X, and O
+is the loaded net, which must have been trained under those rules. With no
+net loaded, O picks a legal play at random, never doubles and always takes.
+The board stays the same way up, X at the bottom, and the point numbers follow
+the player on turn. Plays are typed in the usual notation, as in `13/8 6/5`,
+`24/13`, `bar/20*`, `8/5(2)` or `6/off`, in any order; that is the only
+way to give one. `?` lists the legal plays. When the cube is in play, each of your turns starts with
+roll or double. `q`, end of input or Ctrl-C abandons the game. When stdout is not a
+terminal the screens are printed one after another, so games can be scripted.
 
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
@@ -47,7 +68,10 @@ Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 | `src/expand.*`  | Every successor of one roll, or of all 21           |
 | `src/game.*`    | Rules, opening roll, cube actions, turn loop, scoring |
 | `src/net.*`     | Value net, thread pool, one ply of TD self-play     |
+| `src/tpd.*`     | Speedy's tesauro and tesauro+derived encodings      |
 | `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
+| `src/tui.*`     | A game at the keyboard against a random mover       |
+| `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 
 ## The one idea
@@ -109,12 +133,30 @@ worth nothing until the cube is turned, which is the whole of the rule.
 
 ## The net
 
-The input is a table: each of the 26 checker counts, and the cube's position,
-selects a learned vector of the first hidden layer's width, and the vectors are
-added. Then dense layers and one linear output, the equity. `set hidden` gives
-the widths and `set activation` the activations, `relu`, `sigmoid` or `tanh`,
-one per layer or one for all. Widths are multiples of 16 so that every row
-starts on a vector boundary at either lane width. The default is 128,64 relu.
+The input is one of the sibling project speedy's two encodings, by `set
+encoding`, each followed by 6 inputs for the cube's position:
+
+- `tesauro+derived`, or `tpd` for short, the default: 244 features. A
+  Tesauro-style block per point and bar, and for each side gnubg's borne-off
+  thermometer and 22 hand-crafted contact features (break contact, hitting
+  shots, escapes, containment, timing, mobility, backbone and so on).
+  `src/tpd.c` ports speedy's `tesauro_plus_derived.hpp`, whose contact
+  features port gnubg 1.08.003's `CalculateHalfInputs`.
+- `tesauro`: 196 features, the same points and bars, then each side's
+  borne-off count / 15, as speedy's `TesauroEncoder` has them.
+
+The first layer is a dense layer over the features that are not zero, about
+20 for tesauro and 50 for tesauro+derived. Then dense layers and one linear
+output, the equity. `set hidden` gives the widths and `set activation` the
+activations, `relu`, `sigmoid` or `tanh`, one per layer or one for all.
+Widths are multiples of 16 so that every row starts on a vector boundary at
+either lane width. The default is 128,64 relu.
+
+The contact features cost about 2.7 us a position, so a tesauro+derived ply
+is several times slower than a tesauro one.
+
+fern's first encoding, a learned table per point and checker count, is
+retired: both of speedy's beat it. Its checkpoints and runs are refused.
 
 Each layer is computed a block of up to 8 vectors of outputs at a time, with
 the sums in registers and one broadcast input per step, which is where the
@@ -131,7 +173,7 @@ AVX-512.
 
 ## Checkpoints
 
-A checkpoint is a small header (rules, layer sizes, games trained) and the
+A checkpoint is a small header (rules, layer sizes, encoding, games trained) and the
 weights as plain floats, written to a temporary file and renamed into place.
 The float order does not depend on `NET_LANES`, so a checkpoint from an AVX2
 build loads on an AVX-512 or arm64 one. Resuming continues the game count;
@@ -145,5 +187,14 @@ only for testing, and `expand` must match it play for play and in the same
 order, on random games and on odd boards. The digest was captured from a build
 that matched gnubg's `GenerateMoves` directly, and `expand` reproduces it. If
 the digest changes, the generator's behaviour has changed.
+
+`test/successors.c` checks the generator against 18,963 positions from 10
+games recorded by the sibling project speedy (`test/data/README.md`): each
+must have exactly the recorded successors, and each of the 429,226 recorded
+moves must read back, with `play_parse`, as the play that reaches its board.
+
+The tesauro+derived features are checked against gnubg's own values for 5
+positions (from speedy's tests). Both encodings agree, feature for feature,
+with speedy's encoders on all 448,189 boards of the golden file.
 
 `make test` takes about 15 seconds.
