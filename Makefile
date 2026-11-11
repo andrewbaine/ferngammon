@@ -1,9 +1,25 @@
 CC     ?= cc
 CFLAGS ?= -std=c11 -O2 -g -march=native -pthread -Wall -Wextra -Wpedantic
 
+# Every source compiles to its own object, so a change rebuilds only what it
+# touches, and each object goes through ccache when it is installed: worktrees
+# then share one cache, and a fresh worktree builds from it in a moment.
+# Build with CCACHE= to go without.
+#
+# Debug info would record each worktree's own path and so make every
+# worktree miss the cache. -fdebug-prefix-map writes the source directory as
+# ".", which makes the objects the same wherever the worktree is. The
+# directory is mapped as make sees it and as the shell does, since the two
+# differ under a symlink (/tmp is /private/tmp on macOS), and the compiler
+# and ccache go by the shell's. Both are always given, even when they are
+# the same, because ccache hashes each map's replacement: a worktree with one
+# map would never share the cache with one that has two.
+CCACHE  ?= $(shell command -v ccache 2>/dev/null)
+TOPS    := $(CURDIR) $(shell pwd -L)
+COMPILE  = $(CCACHE) $(CC) $(CFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
+
 LIB  := src/state.c src/expand.c src/game.c src/net.c src/tui.c src/tpd.c src/log.c
 REF  := test/reference.c
-HDRS := $(wildcard src/*.h)
 
 # Line editing and history at the prompt, by libedit, when it is installed:
 # macOS has it, and Linux has it as libedit-dev. Build with LIBEDIT= to go
@@ -13,23 +29,51 @@ LIBEDIT ?= $(shell printf '\043include <stdio.h>\n\043include <histedit.h>\nint 
 FERN_LIBS := $(LIBEDIT)
 FERN_DEFS := $(if $(LIBEDIT),-DFERN_LIBEDIT)
 
+# The objects of a flavour live in their own tree, so its flags never mix
+# with another's: build/obj for the release build, build/asan and build/tsan
+# for the sanitizers.
+objs = $(patsubst %.c,build/$(1)/%.o,$(2))
+
+FERN_OBJ    := $(call objs,obj,src/main.c $(LIB))
+TEST_OBJ    := $(call objs,obj,test/test.c $(REF) $(LIB))
+SUCC_OBJ    := $(call objs,obj,test/successors.c $(LIB))
+ASAN_OBJ    := $(call objs,asan,test/test.c $(REF) $(LIB))
+TSAN_OBJ    := $(call objs,tsan,test/test.c $(REF) $(LIB))
+
+ASAN_FLAGS := -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
+TSAN_FLAGS := -O1 -fsanitize=thread
+
 all: build/fern
 
-build/fern: src/main.c $(LIB) $(HDRS) | build
-	$(CC) $(CFLAGS) $(FERN_DEFS) -o $@ src/main.c $(LIB) $(FERN_LIBS)
+build/fern: $(FERN_OBJ)
+	$(CC) $(CFLAGS) -o $@ $^ $(FERN_LIBS)
 
-build/test: test/test.c $(REF) $(LIB) $(HDRS) | build
-	$(CC) $(CFLAGS) -Isrc -Itest -o $@ test/test.c $(REF) $(LIB)
+build/test: $(TEST_OBJ)
+	$(CC) $(CFLAGS) -o $@ $^
 
-build/test-successors: test/successors.c $(LIB) $(HDRS) | build
-	$(CC) $(CFLAGS) -Isrc -o $@ test/successors.c $(LIB)
+build/test-successors: $(SUCC_OBJ)
+	$(CC) $(CFLAGS) -o $@ $^
 
-build/test-asan: test/test.c $(REF) $(LIB) $(HDRS) | build
-	$(CC) $(CFLAGS) -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
-	    -Isrc -Itest -o $@ test/test.c $(REF) $(LIB)
+build/test-asan: $(ASAN_OBJ)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^
 
-build/test-tsan: test/test.c $(REF) $(LIB) $(HDRS) | build
-	$(CC) $(CFLAGS) -O1 -fsanitize=thread -Isrc -Itest -o $@ test/test.c $(REF) $(LIB)
+build/test-tsan: $(TSAN_OBJ)
+	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^
+
+# Only main.c sees the libedit switch.
+build/obj/src/main.o: CFLAGS += $(FERN_DEFS)
+
+build/obj/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE) -Isrc -Itest -c $< -o $@
+
+build/asan/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE) $(ASAN_FLAGS) -Isrc -Itest -c $< -o $@
+
+build/tsan/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE) $(TSAN_FLAGS) -Isrc -Itest -c $< -o $@
 
 GOLDEN := test/data/successors-golden.10-games.jsonl.gz
 
@@ -44,10 +88,10 @@ asan: build/test-asan
 tsan: build/test-tsan
 	./build/test-tsan
 
-build:
-	mkdir -p build
-
 clean:
 	rm -rf build
 
 .PHONY: all test asan tsan clean
+
+# The header dependencies that -MMD wrote.
+-include $(shell find build -name '*.d' 2>/dev/null)

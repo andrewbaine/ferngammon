@@ -197,4 +197,5 @@ The tesauro+derived features are checked against gnubg's own values for 5
 positions (from speedy's tests). Both encodings agree, feature for feature,
 with speedy's encoders on all 448,189 boards of the golden file.
 
-`make test` takes about 15 seconds.
+`make test` takes about 100 seconds. AGENTS.md describes how the
+repository is laid out in git worktrees and how changes reach main.

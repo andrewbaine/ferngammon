@@ -5,13 +5,58 @@ move generation, the cube, a TD-trained value net, and a command reader
 (`fern`). Read `README.md` first. It is the design document and explains the
 state layout, the cube maths, the net and the checkpoint format.
 
+## Worktrees
+
+All development happens in git worktrees. The checkout is a bare repository
+with one worktree per branch:
+
+    ferngammon/
+      .bare/        the repository (bare)
+      .git          "gitdir: ./.bare", so git works from the top level too
+      main/         the worktree of main
+      <branch>/     a worktree per branch in progress
+      runs/         training runs, shared by every worktree (not in git)
+
+- Never edit or commit in `main/`. Make your own worktree, next to `main/`,
+  from an up-to-date main:
+
+      cd ferngammon
+      git worktree add <name> -b <name> main
+      cd <name>
+
+- main only moves by fast-forward. `branch.main.mergeoptions` is
+  `--ff-only`, so a merge into main that is not a fast-forward fails. When
+  your branch is done and `make test` passes in it, rebase it onto main,
+  then fast-forward main from the `main/` worktree:
+
+      git rebase main               # in your worktree
+      git -C ../main merge <name>   # fast-forward only
+      git worktree remove <name>    # from the top level, then
+      git branch -d <name>
+
+- A pre-commit hook refuses commits on main. Worktrees share the
+  repository's hooks, so install them once per clone, from any worktree:
+  `sh tools/install-hooks.sh`. The hook that runs is the one in the
+  committing worktree's `tools/hooks/`. `git commit --no-verify` gets past
+  it, for repairing main by hand only.
+- A branch can be checked out in only one worktree at a time.
+- Training runs go in the shared `ferngammon/runs/`, which is `../runs`
+  from a worktree, so a run outlives the worktree that started it.
+  `set checkpoints ../runs/<name>`. Never put runs inside a worktree.
+- Each worktree has its own `build/`. Objects go through ccache (see below),
+  so a fresh worktree builds from the cache in about a second.
+
 ## Build and test
 
     make            # build/fern
-    make test       # build/test, the speedy goldens, test/smoke.sh; about 15 s
+    make test       # build/test, the speedy goldens, test/smoke.sh
     make asan       # tests under ASan + UBSan
     make tsan       # tests under TSan
     make clean
+
+`make -j8` builds in parallel. `make test` takes about 100 s: `build/test`
+about 30 s and `test/smoke.sh` about 70 s, most of it in the smoke test's
+one cubeful training job.
 
 - Run `make test` after every change. Also run `make asan` after changes to
   `expand.c`, `state.c` or `net.c`, and `make tsan` after changes to the thread
@@ -22,7 +67,16 @@ state layout, the cube maths, the net and the checkpoint format.
   any `#include <immintrin.h>`-style code that ties it to one CPU.
 - `-march=native` is the default, so binaries only run on the machine that
   built them. `-DNET_LANES=16` targets AVX-512. The default is 8.
-- Everything under `build/` is generated and gitignored.
+- Everything under `build/` is generated and gitignored. Each source
+  compiles to its own object under `build/obj/`, `build/asan/` or
+  `build/tsan/`, so a change rebuilds only what it touches, header changes
+  included (`-MMD`).
+- Objects go through ccache when it is on the PATH, and every worktree
+  shares the one cache. Debug info would record each worktree's path and so
+  miss the cache, so the Makefile maps the source directory to `.` with
+  `-fdebug-prefix-map`, always twice (as make and as the shell see it, which
+  differ under a symlink). Keep the map flags the same in every worktree, or
+  the cache stops being shared. `make CCACHE=` builds without ccache.
 
 ## Layout
 
@@ -40,6 +94,8 @@ state layout, the cube maths, the net and the checkpoint format.
 | `test/test.c`      | Unit tests, invariants, golden digest                 |
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
+| `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
+| `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 
 ## Invariants: do not break these
