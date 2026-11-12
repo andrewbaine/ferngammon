@@ -87,7 +87,8 @@ static const char *plain(const Table *t) {
 /* One cell of a point or the bar, three columns wide: a checker, or in the
  * row nearest the middle the count where there are more than fit, as gnubg
  * writes it, 6 to 9 and then A for 10 up to F for 15. n is the count from X's
- * side; height counts out from the border. */
+ * side; height counts out from where the stack starts: the border for a
+ * point, the middle of the board for the bar. */
 static void cell(const Table *t, int n, int height) {
     enum { ROWS = 5 };
     int side = n > 0 ? P1 : P2, count = abs(n);
@@ -243,9 +244,10 @@ static void draw_position(const Table *t, const GameState *s, bool game) {
         for (int p = 13; p <= 24; p++) {
             cell(t, x.checkers[p], h);
             if (p == 18) {
-                /* O's bar, on the top half, stacked from the border. */
+                /* O's bar, on the top half, stacked from the middle of
+                 * the board, by the word BAR, out to the border. */
                 fputs("|", f);
-                cell(t, x.checkers[OPP_BAR], h);
+                cell(t, x.checkers[OPP_BAR], ROWS + 1 - h);
                 fputs("|", f);
             }
         }
@@ -266,7 +268,7 @@ static void draw_position(const Table *t, const GameState *s, bool game) {
             cell(t, x.checkers[p], h);
             if (p == 7) {
                 fputs("|", f);
-                cell(t, x.checkers[BAR], h);
+                cell(t, x.checkers[BAR], ROWS + 1 - h); /* likewise */
                 fputs("|", f);
             }
         }

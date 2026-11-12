@@ -146,6 +146,11 @@ if printf 'show 4HPwATDgc/ABMA\n' | $fern 2> "$dir/err19"; then echo "expected a
 grep -q "^${ts}line 1: unknown command" "$dir/err19"
 if printf 'tui\n' | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: unknown command" "$dir/err20"
+# Checkers on the bar stack from the middle of the board, by BAR, outwards.
+printf 'show board AAAAGwAAIAAAAA\n' | $fern > "$dir/bar"
+grep -A2 "^ |                  |   |                  | OOO$" "$dir/bar" | tail -1 | grep -q "^ |                  | O |"
+grep -A1 "BAR" "$dir/bar" | tail -1 | grep -q "^ |                  | X |"
+! grep -q "^ |                  | X |                X |" "$dir/bar"
 # No game, no position.
 printf 'show board\nroll\n' | $fern > "$dir/game0"
 grep -q "^No position specified and no game in progress.$" "$dir/game0"
