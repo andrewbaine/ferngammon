@@ -24,6 +24,12 @@ with one worktree per branch:
       git worktree add <name> -b <name> main
       cd <name>
 
+  `tools/start.sh <name> [pi arguments]` does this and starts a coding
+  agent (pi) inside the new worktree, so its working directory and
+  AGENTS.md are the branch's. Run it again with the same name to come back:
+  it reuses the worktree and continues that worktree's last pi session.
+  `FERN_AGENT=:` makes the worktree without starting an agent.
+
 - Merges to main are fast-forward only: no merge commits, so main's
   history is a straight line of commits that each passed `make test`.
   When your branch is done and `make test` passes in it, rebase it onto
@@ -102,6 +108,7 @@ one cubeful training job.
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
 | `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
+| `tools/start.sh`   | A worktree for a branch, with pi started inside it    |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 
