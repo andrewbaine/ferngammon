@@ -52,6 +52,16 @@ swapped, so most of the luck cancels: a net against itself scores exactly 0,
 and 4000 games measure a difference to about 0.02 points. The dice come
 from `seed`; the games are split across `threads` without changing the
 result.
+
+Once a net beats the random mover every time, the probe in the progress
+lines stops saying anything. `compare <file|dir> <n> [games]` plays a
+checkpoint against the `n` numbered checkpoints before it in its directory,
+newest first, or a run's newest when given the directory, 10000 games each
+by default. Games are in pairs on the same dice with the sides swapped, so
+much of the luck cancels; each line gives the head's win rate and points
+per game, with the standard error measured from the pairs. The dice come
+from `seed`, the work is spread over `threads`, and the result does not
+depend on the thread count. The session's loaded net is left alone.
 The rules are three settings, each `on` or `off`: `cube use` (default off),
 `gammons` (default on) and `jacoby` (default off), which needs the other two.
 The cube with gammons off is not a game.
@@ -80,6 +90,7 @@ Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 | `src/tpd.*`     | Speedy's tesauro and tesauro+derived encodings      |
 | `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
 | `src/tui.*`     | A game at the keyboard against a random mover       |
+| `src/match.*`   | Two nets head to head on paired dice, over threads  |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 

@@ -1,0 +1,29 @@
+/* Head-to-head play between two nets, to tell whether training is still
+ * making progress once a random mover is beaten every time.
+ *
+ * Games come in pairs on the same dice: one seed per pair, with the nets
+ * swapping sides between its two games. The dice then stay the same until
+ * the plays differ, so luck cancels out to that extent. Pairs are spread
+ * across threads, and every pair's dice come from the seed and its index
+ * alone, so the result does not depend on the thread count. */
+#ifndef FERN_MATCH_H
+#define FERN_MATCH_H
+
+#include <stdint.h>
+
+#include "game.h"
+#include "net.h"
+
+typedef struct {
+    long games;
+    long wins;     /* by a */
+    long points;   /* a's points less b's */
+    double se;     /* standard error of a's points per game, by pairs */
+} MatchResult;
+
+/* Plays pairs * 2 games of a against b under rules, which both must have
+ * been trained under, on threads threads. */
+MatchResult match_play(const Net *a, const Net *b, Rules rules, long pairs,
+                       uint64_t seed, int threads);
+
+#endif

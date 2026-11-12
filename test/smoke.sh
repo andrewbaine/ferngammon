@@ -61,6 +61,21 @@ SCRIPT
 cp "$dir/fresh/latest.net" "$dir/early/latest.net"
 $fern --exec resume "$dir/early" | grep -q "training to 9 games from 2"
 
+# compare: a run's newest checkpoint, or a named one, against those before
+# it, newest first and no more than there are; bad input is refused.
+printf 'set threads 2\ncompare %s 5 4\ncompare %s/6.net 1 2\n' "$run" "$run" |
+    $fern > "$dir/cmp1"
+grep -q "^${ts}jacoby, $run/9.net at 9 games against the 2 before it, 4 games each" "$dir/cmp1"
+grep -A1 "against the 2" "$dir/cmp1" | grep -q "^${ts}vs        6  win .* pts [-+][0-9.]* +/- [0-9.]*  (4 games"
+grep -q "^${ts}vs        4 " "$dir/cmp1"
+grep -q "6.net at 6 games against the 1 before it" "$dir/cmp1"
+if $fern --exec compare "$run/4.net" 1 2>"$dir/err18"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}.*: no checkpoints before 4 games" "$dir/err18"
+if printf 'compare %s 0\n' "$run" | $fern 2>"$dir/err19"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: compare <file|dir> <n> \[games\]" "$dir/err19"
+if printf 'compare %s/none 1\n' "$dir" | $fern 2>"$dir/err20"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: $dir/none: No such file" "$dir/err20"
+
 # Settings in the directory win over the session, except threads.
 printf 'set gammons off\nset episodes 1\nresume %s\n' "$run" | $fern | grep -q "already trained to 9 games"
 

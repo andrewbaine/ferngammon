@@ -2,6 +2,7 @@
  * prompt when that is a terminal; fern <file> reads them from a file; fern
  * --exec <command> runs one. A script stops at its first error, since a
  * training job has nobody to ask. */
+#include <dirent.h>
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
@@ -23,6 +24,7 @@
 
 #include "expand.h"
 #include "game.h"
+#include "match.h"
 #include "net.h"
 #include "rng.h"
 #include "state.h"
@@ -60,6 +62,9 @@ static const char HELP[] =
     "play                           a game against the net, or a random mover\n"
     "tui                            a game at the keyboard against the loaded\n"
     "                               net, or a random mover\n"
+    "compare <file|dir> <n> [games] a checkpoint, or a run's newest, against\n"
+    "                               the n before it in its directory (default\n"
+    "                              10000 games each, on the dice of the seed)\n"
     "selfplay <games>               random vs random, with statistics\n"
     "bench <threads> [plies]        time training from random weights\n"
     "match <a.net> <b.net> <games>  a against b, an even number of games in\n"
@@ -586,6 +591,156 @@ static const char *save_checkpoint(const Session *s, const char *name) {
 static const char *cmd_set(Session *s, const char *key, const char *value);
 static const char *cmd_load(Session *s, const char *path);
 
+/* The game counts of a directory's numbered checkpoints, <games>.net, newest
+ * first. Returns how many, or -1 if the directory cannot be read. */
+static int list_checkpoints(const char *dir, unsigned long long **out) {
+    DIR *d = opendir(dir);
+    if (d == NULL)
+        return -1;
+    unsigned long long *games = NULL;
+    int n = 0, cap = 0;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        const char *name = ent->d_name;
+        char *end;
+        if (name[0] < '0' || name[0] > '9')
+            continue;
+        errno = 0;
+        unsigned long long g = strtoull(name, &end, 10);
+        if (errno != 0 || strcmp(end, ".net") != 0)
+            continue;
+        if (n == cap) {
+            cap = cap ? 2 * cap : 64;
+            unsigned long long *grown = realloc(games, cap * sizeof *games);
+            if (grown == NULL)
+                abort();
+            games = grown;
+        }
+        games[n++] = g;
+    }
+    closedir(d);
+    /* Newest first, by insertion: runs have hundreds of checkpoints at most. */
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && games[j - 1] < games[j]; j--) {
+            unsigned long long t = games[j];
+            games[j] = games[j - 1];
+            games[j - 1] = t;
+        }
+    *out = games;
+    return n;
+}
+
+static Net *load_quiet(const char *path, uint64_t *games, char *msg,
+                       size_t size) {
+    Net *n = net_load(path, games);
+    if (n == NULL)
+        snprintf(msg, size, "cannot load %s: %s", path,
+                 errno == EINVAL ? "not a checkpoint of this net"
+                                 : strerror(errno));
+    return n;
+}
+
+/* A checkpoint against the last n before it, each in pairs of games on the
+ * same dice. target is a checkpoint, or a run's directory for its newest
+ * numbered one. Leaves the session's net alone. */
+static const char *cmd_compare(Session *s, const char *target, long n,
+                               long games) {
+    static char msg[2304];
+    char dir[1024], path[2048];
+    struct stat st;
+    if (strlen(target) >= sizeof dir)
+        return "compare: path is too long";
+    if (stat(target, &st) != 0) {
+        snprintf(msg, sizeof msg, "%s: %s", target, strerror(errno));
+        return msg;
+    }
+    bool is_dir = S_ISDIR(st.st_mode);
+    strcpy(dir, target);
+    if (!is_dir) {
+        char *slash = strrchr(dir, '/');
+        if (slash == NULL)
+            strcpy(dir, ".");
+        else if (slash == dir)
+            dir[1] = '\0';
+        else
+            *slash = '\0';
+    }
+
+    unsigned long long *list;
+    int count = list_checkpoints(dir, &list);
+    if (count < 0) {
+        snprintf(msg, sizeof msg, "%s: %s", dir, strerror(errno));
+        return msg;
+    }
+    const char *err = NULL;
+    Net *head = NULL;
+    uint64_t head_games;
+    if (is_dir) {
+        if (count == 0) {
+            snprintf(msg, sizeof msg, "%s: no numbered checkpoints", dir);
+            free(list);
+            return msg;
+        }
+        snprintf(path, sizeof path, "%s/%llu.net", dir, list[0]);
+        head = load_quiet(path, &head_games, msg, sizeof msg);
+    } else {
+        snprintf(path, sizeof path, "%s", target);
+        head = load_quiet(path, &head_games, msg, sizeof msg);
+    }
+    if (head == NULL) {
+        free(list);
+        return msg;
+    }
+
+    /* The opponents: the checkpoints of fewer games than the head's. */
+    int first = 0;
+    while (first < count && list[first] >= head_games)
+        first++;
+    int last = first + (int)(n < count - first ? n : count - first);
+    if (first == last) {
+        snprintf(msg, sizeof msg, "%s: no checkpoints before %llu games",
+                 dir, (unsigned long long)head_games);
+        net_free(head);
+        free(list);
+        return msg;
+    }
+
+    long pairs = (games + 1) / 2;
+    log_line(stdout, "%s, %s at %llu games against the %d before it, "
+             "%ld games each, seed %llu",
+             rules_name(head->rules), path, (unsigned long long)head_games,
+             last - first, 2 * pairs, (unsigned long long)s->seed);
+    for (int i = first; i < last && err == NULL; i++) {
+        char opp_path[2048];
+        uint64_t opp_games;
+        snprintf(opp_path, sizeof opp_path, "%s/%llu.net", dir, list[i]);
+        Net *opp = load_quiet(opp_path, &opp_games, msg, sizeof msg);
+        if (opp == NULL) {
+            err = msg;
+            break;
+        }
+        if (opp->rules != head->rules) {
+            snprintf(msg, sizeof msg, "%s was trained under other rules",
+                     opp_path);
+            err = msg;
+        } else {
+            double start = now();
+            MatchResult r = match_play(head, opp, head->rules, pairs,
+                                       s->seed, s->threads);
+            log_line(stdout, "vs %8llu  win %5.1f%%  pts %+.3f +/- %.3f  "
+                     "(%ld games, %.1fs)",
+                     (unsigned long long)opp_games,
+                     100.0 * (double)r.wins / (double)r.games,
+                     (double)r.points / (double)r.games, r.se, r.games,
+                     now() - start);
+        }
+        net_free(opp);
+    }
+    net_free(head);
+    free(list);
+    return err;
+}
+
 /* The run's settings, so that resume needs nothing but the directory. */
 static const char *write_config(const Session *s) {
     static char path[2048], msg[2304];
@@ -1045,6 +1200,12 @@ static const char *run(Session *s, char *line) {
         return n == 1 ? cmd_play(s) : "usage: play";
     if (strcmp(cmd, "tui") == 0)
         return n == 1 ? cmd_tui(s) : "usage: tui";
+    if (strcmp(cmd, "compare") == 0) {
+        if (n < 3 || n > 4 || !parse_long(words[2], 1, &a) ||
+            (n == 4 && !parse_long(words[3], 2, &b)))
+            return "usage: compare <file|dir> <n> [games], games at least 2";
+        return cmd_compare(s, words[1], a, n == 4 ? b : 10000);
+    }
     if (strcmp(cmd, "selfplay") == 0)
         return n == 2 && parse_long(words[1], 1, &a) ? cmd_selfplay(s, a)
                                                      : "usage: selfplay <games>";

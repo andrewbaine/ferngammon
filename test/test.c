@@ -11,6 +11,7 @@
 #include "expand.h"
 #include "net.h"
 #include "game.h"
+#include "match.h"
 #include "reference.h"
 #include "rng.h"
 #include "state.h"
@@ -1270,6 +1271,27 @@ static void test_net_tpd(void) {
 
 /* The net as a side plays whole games under every rules, and its cube actions
  * agree with cube_action on the equities it computes. */
+/* A match does not depend on the thread count; a net against itself on
+ * paired dice comes out exactly even, since each pair's two games are the
+ * same game with the sides swapped; and the result is a's view of b's. */
+static void test_match(void) {
+    for (Rules rules = CUBELESS; rules <= CUBEFUL; rules++) {
+        Net *a = net_new(8, rules, &NET_DEFAULT_SHAPE);
+        Net *b = net_new(9, rules, &NET_DEFAULT_SHAPE);
+        MatchResult one = match_play(a, b, rules, 15, 3, 1);
+        MatchResult four = match_play(a, b, rules, 15, 3, 4);
+        CHECK(one.games == 30 && four.games == 30);
+        CHECK(one.wins == four.wins && one.points == four.points);
+        CHECK(one.se == four.se);
+        MatchResult back = match_play(b, a, rules, 15, 3, 2);
+        CHECK(back.wins == 30 - one.wins && back.points == -one.points);
+        MatchResult self = match_play(a, a, rules, 15, 3, 3);
+        CHECK(self.wins == 15 && self.points == 0 && self.se == 0);
+        net_free(a);
+        net_free(b);
+    }
+}
+
 static void test_net_player(void) {
     Rng r = rng_seed(13);
     Expansion *scratch = expansion_new();
@@ -1359,6 +1381,7 @@ int main(void) {
     test_trainer_cube();
     test_net_file();
     test_net_player();
+    test_match();
     test_tpd();
     test_net_tpd();
 

@@ -85,7 +85,7 @@ one cubeful training job.
 
 - Run `make test` after every change. Also run `make asan` after changes to
   `expand.c`, `state.c` or `net.c`, and `make tsan` after changes to the thread
-  pool or `net_pool_eval`.
+  pool, `net_pool_eval` or `match_play`.
 - The build must stay free of warnings under `-Wall -Wextra -Wpedantic`.
 - The code needs GCC or Clang because it uses vector extensions
   (`__attribute__((vector_size))`), not intrinsics. Do not add intrinsics or
@@ -113,6 +113,7 @@ one cubeful training job.
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
 | `src/tpd.*`        | Speedy's tesauro and tesauro+derived encodings        |
 | `src/tui.*`        | Keyboard game vs. a random mover (`tui` command)      |
+| `src/match.*`      | Two nets head to head on paired dice (`compare`)      |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, `play`, ...) |
