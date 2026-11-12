@@ -44,6 +44,14 @@ and the weights from `latest.net`. To extend a finished run, raise `episodes`
 in `config.json` and resume. SIGINT or SIGTERM makes training checkpoint and
 stop. `load <file>` sets up `play` against a net, or starts a new run from its
 weights. `help` lists the rest: `save`, `selfplay`, `bench`, `show`, `moves`, `tui`.
+
+`match <a.net> <b.net> <games>` plays two nets of the same rules against
+each other and prints one log line: a's points per game, its standard error,
+and a's share of wins. Games come in pairs on the same dice with the sides
+swapped, so most of the luck cancels: a net against itself scores exactly 0,
+and 4000 games measure a difference to about 0.02 points. The dice come
+from `seed`; the games are split across `threads` without changing the
+result.
 The rules are three settings, each `on` or `off`: `cube use` (default off),
 `gammons` (default on) and `jacoby` (default off), which needs the other two.
 The cube with gammons off is not a game.

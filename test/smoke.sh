@@ -144,13 +144,33 @@ printf 'set encoding tesauro\nset hidden 16,16\nset alpha 0.004,0.002,0.001\nset
 grep -q "training to 1 games from 0, alpha 0.004,0.002,0.001," "$dir/rates.out"
 grep -q '"alpha": \[0.004, 0.002, 0.001\],' "$dir/rates/config.json"
 sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/rates/config.json"
-$fern --exec resume "$dir/rates" | grep -q "training to 2 games from 1, alpha 0.004,0.002,0.001,"
+$fern --exec resume "$dir/rates" > "$dir/rates2.out" # grep -q would stop it early
+grep -q "training to 2 games from 1, alpha 0.004,0.002,0.001," "$dir/rates2.out"
+test -f "$dir/rates/2.net"
 grep -q '"alpha": 0.003,' "$dir/tpd/config.json"
 if printf 'set hidden 16,16\nset alpha 0.01,0.01\nset checkpoints %s/rates2\ntrain\n' "$dir" | $fern 2> "$dir/err18"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 4: alpha needs one rate, or one per hidden layer and the output" "$dir/err18"
 test ! -d "$dir/rates2"
 if printf 'set alpha 0.01,0\n' | $fern 2> "$dir/err19"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: alpha is up to 9 rates, each a number in (0, 1]" "$dir/err19"
+
+# A match between two nets: a net against itself breaks even exactly, since
+# each pair of games swaps the sides on the same dice; the result does not
+# depend on the thread count; bad input is refused.
+printf 'set seed 2\nset threads 1\nmatch %s/tpd/latest.net %s/tpd/latest.net 4\n' "$dir" "$dir" | $fern > "$dir/match1"
+grep -q "^${ts}match .* vs .*: cubeless, seed 2, games 4  ppg +0.0000  se 0.0000  wins 50.00%" "$dir/match1"
+printf 'set seed 2\nset threads 1\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/match2"
+printf 'set seed 2\nset threads 3\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/match3"
+grep -q "^games 6  ppg" "$dir/match2"
+cmp -s "$dir/match2" "$dir/match3"
+if printf 'match %s/tpd/latest.net %s/tpd/latest.net 3\n' "$dir" "$dir" | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: match needs an even number of games" "$dir/err20"
+if printf 'match %s/tpd/latest.net %s/9.net 2\n' "$dir" "$run" | $fern 2> "$dir/err21"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: the nets were trained under different rules" "$dir/err21"
+if printf 'match %s/nothing.net %s/9.net 2\n' "$dir" "$run" | $fern 2> "$dir/err22"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: cannot load $dir/nothing.net" "$dir/err22"
+if printf 'match a b\n' | $fern 2> "$dir/err23"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: match <a.net> <b.net> <games>" "$dir/err23"
 
 # The encodings by name: tpd is short for tesauro+derived; tesauro trains
 # and records its name; the retired table is refused, as setting and as run.
