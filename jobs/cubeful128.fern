@@ -1,0 +1,15 @@
+# Stage 3: the cube, with gammons always counting. Starts from the cubeless
+# run's final net; the owned-cube inputs begin as the centered one's, so the
+# net first plays as it did and learns from there what owning the cube is
+# worth. A ply with a double available evaluates twice, so this is slower.
+load ../runs/cubeless128/1000000.net
+set cube use on
+set gammons on
+set jacoby off
+set alpha 0.003
+set episodes 1000000
+set checkpoint-every 50000
+set threads 6
+set seed 2028
+set checkpoints ../runs/cubeful128
+train

@@ -104,6 +104,13 @@ Net *net_new(uint64_t seed, Rules rules, const NetShape *shape);
 void net_free(Net *n);
 bool net_equal(const Net *a, const Net *b);
 
+/* Puts n under other rules, so that a run can start from a net trained under
+ * simpler ones. Without the cube it is always centered, and the four inputs
+ * of an owned cube keep their random weights. When the new rules have the
+ * cube, those four get the weights of the centered cube with a double
+ * available, so at first who owns the cube changes nothing. */
+void net_set_rules(Net *n, Rules rules);
+
 /* A checkpoint: the weights, the rules, the shape with its encoding and how
  * many games trained them. Checkpoints of the retired table encoding are
  * refused. The file is written whole and renamed into place, so a crash cannot

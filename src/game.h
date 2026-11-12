@@ -18,6 +18,11 @@ typedef enum {
 const char *rules_name(Rules rules);
 bool rules_has_cube(Rules rules);
 
+/* Where the rules stand in the curriculum dmp, cubeless, cubeful, jacoby,
+ * each adding to what the one before must learn: 0 to 3. A run may start
+ * from a net trained at an earlier stage. */
+int rules_stage(Rules rules);
+
 /* What the move that produced s won, before the cube: 0 if the game goes on. */
 int rules_points(Rules rules, const GameState *s);
 

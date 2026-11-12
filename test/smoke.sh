@@ -82,7 +82,7 @@ printf 'set gammons off\nset episodes 1\nresume %s\n' "$run" | $fern | grep -q "
 # A loaded net brings its rules; training it under others is refused, as is
 # a combination that is not a game. Bad input stops a script with its line.
 if printf 'load %s/9.net\nset jacoby off\nset checkpoints %s/x\ntrain\n' "$run" "$dir" | $fern > /dev/null 2> "$dir/err5"; then echo "expected a rules mismatch"; exit 1; fi
-grep -q "line 4: the loaded net was trained under other rules" "$dir/err5"
+grep -q "line 4: the loaded net was trained under jacoby; a run may start from simpler rules only" "$dir/err5"
 test ! -d "$dir/x"
 if printf 'set cube use off\nset jacoby on\nset checkpoints %s/y\ntrain\n' "$dir" | $fern 2> "$dir/err6"; then echo "expected a rules error"; exit 1; fi
 grep -q "^${ts}line 4: jacoby needs the cube in use" "$dir/err6"
@@ -150,6 +150,18 @@ grep -q "     O: fern$" "$dir/tui2"
 if printf 'load %s/tpd/latest.net\nset cube use on\nset jacoby on\ntui\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
 grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
 grep -q '"encoding": "tesauro+derived"' "$dir/tpd/config.json"
+# The curriculum: a cubeless net starts a cubeful run, counted from 0, and
+# the config says where it came from. A dmp net cannot start from it.
+printf 'load %s/tpd/latest.net\nset cube use on\nset episodes 2\nset threads 2\nset checkpoints %s/cubeful\ntrain\n' "$dir" "$dir" |
+    $fern > "$dir/cur1"
+grep -q "^${ts}from $dir/tpd/latest.net, cubeless at 2 games, to cubeful" "$dir/cur1"
+grep -q "cubeful, net 32 relu tesauro+derived: training to 2 games from 0" "$dir/cur1"
+grep -q "\"from\": \"$dir/tpd/latest.net\"" "$dir/cubeful/config.json"
+grep -q '"from games": 2$' "$dir/cubeful/config.json"
+$fern --exec resume "$dir/cubeful" | grep -q "already trained to 2 games"
+if printf 'load %s/tpd/latest.net\nset gammons off\nset checkpoints %s/dmp\ntrain\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err21"; then echo "expected a rules error"; exit 1; fi
+grep -q "^${ts}line 4: the loaded net was trained under cubeless; a run may start from simpler rules only (dmp, cubeless, cubeful, jacoby)" "$dir/err21"
+test ! -d "$dir/dmp"
 
 # Per-layer rates: one per hidden layer and the output, recorded as a list
 # and read back by resume; the wrong count is refused before the directory

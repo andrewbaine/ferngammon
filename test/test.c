@@ -996,6 +996,50 @@ static void test_trainer_cube(void) {
     }
 }
 
+/* A net moved on to rules with the cube values every position as it did,
+ * whatever the cube, until training says otherwise; one moved on without
+ * the cube keeps its weights as they are. */
+static void test_net_set_rules(void) {
+    Rng r = rng_seed(21);
+    Net *n = net_new(5, DMP, &NET_DEFAULT_SHAPE);
+    Net *copy = net_new(5, DMP, &NET_DEFAULT_SHAPE);
+    net_set_rules(copy, CUBELESS);
+    CHECK(copy->rules == CUBELESS);
+    CHECK(memcmp(n->blob, copy->blob, n->nfloats * sizeof(float)) == 0);
+    net_set_rules(copy, JACOBY);
+    CHECK(copy->rules == JACOBY);
+
+    Game g;
+    game_new(&g, &r, CUBEFUL);
+    for (int ply = 0; ply < 40; ply++) {
+        GameState s = g.state;
+        if (rules_points(CUBEFUL, &s) > 0)
+            break;
+        /* Every position but the opening has a centered cube with a
+         * double available; the owned cube starts out as that. */
+        GameState centered = s;
+        centered.can_double = true;
+        float v = net_value(n, &centered);
+        GameState owned = s, theirs = s;
+        CHECK(net_value(copy, &s) == net_value(n, &s));
+        owned.cube = (int8_t)s.turn;
+        theirs.cube = (int8_t)!s.turn;
+        theirs.can_double = false;
+        CHECK(net_value(copy, &owned) == v);
+        CHECK(net_value(copy, &theirs) == v);
+        int roll = roll_index(g.dice[0], g.dice[1]);
+        expand_roll(&g.state, roll, e);
+        game_play(&g, roll_state(e, roll, 0));
+        g.dice[0] = rng_die(&r);
+        g.dice[1] = rng_die(&r);
+    }
+    CHECK(rules_stage(DMP) < rules_stage(CUBELESS));
+    CHECK(rules_stage(CUBELESS) < rules_stage(CUBEFUL));
+    CHECK(rules_stage(CUBEFUL) < rules_stage(JACOBY));
+    net_free(n);
+    net_free(copy);
+}
+
 static void test_net_file(void) {
     char path[] = "/tmp/fern-test-XXXXXX";
     int fd = mkstemp(path);
@@ -1382,6 +1426,7 @@ int main(void) {
     test_net_file();
     test_net_player();
     test_match();
+    test_net_set_rules();
     test_tpd();
     test_net_tpd();
 

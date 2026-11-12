@@ -9,6 +9,12 @@ bool rules_has_cube(Rules rules) {
     return rules == JACOBY || rules == CUBEFUL;
 }
 
+int rules_stage(Rules rules) {
+    static const int stage[] = {[DMP] = 0, [CUBELESS] = 1, [CUBEFUL] = 2,
+                                [JACOBY] = 3};
+    return stage[rules];
+}
+
 int rules_points(Rules rules, const GameState *s) {
     int points = state_win_value(s);
     bool single = rules == DMP || (rules == JACOBY && s->cube == CUBE_CENTERED);

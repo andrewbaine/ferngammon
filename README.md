@@ -53,6 +53,16 @@ and 4000 games measure a difference to about 0.02 points. The dice come
 from `seed`; the games are split across `threads` without changing the
 result.
 
+The four rules make a curriculum, each adding to what the one before must
+learn: dmp (the chance of winning), cubeless (gammons too), cubeful (the
+cube's position), jacoby (gammons that count only once the cube is turned).
+`train` may start from a loaded net of an earlier stage, with the same
+encoding: the run counts its games from 0, and `config.json` records the
+checkpoint it came from as `from` and `from games`. Moving on to the cube,
+the inputs of an owned cube start with the centered cube's trained weights,
+since a net trained without the cube has never seen them. `jobs/` has a job
+per stage, `dmp128`, `cubeless128`, `cubeful128` and `jacoby128`.
+
 Once a net beats the random mover every time, the probe in the progress
 lines stops saying anything. `compare <file|dir> <n> [games]` plays a
 checkpoint against the `n` numbered checkpoints before it in its directory,

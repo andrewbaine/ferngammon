@@ -326,6 +326,26 @@ static inline int cube_input(const GameState *s) {
     return 2 * position + s->can_double;
 }
 
+void net_set_rules(Net *n, Rules rules) {
+    if (!rules_has_cube(n->rules) && rules_has_cube(rules)) {
+        size_t width = (size_t)n->shape.width[0];
+        float *cube = n->table +
+                      (size_t)encoding_features(n->shape.encoding) * width;
+        /* Without the cube it is always centered, with a double available
+         * in every position but the opening one, so both centered inputs
+         * are trained. An owned cube starts as the centered one with a
+         * double: whether the owner may double then makes no difference
+         * until training finds one. */
+        GameState s = state_next(&(GameState){.cube = CUBE_CENTERED});
+        int seen = cube_input(&s);
+        for (int i = 0; i < NET_CUBE_INPUTS; i++)
+            if (i / 2 != 0)
+                memcpy(cube + (size_t)i * width, cube + (size_t)seen * width,
+                       width * sizeof *cube);
+    }
+    n->rules = rules;
+}
+
 /* The input rows a state selects and how much of each: its features that are
  * not zero, then its cube. Returns how many. */
 static int gather(const Net *n, const GameState *s, const float **rows,

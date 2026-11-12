@@ -54,7 +54,9 @@ static const char HELP[] =
     "set seed <n>                   dice and initial weights (default: time)\n"
     "set checkpoints <dir>          a new directory for the run\n"
     "set checkpoint-every <games>   (default 10000)\n"
-    "load <file>                    weights to start from, or to play\n"
+    "load <file>                    weights to start from, or to play; a run\n"
+    "                               may start from a net of simpler rules, in\n"
+    "                               the order dmp, cubeless, cubeful, jacoby\n"
     "save <file>                    write the weights\n"
     "train                          TD self-play to episodes; writes config.json,\n"
     "                               latest.net and <games>.net to checkpoints\n"
@@ -93,6 +95,8 @@ typedef struct {
     Net *net;
     uint64_t games; /* that trained net */
     uint64_t tui_games; /* played this session */
+    char from[1024];    /* the checkpoint a new run started from, if any */
+    uint64_t from_games; /* that trained it */
 } Session;
 
 static volatile sig_atomic_t stopping;
@@ -749,6 +753,12 @@ static const char *write_config(const Session *s) {
     /* One rate is a number, as runs before per-layer rates wrote it. */
     format_alpha(s, ", ", list, sizeof list);
     snprintf(alpha, sizeof alpha, s->nalpha == 1 ? "%s" : "[%s]", list);
+    /* Where a run that went on from simpler rules started, for the record. */
+    char from[1400] = "";
+    if (s->from[0] != '\0')
+        snprintf(from, sizeof from, ",\n  \"from\": \"%s\",\n"
+                 "  \"from games\": %llu", s->from,
+                 (unsigned long long)s->from_games);
     for (int k = 0; k < sh->layers; k++) {
         snprintf(hidden + strlen(hidden), sizeof hidden - strlen(hidden),
                  "%s%d", k ? ", " : "", sh->width[k]);
@@ -772,12 +782,12 @@ static const char *write_config(const Session *s) {
                 "  \"alpha\": %s,\n"
                 "  \"threads\": %d,\n"
                 "  \"seed\": %llu,\n"
-                "  \"checkpoint-every\": %ld\n"
+                "  \"checkpoint-every\": %ld%s\n"
                 "}\n",
                 s->cube ? "on" : "off", s->gammons ? "on" : "off",
                 s->jacoby ? "on" : "off",
                 hidden, activation, encoding_name(sh->encoding), s->episodes, alpha, s->threads,
-                (unsigned long long)s->seed, s->checkpoint_every) < 0 ||
+                (unsigned long long)s->seed, s->checkpoint_every, from) < 0 ||
         fclose(f) != 0) {
         snprintf(msg, sizeof msg, "cannot write %s: %s", path, strerror(errno));
         return msg;
@@ -889,8 +899,13 @@ static const char *cmd_train(Session *s) {
     const char *err = rules_of(s, &rules);
     if (err != NULL)
         return err;
-    if (s->net != NULL && s->net->rules != rules)
-        return "the loaded net was trained under other rules";
+    if (s->net != NULL && s->net->rules != rules &&
+        rules_stage(rules) <= rules_stage(s->net->rules)) {
+        snprintf(msg, sizeof msg, "the loaded net was trained under %s; a run "
+                 "may start from simpler rules only (dmp, cubeless, cubeful, "
+                 "jacoby)", rules_name(s->net->rules));
+        return msg;
+    }
     if (s->net != NULL && s->net->shape.encoding != s->encoding)
         return "the loaded net has another encoding";
     if (s->checkpoints[0] == '\0')
@@ -914,6 +929,14 @@ static const char *cmd_train(Session *s) {
     }
     if (s->net == NULL) {
         s->net = net_new(s->seed, rules, &shape);
+        s->games = 0;
+        s->from[0] = '\0';
+    } else if (s->net->rules != rules) {
+        /* The next stage of a curriculum is a new run, counted from 0. */
+        log_line(stdout, "from %s, %s at %llu games, to %s", s->from,
+                 rules_name(s->net->rules), (unsigned long long)s->games,
+                 rules_name(rules));
+        net_set_rules(s->net, rules);
         s->games = 0;
     }
     err = write_config(s);
@@ -1031,6 +1054,8 @@ static const char *cmd_load(Session *s, const char *path) {
         net_free(s->net);
     s->net = n;
     s->games = games;
+    snprintf(s->from, sizeof s->from, "%s", path);
+    s->from_games = games;
     s->cube = rules_has_cube(n->rules);
     s->gammons = n->rules != DMP;
     s->jacoby = n->rules == JACOBY;
