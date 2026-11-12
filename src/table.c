@@ -156,8 +156,9 @@ static void margin(const Table *t, const GameState *x, bool game, int side,
     else if (row == 2 && side == s->turn && t->phase == ON_ROLL)
         snprintf(text, sizeof text, "On roll");
     else if (row == 2 && side == s->turn && t->phase == ROLLED)
-        snprintf(text, sizeof text, "Rolled %d%d", t->g.dice[0],
-                 t->g.dice[1]);
+        snprintf(text, sizeof text, "Rolled %d%d", /* the higher die first */
+                 t->g.dice[0] > t->g.dice[1] ? t->g.dice[0] : t->g.dice[1],
+                 t->g.dice[0] > t->g.dice[1] ? t->g.dice[1] : t->g.dice[0]);
 
     if (tray == 0 && text[0] == '\0')
         return;
