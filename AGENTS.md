@@ -46,6 +46,14 @@ with one worktree per branch:
 
   If the merge fails, main has moved on: rebase again and retry. Never
   use `--no-ff` or a plain merge that would make a merge commit.
+
+  `tools/finish.sh <name>`, run from `main/`, does all of this and ends
+  the agent: it refuses a dirty worktree, rebases (running `make test`
+  again if that moved the branch), fast-forwards main, closes the
+  branch's tmux window, which stops its pi, then removes the worktree
+  and branch. It stops at the first failure, before main moves.
+  Don't remove a worktree from inside it: the agent there loses its
+  working directory.
 - Once per clone, from any worktree, set up what enforces this. Both live
   in the repository's shared config and hooks, so every worktree gets them:
 
@@ -113,6 +121,7 @@ one cubeful training job.
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
 | `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
 | `tools/start.sh`   | A worktree for a branch, with pi started inside it    |
+| `tools/finish.sh`  | Lands a branch, then removes its worktree and window  |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 
