@@ -24,7 +24,7 @@ set checkpoints $run
 train
 SCRIPT
 test -f "$run/config.json" && test -f "$run/4.net" && test -f "$run/6.net" && test -f "$run/latest.net"
-grep -q "^${ts}games        6" "$dir/out1"
+grep -q "^${ts}games        6 .*  td [0-9.]*  step [0-9.]* max [0-9.]*$" "$dir/out1"
 grep -q "net 32,16 sigmoid,relu tesauro+derived:" "$dir/out1"
 grep -q '"cube use": "on"' "$run/config.json"
 grep -q '"gammons": "on"' "$run/config.json"

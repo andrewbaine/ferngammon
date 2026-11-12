@@ -598,7 +598,7 @@ static void check_slope(Net *n, const GameState *s, float *weight) {
 
     float alpha = 1e-4f;
     NetRates rates = net_rates(alpha);
-    float delta = net_update(copy, s, net_value(n, s) + 1, &rates);
+    float delta = net_update(copy, s, net_value(n, s) + 1, &rates, NULL);
     float *moved = copy->blob + (weight - n->blob);
     float slope = (*moved - saved) / (alpha * delta);
     net_free(copy);
@@ -685,7 +685,7 @@ static void test_net_update(void) {
 
     NetRates rates = net_rates(0.01f);
     for (int i = 0; i < 200; i++)
-        net_update(n, &s, 1.5f, &rates);
+        net_update(n, &s, 1.5f, &rates, NULL);
     float v = net_value(n, &s);
     CHECK(v > 1.49f && v < 1.51f);
 
@@ -710,7 +710,7 @@ static void test_net_rates(void) {
     float target = net_value(base, &s) + 1;
     NetRates same = net_rates(0.01f);
     Net *all = net_new(7, CUBELESS, &shape);
-    net_update(all, &s, target, &same);
+    net_update(all, &s, target, &same, NULL);
 
     /* The ranges of the blob each rate moves. */
     size_t begin[3] = {0, (size_t)(base->weight[1] - base->blob),
@@ -720,7 +720,7 @@ static void test_net_rates(void) {
         NetRates one = net_rates(0.01f);
         one.rate[k] = 0;
         Net *n = net_new(7, CUBELESS, &shape);
-        net_update(n, &s, target, &one);
+        net_update(n, &s, target, &one, NULL);
         for (int j = 0; j < 3; j++) {
             size_t len = (end[j] - begin[j]) * sizeof(float);
             const float *want = (j == k ? base : all)->blob + begin[j];
@@ -730,6 +730,24 @@ static void test_net_rates(void) {
     }
     CHECK(memcmp(all->blob, base->blob, bytes) != 0);
     net_free(all);
+
+    /* The step net_update reports is how far V(s) moves as a fraction of
+     * delta, to first order: at a small rate it is what really happens.
+     * Rates differing by layer test that each layer is counted at its own. */
+    NetShape deep = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID}, ENC_TPD};
+    for (int trial = 0; trial < 2; trial++) {
+        Net *n = net_new(9 + (uint64_t)trial, CUBELESS,
+                         trial ? &deep : &shape);
+        NetRates small = net_rates(1e-5f);
+        for (int k = 0; k <= n->shape.layers; k++)
+            small.rate[k] *= (float)(k + 1);
+        float before = net_value(n, &s), step;
+        float delta = net_update(n, &s, before + 1, &small, &step);
+        float moved = (net_value(n, &s) - before) / delta;
+        CHECK(step > 0);
+        CHECK(fabsf(moved - step) < 0.02f * step);
+        net_free(n);
+    }
     net_free(base);
 }
 

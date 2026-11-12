@@ -219,6 +219,15 @@ one per hidden layer and one for the output, input layer first: `set alpha
 and each rate is applied only where its layer's weights move. `config.json`
 records one rate as a number and several as a list.
 
+Each checkpoint's line ends with two measures of the updates since the last
+one. `td` is the rms TD error, target minus V(s). `step` is how far an update
+moved V(s) toward its target, as a fraction of the error, to first order: the
+sum over layers of rate times the squared gradient. Its mean and max are
+the real size of the learning rate, which a rate alone does not give, since
+gradients differ by net and grow as a net trains. One update overshoots past
+1, and past 2 leaves the position further off than it was. A run that
+diverges logs the same measures and the last few updates' error and step.
+
 ### Population based training
 
 `tools/pbt.sh` searches for the rates by population based training, driving

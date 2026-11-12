@@ -133,9 +133,12 @@ typedef struct {
 NetRates net_rates(float alpha);
 
 /* One gradient step of V(s) toward target, each layer at its own rate.
- * Returns target minus the old V(s). */
+ * Returns delta, target minus the old V(s). If step is not NULL it gets how
+ * far the update moves V(s), as a fraction of delta, to first order: the sum
+ * over layers of rate * |dV/dw|^2. 1 lands on the target, and past 2 the
+ * position is left further off than it was. */
 float net_update(Net *n, const GameState *s, float target,
-                 const NetRates *alpha);
+                 const NetRates *alpha, float *step);
 
 /* Threads that evaluate a batch together. The caller is one of them, and the
  * others spin between batches, since a ply is too short to sleep through. */
@@ -182,6 +185,8 @@ Player net_player(NetPlayer *p);
 void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
                        float *owned);
 
+enum { TRAINER_RECENT = 12 };
+
 /* What a ply of TD self-play needs. Each thread of training has one. */
 typedef struct {
     Net *net;
@@ -191,10 +196,18 @@ typedef struct {
     GameState *doubled; /* the states of e with the cube turned */
     float *doubled_values;
     NetRates alpha;
+    /* Since the last trainer_stats_reset: every update's delta and step
+     * (see net_update), and the last few of them, oldest first from
+     * recent_at, to show how a run diverged. */
+    long updates;
+    double td_sq, step_sum, step_max;
+    float recent_td[TRAINER_RECENT], recent_step[TRAINER_RECENT];
+    int recent_at;
 } Trainer;
 
 Trainer *trainer_new(Net *n, int threads, const NetRates *alpha);
 void trainer_free(Trainer *t);
+void trainer_stats_reset(Trainer *t);
 
 /* Decides the cube, updates the net, plays the best move for g's dice and
  * throws the next ones. Returns the points won if that ended the game,

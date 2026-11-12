@@ -461,8 +461,16 @@ NetRates net_rates(float alpha) {
     return r;
 }
 
+/* The sum of squares of a vector-aligned row. */
+static float sum_squares(const float *v, int n) {
+    NetVec acc = {0};
+    for (int i = 0; i < n; i += NET_LANES)
+        acc += CVEC(v + i) * CVEC(v + i);
+    return sum_lanes(acc);
+}
+
 float net_update(Net *n, const GameState *s, float target,
-                 const NetRates *alpha) {
+                 const NetRates *alpha, float *step_out) {
     const NetShape *sh = &n->shape;
     alignas(64) float act[NET_MAX_UNITS];
     alignas(64) float d[NET_MAX_UNITS]; /* delta times dV/d(layer input sum) */
@@ -474,10 +482,19 @@ float net_update(Net *n, const GameState *s, float target,
      * where that layer's weights move, so the rates are independent. */
     float delta = target - forward(n, s, act, at, rows, x, &nin);
 
+    /* The step, rate * |g|^2 summed over layers, times delta^2 since d
+     * carries delta. A layer's weight gradient is its input times the error
+     * reaching its sums, so with the bias |g|^2 = (|in|^2 + 1) |error|^2.
+     * Everything here is read before the weights it describes move. */
+    float moved = 0;
+
     /* The output layer. */
     int last = sh->layers - 1;
     float step = alpha->rate[sh->layers] * delta;
     float *h = act + at[last], *dl = d + at[last];
+    if (step_out != NULL)
+        moved += alpha->rate[sh->layers] *
+                 (sum_squares(h, sh->width[last]) + 1) * delta * delta;
     for (int o = 0; o < sh->width[last]; o += NET_LANES) {
         VEC(dl + o) = delta * CVEC(n->output + o) * slope(CVEC(h + o), sh->act[last]);
         VEC(n->output + o) += step * CVEC(h + o);
@@ -491,6 +508,9 @@ float net_update(Net *n, const GameState *s, float target,
         float rate = alpha->rate[k];
         float *in = act + at[k - 1], *din = d + at[k - 1];
         float *dout = d + at[k];
+        if (step_out != NULL)
+            moved += rate * (sum_squares(in, nin) + 1) *
+                     sum_squares(dout, nout);
         for (int o = 0; o < nout; o += NET_LANES)
             VEC(n->bias[k] + o) += rate * CVEC(dout + o);
         for (int j = 0; j < nin; j++) {
@@ -509,6 +529,13 @@ float net_update(Net *n, const GameState *s, float target,
 
     /* The input layer: the rows this state used, each by its input. */
     float rate = alpha->rate[0];
+    if (step_out != NULL) {
+        float xx = 1;
+        for (int i = 0; i < nin; i++)
+            xx += x[i] * x[i];
+        moved += rate * xx * sum_squares(d, sh->width[0]);
+        *step_out = delta != 0 ? moved / (delta * delta) : 0;
+    }
     for (int o = 0; o < sh->width[0]; o += NET_LANES)
         VEC(n->bias[0] + o) += rate * CVEC(d + o);
     for (int i = 0; i < nin; i++) {
@@ -768,7 +795,31 @@ Trainer *trainer_new(Net *n, int threads, const NetRates *alpha) {
     t->doubled = alloc_aligned(PLAYS_MAX * sizeof *t->doubled);
     t->doubled_values = alloc_aligned(PLAYS_MAX * sizeof *t->doubled_values);
     t->alpha = *alpha;
+    trainer_stats_reset(t);
     return t;
+}
+
+void trainer_stats_reset(Trainer *t) {
+    t->updates = 0;
+    t->td_sq = t->step_sum = t->step_max = 0;
+    for (int i = 0; i < TRAINER_RECENT; i++)
+        t->recent_td[i] = t->recent_step[i] = 0;
+    t->recent_at = 0;
+}
+
+/* One update, with its delta and step kept for the statistics. */
+static float trainer_update(Trainer *t, const GameState *s, float target) {
+    float step;
+    float delta = net_update(t->net, s, target, &t->alpha, &step);
+    t->updates++;
+    t->td_sq += (double)delta * delta;
+    t->step_sum += step;
+    if (step > t->step_max)
+        t->step_max = step;
+    t->recent_td[t->recent_at] = delta;
+    t->recent_step[t->recent_at] = step;
+    t->recent_at = (t->recent_at + 1) % TRAINER_RECENT;
+    return delta;
 }
 
 void trainer_free(Trainer *t) {
@@ -798,7 +849,7 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
         turned_states(e, &g->state, t->doubled);
         net_pool_eval(t->pool, t->doubled, e->nstates, t->doubled_values);
         float owned = net_backup(e, t->doubled_values);
-        net_update(t->net, &doubled, owned, &t->alpha);
+        trainer_update(t, &doubled, owned);
 
         action = cube_action(target, 2 * owned, &target);
         if (action != CUBE_HOLD) {
@@ -809,9 +860,20 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
 
     /* A diverged net keeps running and still beats a random mover, so stop
      * before it can overwrite anything worth keeping. */
-    float delta = net_update(t->net, &g->state, target, &t->alpha);
+    float delta = trainer_update(t, &g->state, target);
     if (!isfinite(delta)) {
-        log_line(stderr, "training diverged");
+        char recent[TRAINER_RECENT * 32] = "";
+        for (int i = 0; i < TRAINER_RECENT; i++) {
+            int j = (t->recent_at + i) % TRAINER_RECENT;
+            snprintf(recent + strlen(recent), sizeof recent - strlen(recent),
+                     " %.3g/%.3g", (double)t->recent_td[j],
+                     (double)t->recent_step[j]);
+        }
+        log_line(stderr, "training diverged after %ld updates since the last "
+                 "checkpoint: td rms %.4f, step mean %.3f max %.3f; the last "
+                 "updates' td/step:%s",
+                 t->updates, sqrt(t->td_sq / (double)t->updates),
+                 t->step_sum / (double)t->updates, t->step_max, recent);
         abort();
     }
 

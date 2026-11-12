@@ -4,6 +4,7 @@
  * training job has nobody to ask. */
 #include <dirent.h>
 #include <errno.h>
+#include <math.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -795,10 +796,15 @@ static const char *train_run(Session *s, Rules rules) {
         double secs = now() - start;
         double win_rate, ppg;
         probe(s->net, rules, 200, &win_rate, &ppg);
+        /* td is the rms TD error and step how far each update moved V(s),
+         * as a fraction of td (net_update): over 1 overshoots. */
+        double n_up = t->updates > 0 ? (double)t->updates : 1;
         log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%  vs random: "
-                 "win %5.1f%% pts %+.3f",
+                 "win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f",
                  (unsigned long long)s->games, (double)plies / secs,
-                 100.0 * (double)drops / (double)since, 100 * win_rate, ppg);
+                 100.0 * (double)drops / (double)since, 100 * win_rate, ppg,
+                 sqrt(t->td_sq / n_up), t->step_sum / n_up, t->step_max);
+        trainer_stats_reset(t);
 
         char name[64];
         snprintf(name, sizeof name, "%llu.net", (unsigned long long)s->games);
