@@ -24,21 +24,28 @@ with one worktree per branch:
       git worktree add <name> -b <name> main
       cd <name>
 
-- main only moves by fast-forward. `branch.main.mergeoptions` is
-  `--ff-only`, so a merge into main that is not a fast-forward fails. When
-  your branch is done and `make test` passes in it, rebase it onto main,
-  then fast-forward main from the `main/` worktree:
+- Merges to main are fast-forward only: no merge commits, so main's
+  history is a straight line of commits that each passed `make test`.
+  When your branch is done and `make test` passes in it, rebase it onto
+  main, then fast-forward main from the `main/` worktree:
 
-      git rebase main               # in your worktree
-      git -C ../main merge <name>   # fast-forward only
-      git worktree remove <name>    # from the top level, then
+      git rebase main                       # in your worktree
+      git -C ../main merge --ff-only <name> # fails unless a fast-forward
+      git worktree remove <name>            # from the top level, then
       git branch -d <name>
 
-- A pre-commit hook refuses commits on main. Worktrees share the
-  repository's hooks, so install them once per clone, from any worktree:
-  `sh tools/install-hooks.sh`. The hook that runs is the one in the
-  committing worktree's `tools/hooks/`. `git commit --no-verify` gets past
-  it, for repairing main by hand only.
+  If the merge fails, main has moved on: rebase again and retry. Never
+  use `--no-ff` or a plain merge that would make a merge commit.
+- Once per clone, from any worktree, set up what enforces this. Both live
+  in the repository's shared config and hooks, so every worktree gets them:
+
+      git config branch.main.mergeoptions --ff-only  # any merge into main
+      sh tools/install-hooks.sh                      # the pre-commit hook
+
+  The first makes even a plain `git merge` into main fast-forward only.
+  The hook refuses commits made on main; the one that runs is the copy in
+  the committing worktree's `tools/hooks/`. `git commit --no-verify` gets
+  past it, for repairing main by hand only.
 - A branch can be checked out in only one worktree at a time.
 - Training runs go in the shared `ferngammon/runs/`, which is `../runs`
   from a worktree, so a run outlives the worktree that started it.
