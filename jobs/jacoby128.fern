@@ -2,7 +2,7 @@
 # final net, which values gammons everywhere; here they count only once the
 # cube is turned, so it must learn to cash or double out positions that are
 # too good, rather than play on for a gammon that is worth nothing.
-load ../runs/cubeful128/1000000.net
+load weights ../runs/cubeful128/1000000.net
 set cube use on
 set gammons on
 set jacoby on

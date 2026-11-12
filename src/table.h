@@ -1,0 +1,54 @@
+/* The game at the prompt, played as gnubg plays it: commands such as
+ * new game, roll, move, double and take drive one game at a time, the
+ * computer answers at once, and every turn is told and drawn the way gnubg
+ * tells and draws it. The computer is the loaded net, or without one a random
+ * mover that never doubles and always takes. gnubg's player 0 is O, at the
+ * top, and player 1 is X; by default the computer is O and X is at the
+ * keyboard. */
+#ifndef FERN_TABLE_H
+#define FERN_TABLE_H
+
+#include <signal.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "game.h"
+#include "net.h"
+
+typedef struct Table Table;
+
+/* What table_command returns for a command that is not the table's. */
+extern const char TABLE_UNKNOWN[];
+
+/* A table with no game in progress that draws to out, in colour if colour
+ * is set. The computer stops between turns once *stop is set. human is the
+ * name X starts with. */
+Table *table_new(FILE *out, bool colour, const volatile sig_atomic_t *stop,
+                 const char *human);
+void table_free(Table *t);
+
+/* Starts the dice and the random mover's choices again from seed. */
+void table_seed(Table *t, uint64_t seed);
+
+/* The net the computer plays and hint uses, or NULL for the random mover.
+ * The net must stay alive until the next call. */
+void table_use_net(Table *t, const Net *net);
+
+/* new game, or with session also a new session, which clears the score: the
+ * opening roll, then whatever the computer does before a human must act. A
+ * game in progress is abandoned. */
+void table_new_game(Table *t, Rules rules, bool session);
+
+/* Runs a command of the game, given as words: roll, move or a bare play,
+ * double, take, drop and their synonyms, play, hint, end game, and the
+ * table's set and show subcommands. Returns NULL, a message for a command
+ * refused, or TABLE_UNKNOWN for anything else. */
+const char *table_command(Table *t, char **words, int n);
+
+/* The prompt, as gnubg's: the name of the side to act in parentheses, or
+ * "(No game)". */
+void table_prompt(const Table *t, char *buf, size_t size);
+
+#endif

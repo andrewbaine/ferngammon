@@ -107,16 +107,16 @@ one cubeful training job.
 
 | Path               | Contents                                              |
 | ------------------ | ----------------------------------------------------- |
-| `src/state.*`      | `GameState`, flipping, pips, win value, gnubg IDs, diagram |
+| `src/state.*`      | `GameState`, flipping, pips, win value, gnubg IDs     |
 | `src/expand.*`     | Every legal successor of one roll or all 21; play notation |
 | `src/game.*`       | Rules variants, opening roll, cube actions, turn loop |
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
 | `src/tpd.*`        | Speedy's tesauro and tesauro+derived encodings        |
-| `src/tui.*`        | Keyboard game vs. a random mover (`tui` command)      |
+| `src/table.*`      | The game at the prompt, gnubg's commands and board    |
 | `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
-| `src/main.c`       | Command reader (`set`, `train`, `resume`, `play`, ...) |
+| `src/main.c`       | Command reader (`set`, `train`, `resume`, the game)   |
 | `test/test.c`      | Unit tests, invariants, golden digest                 |
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
@@ -165,8 +165,8 @@ one cubeful training job.
 
 - Every log line goes through `log_line` (`src/log.h`), which stamps it
   with the local time: status, progress and every error or warning, on
-  stdout or stderr. Data output (`show`, `moves`, `help`) and `tui` screens
-  are not log lines. `test/smoke.sh` matches log lines with `^${ts}`.
+  stdout or stderr. Data output (`moves`, `help`) and the game at the
+  prompt are not log lines. `test/smoke.sh` matches log lines with `^${ts}`.
 
 ## Style
 
@@ -198,3 +198,7 @@ one cubeful training job.
   first error.
 - When you change `README.md`, `fern`'s `HELP` text or `config.json` keys,
   keep all three consistent.
+- The game at the prompt copies gnubg: its commands, its messages word for
+  word, and its board. Check new behaviour against gnubg itself, which runs
+  as `docker run -it andrewbaine/gnubg`; piping a script into
+  `docker run -i --rm andrewbaine/gnubg` works for most commands.

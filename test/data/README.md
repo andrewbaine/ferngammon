@@ -24,9 +24,10 @@ A move gives one hop per die, never marks hits, and is empty for a pass. One
 entry per move, so a board reached by two moves appears twice. A board is
 compared as a set, and each move must name the play that reaches its board.
 
-## tui-seed7.plays
+## game-seed7.plays
 
-X's plays, one per line, for the whole `tui` game that `set seed 7` deals,
-with O moving at random. `test/smoke.sh` feeds it to `fern` and expects X to
-win 1 point. It was recorded by taking the first play `?` listed each turn,
-so it changes if the dice, O's choices or the order of plays change.
+X's plays, one per line, for the whole game that `set seed 7` and
+`new game` deal, with O moving at random. `test/smoke.sh` feeds it to `fern`
+and expects X to win 1 point. Each play is the first that `moves` lists for
+X's roll, so the file changes if the dice, O's choices or the order of plays
+change.

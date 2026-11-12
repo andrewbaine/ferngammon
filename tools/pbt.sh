@@ -203,7 +203,7 @@ train_member() {
         if [ "$g" -eq 0 ]; then
             echo "$setup"
         else
-            echo "load $dir/$(gname $((g - 1)))/$parent/latest.net"
+            echo "load weights $dir/$(gname $((g - 1)))/$parent/latest.net"
         fi
         echo "set alpha $alpha"
         echo "set seed $((seed * 1000000 + g * 1000 + m))"

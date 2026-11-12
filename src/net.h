@@ -175,6 +175,13 @@ NetPlayer *net_player_new(const Net *n);
 void net_player_free(NetPlayer *p);
 Player net_player(NetPlayer *p);
 
+/* The equities of the player on turn of s, by the one-ply backups the net
+ * plays with: hold without doubling, and owned with the cube turned and in
+ * the opponent's hands, which is half the equity of a double that is
+ * taken. */
+void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
+                       float *owned);
+
 /* What a ply of TD self-play needs. Each thread of training has one. */
 typedef struct {
     Net *net;

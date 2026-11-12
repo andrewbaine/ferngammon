@@ -84,7 +84,4 @@ int state_win_value(const GameState *s);
 void state_to_id(const GameState *s, char *out);
 bool state_from_id(const char *id, GameState *s);
 
-/* ASCII diagram. X is the player on turn and O the opponent. */
-void state_print(const GameState *s, FILE *f);
-
 #endif

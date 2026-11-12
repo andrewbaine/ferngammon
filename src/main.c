@@ -25,13 +25,33 @@
 #include "net.h"
 #include "rng.h"
 #include "state.h"
-#include "tui.h"
+#include "table.h"
 #include "log.h"
 
 static const char HELP[] =
     "fern                           commands from stdin, one per line\n"
     "fern <file>                    commands from a file\n"
     "fern --exec <command>          one command\n"
+    "\n"
+    "The game, as in gnubg. You are X, player 1; fern is O, player 0, playing\n"
+    "the loaded net, or without one a random mover.\n"
+    "new game | new session         start a game; a session clears the score\n"
+    "roll                           roll the dice\n"
+    "move <play> | <play>           make a play, as in 13/8 6/5 or bar/20*\n"
+    "double | take | drop           the cube (accept and pass also do)\n"
+    "play                           make the computer move now\n"
+    "end game                       the computer plays out the game\n"
+    "hint [count]                   the net's best plays, or its cube action\n"
+    "show board [<position ID>]     draw the game, or a position\n"
+    "show pipcount|cube|dice|turn|score|player\n"
+    "set board <position ID>        the checkers, from the side on roll\n"
+    "set turn <player>              who is on roll: 0, 1 or a name\n"
+    "set dice <d1> <d2>             the roll of the side on roll\n"
+    "set cube value <n>             a power of 2\n"
+    "set cube owner <player>|centre\n"
+    "set player <player> human|fern|name <name>\n"
+    "\n"
+    "The rules and the net.\n"
     "set cube use on|off            cube in play (default off)\n"
     "set gammons on|off             gammons count (default on)\n"
     "set jacoby on|off              gammons count only once the cube is turned\n"
@@ -51,16 +71,13 @@ static const char HELP[] =
     "set seed <n>                   dice and initial weights (default: time)\n"
     "set checkpoints <dir>          a new directory for the run\n"
     "set checkpoint-every <games>   (default 10000)\n"
-    "load <file>                    weights to start from, or to play; a run\n"
+    "load weights <file>            weights to start from, or to play; a run\n"
     "                               may start from a net of simpler rules, in\n"
     "                               the order dmp, cubeless, cubeful, jacoby\n"
-    "save <file>                    write the weights\n"
+    "save weights <file>            write the weights\n"
     "train                          TD self-play to episodes; writes config.json,\n"
     "                               latest.net and <games>.net to checkpoints\n"
     "resume <dir>                   continue a run from its directory\n"
-    "play                           a game against the net, or a random mover\n"
-    "tui                            a game at the keyboard against the loaded\n"
-    "                               net, or a random mover\n"
     "compare <file|dir> <n> [games] a checkpoint, or a run's newest, against\n"
     "                               the n before it in its directory (default\n"
     "                              10000 games each, on the dice of the seed)\n"
@@ -69,9 +86,8 @@ static const char HELP[] =
     "match <a.net> <b.net> <games>  a against b, an even number of games in\n"
     "                               pairs with the same dice and the sides\n"
     "                               swapped; uses seed and threads\n"
-    "show <id>                      draw a position (gnubg position ID)\n"
     "moves <id> <d1> <d2>           the legal plays of a roll\n"
-    "quit\n";
+    "quit | exit\n";
 
 typedef struct {
     bool cube;
@@ -91,9 +107,9 @@ typedef struct {
     long checkpoint_every;
     Net *net;
     uint64_t games; /* that trained net */
-    uint64_t tui_games; /* played this session */
     char from[1024];    /* the checkpoint a new run started from, if any */
     uint64_t from_games; /* that trained it */
+    Table *table;       /* the game at the prompt */
 } Session;
 
 static volatile sig_atomic_t stopping;
@@ -172,155 +188,6 @@ static Player random_player(Rng *r) {
     return (Player){.move = random_move, .ctx = r};
 }
 
-static bool ask(const char *question) {
-    char line[64];
-    for (;;) {
-        printf("%s (y/n, q to quit): ", question);
-        fflush(stdout);
-        if (fgets(line, sizeof line, stdin) == NULL || line[0] == 'q')
-            exit(0);
-        if (line[0] == 'y' || line[0] == 'n')
-            return line[0] == 'y';
-    }
-}
-
-static bool human_offer(const Game *g, void *ctx) {
-    (void)ctx;
-    char question[64];
-    state_print(&g->state, stdout);
-    snprintf(question, sizeof question, "Double to %d?",
-             2 << g->state.cube_turns);
-    return ask(question);
-}
-
-static bool human_take(const Game *g, void *ctx) {
-    (void)ctx;
-    char question[64];
-    state_print(&g->state, stdout);
-    snprintf(question, sizeof question, "Computer doubles to %d. Take?",
-             2 << g->state.cube_turns);
-    return ask(question);
-}
-
-static int human_move(const Game *g, const Expansion *e, int roll, void *ctx) {
-    (void)ctx;
-    char line[64], text[64];
-    int n = roll_plays(e, roll);
-
-    state_print(&g->state, stdout);
-    printf("You roll %d-%d\n", g->dice[0], g->dice[1]);
-    if (roll_passes(e, roll)) {
-        printf("No legal move.\n\n");
-        return 0;
-    }
-    if (n == 1) {
-        play_format(e, &g->state, roll, 0, text, sizeof text);
-        printf("Forced: %s\n\n", text);
-        return 0;
-    }
-
-    for (int i = 0; i < n; i++) {
-        play_format(e, &g->state, roll, i, text, sizeof text);
-        printf("%4d: %s\n", i + 1, text);
-    }
-    for (;;) {
-        printf("Your play (number, q to quit): ");
-        fflush(stdout);
-        if (fgets(line, sizeof line, stdin) == NULL || line[0] == 'q')
-            exit(0);
-        int choice = atoi(line);
-        if (choice >= 1 && choice <= n) {
-            printf("\n");
-            return choice - 1;
-        }
-    }
-}
-
-/* Wraps a computer side so its moves and cube actions are announced. */
-typedef struct {
-    Player inner;
-    bool quiet;
-} Announced;
-
-static int announced_move(const Game *g, const Expansion *e, int roll,
-                          void *ctx) {
-    Announced *a = ctx;
-    int i = a->inner.move(g, e, roll, a->inner.ctx);
-    char text[64];
-    play_format(e, &g->state, roll, i, text, sizeof text);
-    printf("Computer rolls %d-%d: %s\n\n", g->dice[0], g->dice[1],
-           roll_passes(e, roll) ? "no legal move" : text);
-    return i;
-}
-
-static bool announced_offer(const Game *g, void *ctx) {
-    Announced *a = ctx;
-    if (a->inner.offer == NULL)
-        return false;
-    bool offer = a->inner.offer(g, a->inner.ctx);
-    if (offer)
-        printf("Computer doubles to %d.\n", 2 << g->state.cube_turns);
-    return offer;
-}
-
-static bool announced_take(const Game *g, void *ctx) {
-    Announced *a = ctx;
-    bool take = a->inner.take == NULL || a->inner.take(g, a->inner.ctx);
-    printf("Computer %s.\n\n", take ? "takes" : "drops");
-    return take;
-}
-
-static const char *cmd_play(Session *s) {
-    Rules rules;
-    const char *err = rules_of(s, &rules);
-    if (err != NULL)
-        return err;
-
-    Rng rng = rng_seed(s->seed);
-    NetPlayer *np = s->net != NULL ? net_player_new(s->net) : NULL;
-    Announced computer = {.inner = np != NULL ? net_player(np)
-                                              : random_player(&rng)};
-    const Player players[2] = {
-        [P1] = {.move = human_move, .offer = human_offer, .take = human_take},
-        [P2] = {.move = announced_move,
-                .offer = announced_offer,
-                .take = announced_take,
-                .ctx = &computer},
-    };
-    Expansion *e = expansion_new();
-    Game g;
-
-    printf("%s, you are X. The computer plays %s.\n\n", rules_name(rules),
-           np != NULL ? "the loaded net" : "at random");
-    game_new(&g, &rng, rules);
-    int points = game_run(&g, &rng, players, e);
-    printf("%s %d point%s.\n", g.winner == P1 ? "You win" : "Computer wins",
-           points, points > 1 ? "s" : "");
-
-    expansion_free(e);
-    if (np != NULL)
-        net_player_free(np);
-    return NULL;
-}
-
-static const char *cmd_tui(Session *s) {
-    Rules rules;
-    const char *err = rules_of(s, &rules);
-    if (err != NULL)
-        return err;
-    /* Each game of a session gets its own dice, without disturbing the seed
-     * that a later train would use. */
-    if (s->net != NULL && s->net->rules != rules)
-        return "the loaded net was trained under other rules";
-    Rng rng = rng_seed(s->seed + 0x9e3779b97f4a7c15ULL * s->tui_games++);
-    NetPlayer *np = s->net != NULL ? net_player_new(s->net) : NULL;
-    Player o = np != NULL ? net_player(np) : (Player){0};
-    tui_play(rules, &rng, &o, stdin, stdout);
-    if (np != NULL)
-        net_player_free(np);
-    return NULL;
-}
-
 static const char *cmd_selfplay(Session *s, long games) {
     Rules rules;
     const char *err = rules_of(s, &rules);
@@ -358,14 +225,6 @@ static const char *cmd_selfplay(Session *s, long games) {
         printf("dropped      %6.2f%%\n", 100.0 * (double)by_kind[0] / n);
     printf("points/game  %6.2f\n", (double)points / n);
     printf("plies/game   %6.1f\n", (double)plies / n);
-    return NULL;
-}
-
-static const char *cmd_show(const char *id) {
-    GameState s;
-    if (!state_from_id(id, &s))
-        return "bad position ID";
-    state_print(&s, stdout);
     return NULL;
 }
 
@@ -971,6 +830,7 @@ static const char *cmd_load(Session *s, const char *path) {
                                  : strerror(errno));
         return msg;
     }
+    table_use_net(s->table, NULL); /* it must not hold the old net */
     if (s->net != NULL)
         net_free(s->net);
     s->net = n;
@@ -1089,6 +949,8 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (errno != 0 || end == value || *end != '\0')
             return "seed is a non-negative number";
         s->seed = v;
+        if (s->table != NULL)
+            table_seed(s->table, v);
     } else if (strcmp(key, "checkpoints") == 0) {
         if (strlen(value) >= sizeof s->checkpoints)
             return "checkpoints path is too long";
@@ -1102,11 +964,24 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     return NULL;
 }
 
+/* new game or new session, under the session's rules. */
+static const char *cmd_new(Session *s, bool session) {
+    Rules rules;
+    const char *err = rules_of(s, &rules);
+    if (err != NULL)
+        return err;
+    if (s->net != NULL && s->net->rules != rules)
+        return "the loaded net was trained under other rules";
+    table_use_net(s->table, s->net);
+    table_new_game(s->table, rules, session);
+    return NULL;
+}
+
 /* Runs one command. Returns NULL, an error message, or "quit". */
 static const char *run(Session *s, char *line) {
-    char *words[8];
+    char *words[16];
     int n = 0;
-    for (char *w = strtok(line, " \t\r\n"); w != NULL && n < 8;
+    for (char *w = strtok(line, " \t\r\n"); w != NULL && n < 16;
          w = strtok(NULL, " \t\r\n"))
         words[n++] = w;
     if (n == 0 || words[0][0] == '#')
@@ -1121,6 +996,23 @@ static const char *run(Session *s, char *line) {
         fputs(HELP, stdout);
         return NULL;
     }
+    if (strcmp(cmd, "new") == 0)
+        return n == 2 && (strcmp(words[1], "game") == 0 ||
+                          strcmp(words[1], "session") == 0)
+                   ? cmd_new(s, strcmp(words[1], "session") == 0)
+                   : "usage: new game|session";
+
+    /* The game's commands, and its set and show, are the table's. A move
+     * refused is part of the game, as in gnubg: it is told like the rest of
+     * the game and does not stop a script. */
+    table_use_net(s->table, s->net);
+    const char *told = table_command(s->table, words, n);
+    if (told != TABLE_UNKNOWN) {
+        if (told != NULL)
+            puts(told);
+        return NULL;
+    }
+
     if (strcmp(cmd, "set") == 0) {
         /* A setting's name may be more than one word, as in "cube use". */
         char key[64] = "";
@@ -1135,17 +1027,17 @@ static const char *run(Session *s, char *line) {
                       : "usage: set <setting> <value>";
     }
     if (strcmp(cmd, "load") == 0)
-        return n == 2 ? cmd_load(s, words[1]) : "usage: load <file>";
+        return n == 3 && strcmp(words[1], "weights") == 0
+                   ? cmd_load(s, words[2])
+                   : "usage: load weights <file>";
     if (strcmp(cmd, "save") == 0)
-        return n == 2 ? cmd_save(s, words[1]) : "usage: save <file>";
+        return n == 3 && strcmp(words[1], "weights") == 0
+                   ? cmd_save(s, words[2])
+                   : "usage: save weights <file>";
     if (strcmp(cmd, "train") == 0)
         return n == 1 ? cmd_train(s) : "usage: train";
     if (strcmp(cmd, "resume") == 0)
         return n == 2 ? cmd_resume(s, words[1]) : "usage: resume <dir>";
-    if (strcmp(cmd, "play") == 0)
-        return n == 1 ? cmd_play(s) : "usage: play";
-    if (strcmp(cmd, "tui") == 0)
-        return n == 1 ? cmd_tui(s) : "usage: tui";
     if (strcmp(cmd, "compare") == 0) {
         if (n < 3 || n > 4 || !parse_long(words[2], 1, &a) ||
             (n == 4 && !parse_long(words[3], 2, &b)))
@@ -1165,8 +1057,6 @@ static const char *run(Session *s, char *line) {
         return n == 4 && parse_long(words[3], 1, &a)
                    ? cmd_match(s, words[1], words[2], a)
                    : "usage: match <a.net> <b.net> <games>";
-    if (strcmp(cmd, "show") == 0)
-        return n == 2 ? cmd_show(words[1]) : "usage: show <id>";
     if (strcmp(cmd, "moves") == 0)
         return n == 4 ? cmd_moves(words[1], atoi(words[2]), atoi(words[3]))
                       : "usage: moves <id> <d1> <d2>";
@@ -1182,10 +1072,15 @@ enum { HISTORY_MAX = 1000 };
 static EditLine *editor;
 static History *history_list;
 static char history_path[1024];
+#endif
 
+/* The prompt, gnubg's: who is to act, or "(No game)". */
+static char prompt_text[64];
+
+#ifdef FERN_LIBEDIT
 static char *prompt(EditLine *el) {
     (void)el;
-    return "fern> ";
+    return prompt_text;
 }
 
 /* Puts the terminal back as it was, however fern exits. */
@@ -1259,7 +1154,7 @@ static bool prompt_line(char *line, size_t size) {
         return true;
     }
 #endif
-    fputs("fern> ", stdout);
+    fputs(prompt_text, stdout);
     fflush(stdout);
     return fgets(line, (int)size, stdin) != NULL;
 }
@@ -1292,6 +1187,9 @@ int main(int argc, char **argv) {
                  .checkpoint_every = 10000};
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
+    const char *user = getenv("USER");
+    s.table = table_new(stdout, isatty(STDOUT_FILENO), &stopping, user);
+    table_seed(s.table, s.seed);
 
     char line[4096];
     FILE *in = stdin;
@@ -1334,6 +1232,7 @@ int main(int argc, char **argv) {
     if (interactive)
         prompt_open(argv[0]);
     for (int lineno = 1;; lineno++) {
+        table_prompt(s.table, prompt_text, sizeof prompt_text);
         if (interactive ? !prompt_line(line, sizeof line)
                         : fgets(line, sizeof line, in) == NULL)
             break;
@@ -1358,6 +1257,7 @@ int main(int argc, char **argv) {
     }
     if (in != stdin)
         fclose(in);
+    table_free(s.table);
     if (s.net != NULL)
         net_free(s.net);
     return status;

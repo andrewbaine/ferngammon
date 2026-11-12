@@ -32,8 +32,8 @@ them in later sessions too. `fern <file>` reads commands from a file, and
 
 Every log line, on stdout or stderr, starts with the local time in ISO 8601,
 such as `2026-11-11T10:54:55-0500`: training progress, `loaded`, `bench`,
-`selfplay`, and every error and warning. Output that is data (`show`,
-`moves`, `help`) and the screens of `tui` are not log lines.
+`selfplay`, and every error and warning. Output that is data (`moves`,
+`help`) and the game at the prompt are not log lines.
 
 `train` makes the checkpoints directory, which must not exist yet, and writes
 `config.json` and the starting weights to it before the first game. It then
@@ -42,8 +42,9 @@ prints a line per checkpoint and writes `<games>.net` and `latest.net`.
 come from `config.json` (threads excepted, since that belongs to the machine)
 and the weights from `latest.net`. To extend a finished run, raise `episodes`
 in `config.json` and resume. SIGINT or SIGTERM makes training checkpoint and
-stop. `load <file>` sets up `play` against a net, or starts a new run from its
-weights. `help` lists the rest: `save`, `selfplay`, `bench`, `show`, `moves`, `tui`.
+stop. `load weights <file>` gives the game at the prompt a net to play and
+hint with, or starts a new run from its weights. `help` lists the rest:
+`save weights`, `selfplay`, `bench`, `match`, `moves`, and the game's commands.
 
 `match <a.net> <b.net> <games>` plays two nets of the same rules against
 each other and prints one log line: a's points per game, its standard error,
@@ -76,16 +77,25 @@ The rules are three settings, each `on` or `off`: `cube use` (default off),
 `gammons` (default on) and `jacoby` (default off), which needs the other two.
 The cube with gammons off is not a game.
 
-`tui` is a game at the keyboard, under the session's rules: you play X, and O
-is the loaded net, which must have been trained under those rules. With no
-net loaded, O picks a legal play at random, never doubles and always takes.
-The board is drawn as gnubg draws it, and shows only the position and the dice,
-not what was played. It stays the same way up, X at the bottom, and the point
-numbers follow the player on turn. Plays are typed in the usual notation, as in `13/8 6/5`,
-`24/13`, `bar/20*`, `8/5(2)` or `6/off`, in any order; that is the only
-way to give one. `?` lists the legal plays. When the cube is in play, each of your turns starts with
-roll or double. `q`, end of input or Ctrl-C abandons the game. When stdout is not a
-terminal the screens are printed one after another, so games can be scripted.
+The game is played at the prompt as in gnubg, under the session's rules, with
+gnubg's commands and gnubg's words: `new game` (or `new session`, which also
+clears the score), `roll`, `move 13/8 6/5` or just `13/8 6/5`, `double`,
+`take`, `drop`, `play` to make the computer move, `end game` to let it play
+out the game, and `hint`. You are X, gnubg's player 1, at the bottom; fern is
+O, player 0, playing the loaded net, which must have been trained under the
+session's rules. With no net loaded, O picks a legal play at random, never
+doubles and always takes, and `hint` is refused. `set player` makes either
+side human or fern, or renames it; `set board`, `set turn`, `set dice` and
+`set cube` set up a position; `show board`, `pipcount`, `cube`, `dice`,
+`turn`, `score` and `player` report. The prompt says whose turn it is, as
+`(name)`, or `(No game)`. The board is gnubg's, Match ID included, and each
+play and cube action is told on a line of its own, as gnubg tells them. A
+refused command is told the same way, and does not stop a script. A new game
+starts when one ends. There is no match play yet, and no beavers.
+
+`hint` lists the net's plays for the roll, best first, with their equities;
+before the roll it gives the cube decision. The equities are the net's
+one-ply values, so they are labelled 0-ply, as gnubg labels the same thing.
 
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
@@ -93,13 +103,13 @@ Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
 | File            | What it does                                        |
 | --------------- | --------------------------------------------------- |
-| `src/state.*`   | Game state, successors, pips, win value, IDs, diagram |
+| `src/state.*`   | Game state, successors, pips, win value, IDs        |
 | `src/expand.*`  | Every successor of one roll, or of all 21           |
 | `src/game.*`    | Rules, opening roll, cube actions, turn loop, scoring |
 | `src/net.*`     | Value net, thread pool, one ply of TD self-play     |
 | `src/tpd.*`     | Speedy's tesauro and tesauro+derived encodings      |
 | `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
-| `src/tui.*`     | A game at the keyboard against a random mover       |
+| `src/table.*`   | The game at the prompt, as in gnubg                 |
 | `src/match.*`   | Two nets head to head on paired dice, over threads  |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
@@ -218,7 +228,7 @@ reference net. The bottom quarter then copy the weights and rates of a
 member from the top quarter, and multiply each rate by 0.8 or 1.25, or
 sometimes draw it afresh. A member whose training diverges counts as the
 worst. Every member of every generation is a fern run of its own, made by
-`load` of its parent's `latest.net` and `train`, so nothing is overwritten.
+`load weights` of its parent's `latest.net` and `train`, so nothing is overwritten.
 `lineage.tsv` records them all. `schedule.tsv` holds the rates along the
 best final member's line of descent, which is the schedule to train with.
 

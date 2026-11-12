@@ -724,10 +724,8 @@ static int net_move(const Game *g, const Expansion *e, int roll, void *ctx) {
     return net_best_play(e, p->values, roll);
 }
 
-/* The equities of the player on turn of s: without doubling, and with the cube
- * in the opponent's hands. */
-static void cube_equities(NetPlayer *p, const GameState *s, float *hold,
-                          float *owned) {
+void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
+                       float *owned) {
     Expansion *e = p->e;
     expand(s, e);
     for (int i = 0; i < e->nstates; i++)
@@ -742,14 +740,14 @@ static void cube_equities(NetPlayer *p, const GameState *s, float *hold,
 
 static bool net_offer(const Game *g, void *ctx) {
     float hold, owned, value;
-    cube_equities(ctx, &g->state, &hold, &owned);
+    net_cube_equities(ctx, &g->state, &hold, &owned);
     return cube_action(hold, 2 * owned, &value) != CUBE_HOLD;
 }
 
 /* The doubler is on turn; this side takes when a drop would cost more. */
 static bool net_take(const Game *g, void *ctx) {
     float hold, owned;
-    cube_equities(ctx, &g->state, &hold, &owned);
+    net_cube_equities(ctx, &g->state, &hold, &owned);
     return 2 * owned < 1;
 }
 

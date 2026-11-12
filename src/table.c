@@ -1,0 +1,1096 @@
+/* The board is drawn as gnubg draws it, always the same way up: X, gnubg's
+ * player 1, at the bottom with its home on the right, and O, player 0, at the
+ * top. Only the point numbers change, to those of the player on roll. The
+ * messages are gnubg's, word for word, so that a session reads like one. */
+#define _POSIX_C_SOURCE 200809L
+#include "table.h"
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "expand.h"
+#include "rng.h"
+#include "state.h"
+
+const char TABLE_UNKNOWN[] = "unknown command";
+
+static const char NO_GAME_MSG[] =
+    "No game in progress (type `new game' to start one).";
+static const char COMPUTER_TURN[] =
+    "It is the computer's turn -- type `play' to force it to move immediately.";
+
+typedef enum {
+    NO_GAME,
+    ON_ROLL, /* the side on roll may double before rolling */
+    DOUBLED, /* the side on roll has doubled; the other must answer */
+    ROLLED   /* the dice are thrown; the side on roll must move */
+} Phase;
+
+struct Table {
+    FILE *out;
+    bool colour;
+    const volatile sig_atomic_t *stop;
+    Phase phase;
+    Game g;            /* while DOUBLED, the state from before the double */
+    bool end;          /* end game: the computer plays both sides */
+    char name[2][32];  /* by side: P1 is X, gnubg's player 1 */
+    bool human[2];
+    int score[2];      /* of the session, by side */
+    int games;
+    Rng dice, pick;    /* the dice, and the random mover's choices */
+    const Net *net;
+    NetPlayer *np;
+    Expansion *e;
+    char msg[160];     /* a refusal that needs a name in it */
+};
+
+static const char NAME[2] = {'X', 'O'};
+
+/* gnubg numbers its players 0 for O and 1 for X. */
+static int player_of(int side) {
+    return side == P1 ? 1 : 0;
+}
+
+static int side_of(int player) {
+    return player == 1 ? P1 : P2;
+}
+
+static void say(const Table *t, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(t->out, fmt, ap);
+    va_end(ap);
+    fputc('\n', t->out);
+}
+
+static const char *plural(int n) {
+    return n == 1 ? "" : "s";
+}
+
+static bool stopped(const Table *t) {
+    return t->stop != NULL && *t->stop;
+}
+
+/* ---- drawing ---- */
+
+static const char *colour(const Table *t, int side) {
+    if (!t->colour)
+        return "";
+    return side == P1 ? "\033[1;31m" : "\033[1;36m";
+}
+
+static const char *plain(const Table *t) {
+    return t->colour ? "\033[0m" : "";
+}
+
+/* One cell of a point or the bar, three columns wide: a checker, or in the
+ * row nearest the middle the count where there are more than fit, as gnubg
+ * writes it, 6 to 9 and then A for 10 up to F for 15. n is the count from X's
+ * side; height counts out from the border. */
+static void cell(const Table *t, int n, int height) {
+    enum { ROWS = 5 };
+    int side = n > 0 ? P1 : P2, count = abs(n);
+    FILE *f = t->out;
+
+    if (count < height)
+        fputs("   ", f);
+    else if (height == ROWS && count > ROWS)
+        fprintf(f, " %s%c%s ", colour(t, side),
+                count < 10 ? '0' + count : 'A' + count - 10, plain(t));
+    else
+        fprintf(f, " %s%c%s ", colour(t, side), NAME[side], plain(t));
+}
+
+/* A point's label in the numbering of the player on roll. x is the point in
+ * X's numbering. */
+static int label(const GameState *s, int x) {
+    return s->turn == P1 ? x : BAR - x;
+}
+
+/* A border with the point numbers set into it:
+ * +13-14-15-16-17-18------19-20-21-22-23-24-+ */
+static void border(const Table *t, const GameState *s, int first, int dir) {
+    fputs(" +", t->out);
+    for (int i = 0; i < 12; i++) {
+        char num[8];
+        snprintf(num, sizeof num, "%2d", label(s, first + dir * i));
+        if (num[0] == ' ')
+            num[0] = '-';
+        fprintf(t->out, "%s-", num);
+        if (i == 5)
+            fputs("-----", t->out);
+    }
+    fputs("+", t->out);
+}
+
+/* The right margin of a row, counted out from the side's border. First the
+ * tray: the side's borne-off checkers spread over 5 rows as gnubg spreads
+ * them, the rows by the border taking one more where they do not divide.
+ * Then, in a game, the text: name and cube, score, then the dice, "On roll"
+ * or the cube offered. Nothing trails a row with neither. */
+static void margin(const Table *t, const GameState *x, bool game, int side,
+                   int row) {
+    enum { TRAY = 3, ROWS = 5 };
+    GameState own = side == P1 ? *x : state_next(x);
+    FILE *f = t->out;
+    int off = CHECKERS - state_checkers(&own);
+    int tray = row == 0 ? 0 : off / ROWS + (row - 1 < off % ROWS);
+    char text[96] = "";
+    const GameState *s = &t->g.state;
+    bool cube = game && rules_has_cube(t->g.rules) && t->phase != DOUBLED;
+
+    if (!game)
+        ;
+    else if (row == 0 && cube && s->cube == side)
+        snprintf(text, sizeof text, "%c: %s (Cube: %d)", NAME[side],
+                 t->name[side], 1 << s->cube_turns);
+    else if (row == 0)
+        snprintf(text, sizeof text, "%c: %s", NAME[side], t->name[side]);
+    else if (row == 1)
+        snprintf(text, sizeof text, "%d point%s", t->score[side],
+                 plural(t->score[side]));
+    else if (row == 2 && t->phase == DOUBLED && side != s->turn)
+        snprintf(text, sizeof text, "Cube offered at %d",
+                 2 << s->cube_turns);
+    else if (row == 2 && side == s->turn && t->phase == ON_ROLL)
+        snprintf(text, sizeof text, "On roll");
+    else if (row == 2 && side == s->turn && t->phase == ROLLED)
+        snprintf(text, sizeof text, "Rolled %d%d", t->g.dice[0],
+                 t->g.dice[1]);
+
+    if (tray == 0 && text[0] == '\0')
+        return;
+    fputs(" ", f);
+    if (tray > 0) {
+        fputs(colour(t, side), f);
+        for (int i = 0; i < tray; i++)
+            fputc(NAME[side], f);
+        fputs(plain(t), f);
+    }
+    if (text[0] != '\0')
+        fprintf(f, "%*s %s", TRAY - tray, "", text);
+}
+
+/* Appends n bits of v to key, lowest first, as gnubg packs its IDs. */
+static void put_bits(uint8_t *key, int *bit, unsigned v, int n) {
+    for (int i = 0; i < n; i++, (*bit)++)
+        if ((v >> i) & 1)
+            key[*bit / 8] |= (uint8_t)(1u << (*bit % 8));
+}
+
+/* gnubg's match ID: the cube, who is on roll, the dice and the score, packed
+ * into 9 bytes and written in base64. A money session has match length 0. */
+static void match_id(const Table *t, char *out) {
+    static const char BASE64[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    enum { MAX_SCORE = (1 << 15) - 1 };
+    uint8_t key[9] = {0};
+    int bit = 0;
+    bool game = t->phase != NO_GAME;
+    const GameState *s = &t->g.state;
+    int roller = game ? player_of(s->turn) : 1;
+    int acting = t->phase == DOUBLED ? player_of(!s->turn) : roller;
+    bool rolled = t->phase == ROLLED;
+
+    put_bits(key, &bit, game ? s->cube_turns : 0, 4);
+    put_bits(key, &bit, !game || s->cube == CUBE_CENTERED ? 3
+                                                          : player_of(s->cube),
+             2);
+    put_bits(key, &bit, (unsigned)roller, 1);
+    put_bits(key, &bit, 0, 1);       /* Crawford */
+    put_bits(key, &bit, game, 3);    /* 1 is a game in play */
+    put_bits(key, &bit, (unsigned)acting, 1);
+    put_bits(key, &bit, t->phase == DOUBLED, 1);
+    put_bits(key, &bit, 0, 2);       /* no resignation */
+    put_bits(key, &bit, rolled ? (unsigned)t->g.dice[0] : 0, 3);
+    put_bits(key, &bit, rolled ? (unsigned)t->g.dice[1] : 0, 3);
+    put_bits(key, &bit, 0, 15);      /* match length */
+    for (int p = 0; p < 2; p++) {
+        int sc = t->score[side_of(p)];
+        put_bits(key, &bit, (unsigned)(sc > MAX_SCORE ? MAX_SCORE : sc), 15);
+    }
+
+    for (int i = 0; i < 3; i++) {
+        unsigned v = (unsigned)key[3 * i] << 16 |
+                     (unsigned)key[3 * i + 1] << 8 | key[3 * i + 2];
+        for (int j = 0; j < 4; j++)
+            out[4 * i + j] = BASE64[(v >> (18 - 6 * j)) & 63];
+    }
+    out[12] = '\0';
+}
+
+/* The board with gnubg's header and margins. s is the position, from the side
+ * of the player on roll; game says whether it is the game's, with names,
+ * score, dice and cube, or a bare position. */
+static void draw_position(const Table *t, const GameState *s, bool game) {
+    enum { ROWS = 5 };
+    GameState x = s->turn == P1 ? *s : state_next(s); /* from X's side */
+    FILE *f = t->out;
+    char id[STATE_ID_LEN + 1], mid[13];
+
+    state_to_id(s, id);
+    match_id(t, mid);
+    fprintf(f, " ferngammon      Position ID: %s\n", id);
+    fprintf(f, "                 Match ID   : %s\n", mid);
+
+    border(t, s, 13, 1);
+    margin(t, &x, game, P2, 0);
+    fputs("\n", f);
+    for (int h = 1; h <= ROWS; h++) {
+        fputs(" |", f);
+        for (int p = 13; p <= 24; p++) {
+            cell(t, x.checkers[p], h);
+            if (p == 18) {
+                /* O's bar, on the top half, stacked from the border. */
+                fputs("|", f);
+                cell(t, x.checkers[OPP_BAR], h);
+                fputs("|", f);
+            }
+        }
+        fputs("|", f);
+        margin(t, &x, game, P2, h);
+        fputs("\n", f);
+    }
+    /* The arrow points to the side on roll. */
+    fprintf(f, "%c|                  |BAR|                  |",
+            s->turn == P1 ? 'v' : '^');
+    if (game && rules_has_cube(t->g.rules) && t->phase != DOUBLED &&
+        s->cube == CUBE_CENTERED)
+        fprintf(f, "     (Cube: %d)", 1 << s->cube_turns);
+    fputs("\n", f);
+    for (int h = ROWS; h >= 1; h--) {
+        fputs(" |", f);
+        for (int p = 12; p >= 1; p--) {
+            cell(t, x.checkers[p], h);
+            if (p == 7) {
+                fputs("|", f);
+                cell(t, x.checkers[BAR], h);
+                fputs("|", f);
+            }
+        }
+        fputs("|", f);
+        margin(t, &x, game, P1, h);
+        fputs("\n", f);
+    }
+    border(t, s, 12, -1);
+    margin(t, &x, game, P1, 0);
+    fputs("\n\n", f);
+}
+
+static void draw(const Table *t) {
+    draw_position(t, &t->g.state, true);
+}
+
+/* ---- the turn loop ---- */
+
+/* The side that must act next: the one on roll, or while a double waits, the
+ * one that must answer it. */
+static int acting(const Table *t) {
+    return t->phase == DOUBLED ? !t->g.state.turn : t->g.state.turn;
+}
+
+static bool computer(const Table *t, int side) {
+    return t->end || !t->human[side];
+}
+
+static int random_move(const Game *g, const Expansion *e, int roll,
+                       void *ctx) {
+    (void)g;
+    return (int)rng_below(ctx, (uint32_t)roll_plays(e, roll));
+}
+
+/* The net if one is loaded for these rules, else the random mover, which
+ * never doubles and always takes. */
+static bool net_fits(const Table *t) {
+    return t->np != NULL && t->net->rules == t->g.rules;
+}
+
+static Player computer_player(Table *t) {
+    if (net_fits(t))
+        return net_player(t->np);
+    return (Player){.move = random_move, .ctx = &t->pick};
+}
+
+static void throw_dice(Table *t) {
+    t->g.dice[0] = rng_die(&t->dice);
+    t->g.dice[1] = rng_die(&t->dice);
+    t->phase = ROLLED;
+}
+
+static void show_score(const Table *t) {
+    static const char *const RULES[] = {
+        [CUBELESS] = "money session, without the cube",
+        [DMP] = "money session, without the cube or gammons",
+        [JACOBY] = "money session, with Jacoby rule",
+        [CUBEFUL] = "money session, without Jacoby rule"};
+    say(t, "The score (after %d game%s) is: %s %d, %s %d (%s).", t->games,
+        plural(t->games), t->name[P2], t->score[P2], t->name[P1],
+        t->score[P1], RULES[t->g.rules]);
+}
+
+/* The game is over: kind is 1, 2 or 3 for a single game, a gammon or a
+ * backgammon. */
+static void finish(Table *t, int kind) {
+    static const char *const KIND[] = {"", "single game", "gammon",
+                                       "backgammon"};
+    int winner = t->g.winner, points = t->g.points;
+    t->score[winner] += points;
+    t->games++;
+    say(t, "%s wins a %s and %d point%s.", t->name[winner], KIND[kind],
+        points, plural(points));
+    show_score(t);
+    t->phase = NO_GAME;
+    t->end = false;
+}
+
+/* Plays play i of the roll in t->e, which must hold the state's roll. */
+static void play(Table *t, int i) {
+    int roll = roll_index(t->g.dice[0], t->g.dice[1]);
+    if (game_play(&t->g, roll_state(t->e, roll, i)) > 0)
+        finish(t, state_win_value(&t->g.state));
+    else
+        t->phase = ON_ROLL;
+}
+
+static void offer(Table *t) {
+    say(t, "%s doubles.", t->name[t->g.state.turn]);
+    t->phase = DOUBLED;
+    draw(t);
+}
+
+static void take(Table *t) {
+    say(t, "%s accepts the cube at %d.", t->name[!t->g.state.turn],
+        2 << t->g.state.cube_turns);
+    game_double(&t->g);
+    t->phase = ON_ROLL;
+}
+
+static void drop(Table *t) {
+    int points = 1 << t->g.state.cube_turns;
+    say(t, "%s refuses the cube and gives up %d point%s.",
+        t->name[!t->g.state.turn], points, plural(points));
+    game_drop(&t->g);
+    finish(t, 1);
+}
+
+/* The opening roll: each side throws a die, O first, until they differ, and
+ * the higher plays both, its own die first. */
+static void opening(Table *t, Rules rules) {
+    int o, x;
+    do {
+        o = rng_die(&t->dice);
+        x = rng_die(&t->dice);
+        say(t, "%s rolls %d, %s rolls %d.", t->name[P2], o, t->name[P1], x);
+    } while (o == x);
+    int turn = x > o ? P1 : P2;
+    t->g = (Game){.rules = rules,
+                  .state = state_start(turn),
+                  .dice = {turn == P1 ? x : o, turn == P1 ? o : x},
+                  .winner = -1};
+    t->phase = ROLLED;
+}
+
+/* Plays on until a human must act, the game ends with nobody at the
+ * keyboard, or an interrupt. A new game follows the end of one, as gnubg
+ * starts one, while someone is at the keyboard. */
+static void advance(Table *t) {
+    for (;;) {
+        if (t->phase == NO_GAME) {
+            if (!t->human[P1] && !t->human[P2])
+                return;
+            opening(t, t->g.rules);
+        }
+        GameState *s = &t->g.state;
+        int side = s->turn;
+        if (t->phase != ROLLED && computer(t, acting(t)) && stopped(t))
+            return;
+
+        if (t->phase == ON_ROLL) {
+            if (!rules_has_cube(t->g.rules) || !s->can_double) {
+                throw_dice(t);
+                continue;
+            }
+            draw(t);
+            if (!computer(t, side))
+                return;
+            Player p = computer_player(t);
+            if (p.offer != NULL && p.offer(&t->g, p.ctx))
+                offer(t);
+            else
+                throw_dice(t);
+            continue;
+        }
+
+        if (t->phase == DOUBLED) {
+            if (!computer(t, !side))
+                return;
+            Player p = computer_player(t);
+            if (p.take == NULL || p.take(&t->g, p.ctx))
+                take(t);
+            else
+                drop(t);
+            continue;
+        }
+
+        int roll = roll_index(t->g.dice[0], t->g.dice[1]);
+        expand_roll(s, roll, t->e);
+        draw(t);
+        if (roll_passes(t->e, roll)) {
+            say(t, "%s cannot move.", t->name[side]);
+            play(t, 0);
+            continue;
+        }
+        if (!computer(t, side))
+            return;
+        if (stopped(t))
+            return;
+        Player p = computer_player(t);
+        int i = p.move(&t->g, t->e, roll, p.ctx);
+        char text[64];
+        play_format(t->e, s, roll, i, text, sizeof text);
+        say(t, "%s moves %s.", t->name[side], text);
+        play(t, i);
+    }
+}
+
+/* ---- the table ---- */
+
+Table *table_new(FILE *out, bool colour, const volatile sig_atomic_t *stop,
+                 const char *human) {
+    Table *t = calloc(1, sizeof *t);
+    if (t == NULL)
+        abort();
+    t->out = out;
+    t->colour = colour;
+    t->stop = stop;
+    t->phase = NO_GAME;
+    t->g.rules = CUBELESS;
+    snprintf(t->name[P2], sizeof t->name[P2], "fern");
+    snprintf(t->name[P1], sizeof t->name[P1], "%s",
+             human != NULL && human[0] != '\0' ? human : "you");
+    if (strcmp(t->name[P1], t->name[P2]) == 0)
+        snprintf(t->name[P1], sizeof t->name[P1], "you");
+    t->human[P1] = true;
+    t->e = expansion_new();
+    table_seed(t, 0);
+    return t;
+}
+
+void table_free(Table *t) {
+    if (t == NULL)
+        return;
+    if (t->np != NULL)
+        net_player_free(t->np);
+    expansion_free(t->e);
+    free(t);
+}
+
+void table_seed(Table *t, uint64_t seed) {
+    t->dice = rng_seed(seed);
+    /* The random mover's choices have their own stream, so the dice of a seed
+     * are the same whoever plays. */
+    t->pick = rng_seed(seed ^ 0x5851f42d4c957f2dULL);
+}
+
+void table_use_net(Table *t, const Net *net) {
+    if (net == t->net)
+        return;
+    if (t->np != NULL)
+        net_player_free(t->np);
+    t->net = net;
+    t->np = net != NULL ? net_player_new(net) : NULL;
+}
+
+void table_new_game(Table *t, Rules rules, bool session) {
+    if (session) {
+        t->score[P1] = t->score[P2] = 0;
+        t->games = 0;
+        say(t, "A new session has been started.");
+    }
+    t->end = false;
+    opening(t, rules);
+    advance(t);
+}
+
+void table_prompt(const Table *t, char *buf, size_t size) {
+    if (t->phase == NO_GAME)
+        snprintf(buf, size, "(No game) ");
+    else
+        snprintf(buf, size, "(%s) ", t->name[acting(t)]);
+}
+
+/* A player by gnubg's number or by name: the side, or -1. */
+static int find_player(const Table *t, const char *word) {
+    if (strcmp(word, "0") == 0)
+        return P2;
+    if (strcmp(word, "1") == 0)
+        return P1;
+    for (int side = 0; side < 2; side++)
+        if (strcmp(word, t->name[side]) == 0)
+            return side;
+    return -1;
+}
+
+/* ---- commands ---- */
+
+static const char *cmd_roll(Table *t) {
+    if (t->phase == NO_GAME)
+        return NO_GAME_MSG;
+    if (t->phase == DOUBLED) {
+        snprintf(t->msg, sizeof t->msg,
+                 "Please wait for %s to consider the cube before moving.",
+                 t->name[acting(t)]);
+        return t->msg;
+    }
+    if (computer(t, t->g.state.turn))
+        return COMPUTER_TURN;
+    if (t->phase == ROLLED)
+        return "You have already rolled the dice.";
+    throw_dice(t);
+    advance(t);
+    return NULL;
+}
+
+/* move with the play as words, or a play typed on its own. A bare move plays
+ * the only legal play. */
+static const char *cmd_move(Table *t, char **words, int n) {
+    if (t->phase == NO_GAME)
+        return NO_GAME_MSG;
+    if (t->phase == DOUBLED) {
+        snprintf(t->msg, sizeof t->msg,
+                 "Please wait for %s to consider the cube before moving.",
+                 t->name[acting(t)]);
+        return t->msg;
+    }
+    if (computer(t, t->g.state.turn))
+        return COMPUTER_TURN;
+    if (t->phase == ON_ROLL)
+        return "You must roll the dice before you can move.";
+
+    char text[128] = "", err[96];
+    for (int i = 0; i < n; i++) {
+        if (strlen(text) + strlen(words[i]) + 2 > sizeof text)
+            return "Illegal or unparsable move.";
+        if (i > 0)
+            strcat(text, " ");
+        strcat(text, words[i]);
+    }
+    int roll = roll_index(t->g.dice[0], t->g.dice[1]);
+    expand_roll(&t->g.state, roll, t->e);
+    int i;
+    if (n == 0) {
+        if (roll_plays(t->e, roll) != 1)
+            return "You must specify a move (type `help move' for "
+                   "instructions).";
+        i = 0;
+        char said[64];
+        play_format(t->e, &t->g.state, roll, 0, said, sizeof said);
+        say(t, "%s moves %s.", t->name[t->g.state.turn], said);
+    } else {
+        i = play_parse(t->e, &t->g.state, roll, text, err, sizeof err);
+        if (i < 0)
+            return "Illegal or unparsable move.";
+    }
+    play(t, i);
+    advance(t);
+    return NULL;
+}
+
+static const char *cmd_double(Table *t) {
+    const GameState *s = &t->g.state;
+    if (t->phase == NO_GAME)
+        return NO_GAME_MSG;
+    if (!rules_has_cube(t->g.rules))
+        return "The cube is not in use (see `set cube use').";
+    if (t->phase == DOUBLED || computer(t, s->turn))
+        return "You are only allowed to double if you are on roll.";
+    if (t->phase == ROLLED)
+        return "You can't double after rolling the dice -- wait until your "
+               "next turn.";
+    if (s->cube != CUBE_CENTERED && s->cube != s->turn)
+        return "You do not own the cube.";
+    if (s->cube_turns >= CUBE_TURNS_MAX)
+        return "The cube is already at its highest supported value ; you "
+               "can't double any more.";
+    offer(t);
+    advance(t);
+    return NULL;
+}
+
+static const char *cmd_take(Table *t) {
+    if (t->phase != DOUBLED)
+        return "The cube must have been offered before you can take it.";
+    take(t);
+    advance(t);
+    return NULL;
+}
+
+static const char *cmd_drop(Table *t) {
+    if (t->phase != DOUBLED)
+        return "The cube must have been offered before you can drop it.";
+    drop(t);
+    advance(t);
+    return NULL;
+}
+
+static const char *cmd_play(Table *t) {
+    if (t->phase == NO_GAME)
+        return NO_GAME_MSG;
+    if (!computer(t, acting(t)))
+        return "It's not the computer's turn to play.";
+    advance(t);
+    return NULL;
+}
+
+static const char *cmd_end(Table *t, char **words, int n) {
+    if (n != 1 || strcmp(words[0], "game") != 0)
+        return "usage: end game";
+    if (t->phase == NO_GAME)
+        return NO_GAME_MSG;
+    t->end = true;
+    advance(t);
+    return NULL;
+}
+
+/* The plays of the roll, best first by the net, as gnubg lists them. */
+static void hint_moves(Table *t, int count) {
+    const GameState *s = &t->g.state;
+    int roll = roll_index(t->g.dice[0], t->g.dice[1]);
+    expand_roll(s, roll, t->e);
+    if (roll_passes(t->e, roll)) {
+        say(t, "There are no legal moves.");
+        return;
+    }
+    int n = roll_plays(t->e, roll);
+    int *order = malloc((size_t)n * sizeof *order);
+    float *eq = malloc((size_t)n * sizeof *eq);
+    if (order == NULL || eq == NULL)
+        abort();
+    for (int i = 0; i < n; i++) {
+        order[i] = i;
+        eq[i] = -net_value(t->net, roll_state(t->e, roll, i));
+    }
+    /* An insertion sort keeps equal plays in the generator's order. */
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && eq[order[j]] > eq[order[j - 1]]; j--) {
+            int k = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = k;
+        }
+    const char *how = rules_has_cube(t->g.rules) ? "Cubeful 0-ply"
+                                                  : "Cubeless 0-ply";
+    for (int r = 0; r < n && r < count; r++) {
+        char text[64];
+        play_format(t->e, s, roll, order[r], text, sizeof text);
+        fprintf(t->out, "%5d. %-17s%-29sEq.: %+.3f", r + 1, how, text,
+                (double)eq[order[r]]);
+        if (r > 0)
+            fprintf(t->out, " (%+.3f)", (double)(eq[order[r]] - eq[order[0]]));
+        fputc('\n', t->out);
+    }
+    free(order);
+    free(eq);
+}
+
+/* The cube decision of the side on roll, as gnubg's cube analysis: the
+ * proper action's equity first, then the others against it. */
+static void hint_cube(Table *t) {
+    enum { ND, DT, DP };
+    const GameState *s = &t->g.state;
+    bool re = s->cube != CUBE_CENTERED;
+    float hold, owned;
+    net_cube_equities(t->np, s, &hold, &owned);
+    float eq[3] = {[ND] = hold, [DT] = 2 * owned, [DP] = 1};
+    const char *label[3] = {[ND] = re ? "No redouble" : "No double",
+                            [DT] = re ? "Redouble, take" : "Double, take",
+                            [DP] = re ? "Redouble, pass" : "Double, pass"};
+    bool takes = eq[DT] < eq[DP];
+    float doubled = takes ? eq[DT] : eq[DP];
+    char proper[64];
+    int order[3];
+
+    if (doubled > hold) {
+        snprintf(proper, sizeof proper, "%s", label[takes ? DT : DP]);
+        order[0] = takes ? DT : DP;
+        order[1] = takes ? DP : DT;
+        order[2] = ND;
+    } else {
+        if (hold >= eq[DP])
+            snprintf(proper, sizeof proper, "Too good to %s, %s",
+                     re ? "redouble" : "double", takes ? "take" : "pass");
+        else
+            snprintf(proper, sizeof proper, "%s, take", label[ND]);
+        order[0] = ND;
+        order[1] = DP;
+        order[2] = DT;
+    }
+
+    say(t, "\nCube analysis");
+    say(t, "Cubeful equities:");
+    for (int r = 0; r < 3; r++) {
+        fprintf(t->out, "%d. %-20s%+.3f", r + 1, label[order[r]],
+                (double)eq[order[r]]);
+        if (r > 0)
+            fprintf(t->out, "  (%+.3f)",
+                    (double)(eq[order[r]] - eq[order[0]]));
+        fputc('\n', t->out);
+    }
+    say(t, "Proper cube action: %s\n", proper);
+}
+
+static const char *cmd_hint(Table *t, char **words, int n) {
+    long count = 10;
+    if (n > 1)
+        return "usage: hint [count]";
+    if (n == 1) {
+        char *end;
+        count = strtol(words[0], &end, 10);
+        if (end == words[0] || *end != '\0' || count < 1)
+            return "usage: hint [count]";
+    }
+    if (t->phase == NO_GAME)
+        return NO_GAME_MSG;
+    if (t->np == NULL)
+        return "hint needs a net (see `load weights')";
+    if (!net_fits(t))
+        return "the loaded net was trained under other rules";
+    if (t->phase == ROLLED)
+        hint_moves(t, (int)count);
+    else if (rules_has_cube(t->g.rules) &&
+             (t->phase == DOUBLED || t->g.state.can_double))
+        hint_cube(t);
+    else
+        return "You must roll the dice before you can move.";
+    return NULL;
+}
+
+/* ---- set ---- */
+
+static const char *set_board(Table *t, char **words, int n) {
+    GameState s;
+    if (t->phase == NO_GAME)
+        return "There must be a game in progress to set the board.";
+    if (n != 1)
+        return "You must specify a position (see `help set board').";
+    if (!state_from_id(words[0], &s))
+        return "Illegal position.";
+    GameState opp = state_next(&s);
+    if (state_checkers(&s) == 0 || state_checkers(&opp) == 0)
+        return "Illegal position.";
+    memcpy(t->g.state.checkers, s.checkers, sizeof s.checkers);
+    draw(t);
+    return NULL;
+}
+
+/* The side on roll may double when the cube is in the middle or theirs. */
+static void allow_double(GameState *s) {
+    s->can_double = (s->cube == CUBE_CENTERED || s->cube == s->turn) &&
+                    s->cube_turns < CUBE_TURNS_MAX;
+}
+
+static const char *set_turn(Table *t, char **words, int n) {
+    if (t->phase == NO_GAME)
+        return "There must be a game in progress to set a player on roll.";
+    if (n != 1)
+        return "Which player do you want to set on roll?";
+    int side = find_player(t, words[0]);
+    if (side < 0) {
+        snprintf(t->msg, sizeof t->msg, "Unknown player `%s'", words[0]);
+        return t->msg;
+    }
+    if (side != t->g.state.turn)
+        t->g.state = state_next(&t->g.state);
+    allow_double(&t->g.state);
+    t->phase = ON_ROLL;
+    say(t, "`%s' is now on roll.", t->name[side]);
+    return NULL;
+}
+
+static const char *set_dice(Table *t, char **words, int n) {
+    int d[2] = {0, 0};
+    if (t->phase == NO_GAME)
+        return "There must be a game in progress to set the dice.";
+    if (n == 1 && strlen(words[0]) == 2) {
+        d[0] = words[0][0] - '0';
+        d[1] = words[0][1] - '0';
+    } else if (n == 2 && strlen(words[0]) == 1 && strlen(words[1]) == 1) {
+        d[0] = words[0][0] - '0';
+        d[1] = words[1][0] - '0';
+    }
+    if (d[0] < 1 || d[0] > 6 || d[1] < 1 || d[1] > 6)
+        return "You must specify two numbers from 1 to 6 for the dice.";
+    if (t->phase == DOUBLED) {
+        snprintf(t->msg, sizeof t->msg,
+                 "Please wait for %s to consider the cube before moving.",
+                 t->name[acting(t)]);
+        return t->msg;
+    }
+    t->g.dice[0] = d[0];
+    t->g.dice[1] = d[1];
+    t->phase = ROLLED;
+    say(t, "The dice have been set to %d and %d.", d[0], d[1]);
+    return NULL;
+}
+
+static const char *set_cube(Table *t, char **words, int n) {
+    GameState *s = &t->g.state;
+    if (t->phase == NO_GAME)
+        return "There must be a game in progress to set the cube.";
+    if (!rules_has_cube(t->g.rules))
+        return "The cube is not in use (see `set cube use').";
+    if (t->phase == DOUBLED) {
+        snprintf(t->msg, sizeof t->msg,
+                 "Please wait for %s to consider the cube before moving.",
+                 t->name[acting(t)]);
+        return t->msg;
+    }
+    if (strcmp(words[0], "value") == 0) {
+        char *end;
+        long v = n == 2 ? strtol(words[1], &end, 10) : 0;
+        int turns = 0;
+        while (turns <= CUBE_TURNS_MAX && (1L << turns) < v)
+            turns++;
+        if (n != 2 || *end != '\0' || turns > CUBE_TURNS_MAX ||
+            (1L << turns) != v)
+            return "You must specify a legal cube value (see `help set cube "
+                   "value').";
+        s->cube_turns = (uint8_t)turns;
+        say(t, "The cube has been set to %ld.", v);
+    } else if (strcmp(words[0], "owner") == 0) {
+        if (n != 2)
+            return "You must specify which player owns the cube (see `help "
+                   "set cube owner').";
+        if (strcmp(words[1], "centre") == 0 ||
+            strcmp(words[1], "center") == 0) {
+            s->cube = CUBE_CENTERED;
+            say(t, "The cube has been centred.");
+        } else {
+            int side = find_player(t, words[1]);
+            if (side < 0) {
+                snprintf(t->msg, sizeof t->msg, "Unknown player `%s'",
+                         words[1]);
+                return t->msg;
+            }
+            s->cube = (int8_t)side;
+            say(t, "%s now owns the cube.", t->name[side]);
+        }
+    } else {
+        if (n != 1)
+            return "usage: set cube centre";
+        s->cube = CUBE_CENTERED;
+        say(t, "The cube has been centred.");
+    }
+    allow_double(s);
+    return NULL;
+}
+
+static const char *set_player(Table *t, char **words, int n) {
+    if (n < 1)
+        return "You must specify a player (see `help set player').";
+    if (strcmp(words[0], "both") == 0) {
+        if (n == 3 && strcmp(words[1], "name") == 0)
+            return "You must specify two player names.";
+        for (int p = 0; p < 2; p++) {
+            char who[2] = {(char)('0' + p), '\0'};
+            char *one[2] = {who, words[1]};
+            const char *err = n == 2 ? set_player(t, one, 2)
+                                     : "usage: set player both human|fern";
+            if (err != NULL)
+                return err;
+        }
+        return NULL;
+    }
+    int side = find_player(t, words[0]);
+    if (side < 0) {
+        snprintf(t->msg, sizeof t->msg,
+                 "Unknown player `%s' (see `help set player').", words[0]);
+        return t->msg;
+    }
+    int player = player_of(side);
+    if (n == 2 && strcmp(words[1], "human") == 0) {
+        t->human[side] = true;
+        say(t, "Moves for %s must now be entered manually.", t->name[side]);
+    } else if (n == 2 && (strcmp(words[1], "fern") == 0 ||
+                          strcmp(words[1], "gnubg") == 0 ||
+                          strcmp(words[1], "computer") == 0)) {
+        t->human[side] = false;
+        say(t, "Moves for %s will now be played by fern.", t->name[side]);
+    } else if (n == 3 && strcmp(words[1], "name") == 0) {
+        const char *name = words[2];
+        if (strlen(name) >= sizeof t->name[side] ||
+            strcmp(name, "0") == 0 || strcmp(name, "1") == 0 ||
+            strcmp(name, "both") == 0 || strcmp(name, t->name[!side]) == 0) {
+            snprintf(t->msg, sizeof t->msg, "`%s' is not a valid name.",
+                     name);
+            return t->msg;
+        }
+        snprintf(t->name[side], sizeof t->name[side], "%s", name);
+        say(t, "Player %d is now known as `%s'.", player, name);
+    } else {
+        return "usage: set player <player> human|fern|name <name>";
+    }
+    return NULL;
+}
+
+static const char *set_beavers(Table *t, char **words, int n) {
+    if (n != 1)
+        return "usage: set beavers 0";
+    if (strcmp(words[0], "0") != 0)
+        return "fern does not allow beavers.";
+    say(t, "No beavers allowed in money sessions.");
+    return NULL;
+}
+
+static const char *cmd_set(Table *t, char **words, int n) {
+    const char *key = words[0];
+    if (strcmp(key, "board") == 0)
+        return set_board(t, words + 1, n - 1);
+    if (strcmp(key, "turn") == 0)
+        return set_turn(t, words + 1, n - 1);
+    if (strcmp(key, "dice") == 0)
+        return set_dice(t, words + 1, n - 1);
+    if (strcmp(key, "player") == 0)
+        return set_player(t, words + 1, n - 1);
+    if (strcmp(key, "beavers") == 0)
+        return set_beavers(t, words + 1, n - 1);
+    if (strcmp(key, "cube") == 0 && n >= 2 &&
+        (strcmp(words[1], "value") == 0 || strcmp(words[1], "owner") == 0 ||
+         strcmp(words[1], "centre") == 0 || strcmp(words[1], "center") == 0))
+        return set_cube(t, words + 1, n - 1);
+    return TABLE_UNKNOWN;
+}
+
+/* ---- show ---- */
+
+static const char *show_board(Table *t, char **words, int n) {
+    if (n == 1) {
+        GameState s;
+        if (!state_from_id(words[0], &s))
+            return "Illegal position.";
+        Phase phase = t->phase;
+        t->phase = NO_GAME; /* a bare position, without the game's margins */
+        draw_position(t, &s, false);
+        t->phase = phase;
+        return NULL;
+    }
+    if (n > 1)
+        return "usage: show board [<position ID>]";
+    if (t->phase == NO_GAME)
+        return "No position specified and no game in progress.";
+    draw(t);
+    return NULL;
+}
+
+static const char *show_pipcount(Table *t) {
+    if (t->phase == NO_GAME)
+        return "No position specified and no game in progress.";
+    const GameState *s = &t->g.state;
+    GameState opp = state_next(s);
+    say(t, "The pip counts are: %s %d, %s %d.", t->name[s->turn],
+        state_pips(s), t->name[!s->turn], state_pips(&opp));
+    return NULL;
+}
+
+static const char *show_cube(Table *t) {
+    const GameState *s = &t->g.state;
+    if (t->phase == NO_GAME)
+        return "No game in progress.";
+    if (!rules_has_cube(t->g.rules))
+        say(t, "The cube is not in use.");
+    else if (s->cube == CUBE_CENTERED)
+        say(t, "The cube is at %d, and is centred.", 1 << s->cube_turns);
+    else
+        say(t, "The cube is at %d, and is owned by %s.", 1 << s->cube_turns,
+            t->name[s->cube]);
+    return NULL;
+}
+
+static const char *show_dice(Table *t) {
+    if (t->phase == NO_GAME)
+        return "No game in progress.";
+    if (t->phase == ROLLED)
+        say(t, "%s has rolled %d and %d.", t->name[t->g.state.turn],
+            t->g.dice[0], t->g.dice[1]);
+    else
+        say(t, "%s has not rolled the dice.", t->name[t->g.state.turn]);
+    return NULL;
+}
+
+static const char *show_player(Table *t) {
+    for (int p = 0; p < 2; p++) {
+        int side = side_of(p);
+        say(t, "Player %d:\n  Name: %s\n  Type: %s\n", p, t->name[side],
+            t->human[side] ? "human" : "fern");
+    }
+    return NULL;
+}
+
+static const char *cmd_show(Table *t, char **words, int n) {
+    const char *key = words[0];
+    if (strcmp(key, "board") == 0)
+        return show_board(t, words + 1, n - 1);
+    if (n != 1)
+        return TABLE_UNKNOWN;
+    if (strcmp(key, "pipcount") == 0)
+        return show_pipcount(t);
+    if (strcmp(key, "cube") == 0)
+        return show_cube(t);
+    if (strcmp(key, "dice") == 0)
+        return show_dice(t);
+    if (strcmp(key, "turn") == 0) {
+        if (t->phase == NO_GAME)
+            return "No game is being played.";
+        say(t, "%s is on move.", t->name[acting(t)]);
+        return NULL;
+    }
+    if (strcmp(key, "score") == 0) {
+        show_score(t);
+        return NULL;
+    }
+    if (strcmp(key, "player") == 0)
+        return show_player(t);
+    if (strcmp(key, "beavers") == 0) {
+        say(t, "No beavers allowed in money sessions.");
+        return NULL;
+    }
+    return TABLE_UNKNOWN;
+}
+
+const char *table_command(Table *t, char **words, int n) {
+    if (n == 0)
+        return TABLE_UNKNOWN;
+    const char *cmd = words[0];
+    char **rest = words + 1;
+    int m = n - 1;
+
+    if (strcmp(cmd, "roll") == 0)
+        return m == 0 ? cmd_roll(t) : "usage: roll";
+    if (strcmp(cmd, "move") == 0)
+        return cmd_move(t, rest, m);
+    if (strchr(cmd, '/') != NULL) /* a play on its own, as in 13/7 8/5 */
+        return cmd_move(t, words, n);
+    if (strcmp(cmd, "double") == 0)
+        return m == 0 ? cmd_double(t) : "usage: double";
+    if (strcmp(cmd, "take") == 0 || strcmp(cmd, "accept") == 0)
+        return m == 0 ? cmd_take(t) : "usage: take";
+    if (strcmp(cmd, "drop") == 0 || strcmp(cmd, "pass") == 0 ||
+        strcmp(cmd, "reject") == 0)
+        return m == 0 ? cmd_drop(t) : "usage: drop";
+    if (strcmp(cmd, "redouble") == 0 || strcmp(cmd, "beaver") == 0)
+        return t->phase == DOUBLED
+                   ? "Beavers are disabled (see `help set beavers')."
+                   : "The cube must have been offered before you can "
+                     "redouble it.";
+    if (strcmp(cmd, "play") == 0)
+        return m == 0 ? cmd_play(t) : "usage: play";
+    if (strcmp(cmd, "hint") == 0)
+        return cmd_hint(t, rest, m);
+    if (strcmp(cmd, "end") == 0)
+        return cmd_end(t, rest, m);
+    if (strcmp(cmd, "set") == 0 && m >= 1)
+        return cmd_set(t, rest, m);
+    if (strcmp(cmd, "show") == 0 && m >= 1)
+        return cmd_show(t, rest, m);
+    return TABLE_UNKNOWN;
+}

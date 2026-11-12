@@ -81,12 +81,12 @@ printf 'set gammons off\nset episodes 1\nresume %s\n' "$run" | $fern | grep -q "
 
 # A loaded net brings its rules; training it under others is refused, as is
 # a combination that is not a game. Bad input stops a script with its line.
-if printf 'load %s/9.net\nset jacoby off\nset checkpoints %s/x\ntrain\n' "$run" "$dir" | $fern > /dev/null 2> "$dir/err5"; then echo "expected a rules mismatch"; exit 1; fi
+if printf 'load weights %s/9.net\nset jacoby off\nset checkpoints %s/x\ntrain\n' "$run" "$dir" | $fern > /dev/null 2> "$dir/err5"; then echo "expected a rules mismatch"; exit 1; fi
 grep -q "line 4: the loaded net was trained under jacoby; a run may start from simpler rules only" "$dir/err5"
 test ! -d "$dir/x"
 if printf 'set cube use off\nset jacoby on\nset checkpoints %s/y\ntrain\n' "$dir" | $fern 2> "$dir/err6"; then echo "expected a rules error"; exit 1; fi
 grep -q "^${ts}line 4: jacoby needs the cube in use" "$dir/err6"
-if printf 'set cube use on\nset gammons off\ntui\n' | $fern 2> "$dir/err12"; then echo "expected a rules error"; exit 1; fi
+if printf 'set cube use on\nset gammons off\nnew game\n' | $fern 2> "$dir/err12"; then echo "expected a rules error"; exit 1; fi
 grep -q "^${ts}line 3: the cube with gammons off is not a game" "$dir/err12"
 if printf 'set cube use maybe\n' | $fern 2> "$dir/err13"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: cube use is on or off" "$dir/err13"
@@ -115,51 +115,71 @@ $fern "$dir/job.fern" | grep -q "already trained"
 printf 'set alpha 0.01\nset alpha x\n' > "$dir/bad.fern"
 if $fern "$dir/bad.fern" 2> "$dir/err11"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}$dir/bad.fern 2: alpha" "$dir/err11"
-# A game at the keyboard against the random mover, scripted: the list, a
-# refused play, plays in notation, the cube, and quitting. Notation is the
-# only way to give a play: a number is refused.
-printf 'set seed 4\nset cube use on\nset jacoby on\ntui\n?\n13/9\n7\n6/5 13/9\nd\n24/18 24/22\nq\nshow 4HPwATDgc/ABMA\n' |
-    $fern > "$dir/tui1"
-# The board is gnubg's: the point numbers set into the borders, the roll
-# beside the side on turn. X rolled 41 to open, below the bar.
-grep -q "^ +13-14-15-16-17-18------19-20-21-22-23-24-+     O: random$" "$dir/tui1"
-grep -q "^ +12-11-10--9--8--7-------6--5--4--3--2--1-+     X: you$" "$dir/tui1"
-grep -q "^ ferngammon      Position ID: 4HPwATDgc/ABMA$" "$dir/tui1"
-grep -q "^v|                  |BAR|                  |     (Cube: 1)$" "$dir/tui1"
-grep -q "|     Rolled 41$" "$dir/tui1"
-awk '/BAR/{below=1} /Rolled 41/{if (!below) exit 1} /^ \+12-11/{below=0}' "$dir/tui1"
-grep -q "|     On roll$" "$dir/tui1" # before X's double, the dice are hidden
-grep -q "^   13/9 6/5$" "$dir/tui1"
-grep -q "a move is written from/to, as in 13/8" "$dir/tui1"
-grep -q "that leaves part of the 4-1 unplayed" "$dir/tui1"
-grep -q "|     Cube: 2$" "$dir/tui1" # O took, and owns the cube
-grep -q "|     Rolled 62$" "$dir/tui1"
-! grep -q "O Roll or double\|O Take or drop\|O to play" "$dir/tui1"
-! grep -q " plays \|doubles to\|takes$\|wins the opening" "$dir/tui1" # no narration
-grep -q "Game abandoned" "$dir/tui1"
-grep -q "^ 13 14 15" "$dir/tui1" # the reader carries on after the game
+# A game at the prompt against the random mover, as in gnubg: the opening
+# roll, refusals that do not stop the script, the cube, and gnubg's board.
+printf 'set seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew session\nmove 13/9\n13/9 6/5\n13/7\ndouble\nroll\ndouble\nshow cube\nshow pipcount\nhint\nshow board 4HPwATDgc/ABMA\n' |
+    $fern > "$dir/game1"
+grep -q "^Player 1 is now known as \`you'.$" "$dir/game1"
+grep -q "^A new session has been started.$" "$dir/game1"
+grep -q "^fern rolls 4, you rolls 1.$" "$dir/game1"
+grep -q "^fern moves 13/9 24/23.$" "$dir/game1"
+grep -q "^ ferngammon      Position ID: 4HPhASjgc/ABMA$" "$dir/game1"
+grep -q "^                 Match ID   : cAkAAAAAAAAA$" "$dir/game1" # as gnubg
+grep -q "^ +13-14-15-16-17-18------19-20-21-22-23-24-+     O: fern$" "$dir/game1"
+grep -q "^ +12-11-10--9--8--7-------6--5--4--3--2--1-+     X: you$" "$dir/game1"
+grep -q "^v|                  |BAR|                  |     (Cube: 1)$" "$dir/game1"
+grep -q "|     On roll$" "$dir/game1"
+grep -q "^You must roll the dice before you can move.$" "$dir/game1"
+grep -q "^you doubles.$" "$dir/game1"
+grep -q "|     Cube offered at 2$" "$dir/game1"
+grep -q "^fern accepts the cube at 2.$" "$dir/game1"
+grep -q "+     O: fern (Cube: 2)$" "$dir/game1"
+grep -q "^You have already rolled the dice.$" "$dir/game1"
+grep -q "^You can't double after rolling the dice -- wait until your next turn.$" "$dir/game1"
+grep -q "^The cube is at 2, and is owned by fern.$" "$dir/game1"
+grep -q "^The pip counts are: you 167, fern 162.$" "$dir/game1"
+grep -q "^hint needs a net (see \`load weights')$" "$dir/game1"
+grep -q "^                 Match ID   : cAgAAAAAAAAA$" "$dir/game1" # a bare position
+if printf 'load x.net\n' | $fern 2> "$dir/err18"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: load weights <file>$" "$dir/err18"
+if printf 'show 4HPwATDgc/ABMA\n' | $fern 2> "$dir/err19"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: unknown command" "$dir/err19"
+if printf 'tui\n' | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: unknown command" "$dir/err20"
+# No game, no position.
+printf 'show board\nroll\n' | $fern > "$dir/game0"
+grep -q "^No position specified and no game in progress.$" "$dir/game0"
+grep -q "^No game in progress (type \`new game' to start one).$" "$dir/game0"
+# A closed board: X dances, and O plays on by itself.
+printf 'set seed 1\nnew game\nset board d7cNAAAAwP8PQA\nset turn 1\nroll\n' | $fern > "$dir/game4"
+grep -q "^\`.*' is now on roll.$" "$dir/game4"
+grep -q " cannot move.$" "$dir/game4"
+grep -q "^fern moves " "$dir/game4"
 # Against a loaded net, O plays the net's choice. A tesauro+derived net of
 # the run above's rules: refused under other rules, and with its own, O's
 # first play is the net's best one.
 printf 'set encoding tesauro+derived\nset hidden 32\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/tpd\ntrain\n' "$dir" |
     $fern > "$dir/tpd.out" # not straight into grep -q, which would stop train early
 grep -q "net 32 relu tesauro+derived: training to 2 games" "$dir/tpd.out"
-printf 'load %s/tpd/latest.net\nset seed 4\ntui\n13/9 6/5\nq\n' "$dir" | $fern > "$dir/tui2"
-grep -q "loaded .*: cubeless, net 32 relu tesauro+derived, 2 games" "$dir/tui2"
-grep -q "     O: fern$" "$dir/tui2"
-if printf 'load %s/tpd/latest.net\nset cube use on\nset jacoby on\ntui\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
+printf 'load weights %s/tpd/latest.net\nset seed 4\nnew game\nhint 3\n' "$dir" | $fern > "$dir/game2"
+grep -q "loaded .*: cubeless, net 32 relu tesauro+derived, 2 games" "$dir/game2"
+grep -q "^fern moves " "$dir/game2"
+grep -q "^    1. Cubeless 0-ply  *.*Eq.: [-+]" "$dir/game2"
+grep -q "^    3. Cubeless 0-ply  *.*Eq.: [-+][0-9.]* ([-+]" "$dir/game2"
+! grep -q "^    4\." "$dir/game2"
+if printf 'load weights %s/tpd/latest.net\nset cube use on\nset jacoby on\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
 grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
 grep -q '"encoding": "tesauro+derived"' "$dir/tpd/config.json"
 # The curriculum: a cubeless net starts a cubeful run, counted from 0, and
 # the config says where it came from. A dmp net cannot start from it.
-printf 'load %s/tpd/latest.net\nset cube use on\nset episodes 2\nset threads 2\nset checkpoints %s/cubeful\ntrain\n' "$dir" "$dir" |
+printf 'load weights %s/tpd/latest.net\nset cube use on\nset episodes 2\nset threads 2\nset checkpoints %s/cubeful\ntrain\n' "$dir" "$dir" |
     $fern > "$dir/cur1"
 grep -q "^${ts}from $dir/tpd/latest.net, cubeless at 2 games, to cubeful" "$dir/cur1"
 grep -q "cubeful, net 32 relu tesauro+derived: training to 2 games from 0" "$dir/cur1"
 grep -q "\"from\": \"$dir/tpd/latest.net\"" "$dir/cubeful/config.json"
 grep -q '"from games": 2$' "$dir/cubeful/config.json"
 $fern --exec resume "$dir/cubeful" | grep -q "already trained to 2 games"
-if printf 'load %s/tpd/latest.net\nset gammons off\nset checkpoints %s/dmp\ntrain\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err21"; then echo "expected a rules error"; exit 1; fi
+if printf 'load weights %s/tpd/latest.net\nset gammons off\nset checkpoints %s/dmp\ntrain\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err21"; then echo "expected a rules error"; exit 1; fi
 grep -q "^${ts}line 4: the loaded net was trained under cubeless; a run may start from simpler rules only (dmp, cubeless, cubeful, jacoby)" "$dir/err21"
 test ! -d "$dir/dmp"
 
@@ -242,12 +262,13 @@ sed '/"encoding"/d' "$dir/tes/config.json" > "$dir/oldtable/config.json"
 if $fern --exec resume "$dir/oldtable" 2> "$dir/err17"; then echo "expected an error"; exit 1; fi
 grep -q "encoding: the table encoding is retired; start a new run" "$dir/err17"
 
-# A whole game, X's plays from a file.
-(printf 'set seed 7\ntui\n'; cat test/data/tui-seed7.plays) | $fern > "$dir/tui3"
-grep -q "^ X wins 1 point.$" "$dir/tui3"
-# Borne-off checkers sit in a tray right of the board, in rows of 3 filled
-# from the border, with the text beyond it.
-grep -q "| XXX pips 23, 4 off$" "$dir/tui3"
-grep -q "| X   Rolled 42$" "$dir/tui3"
-[ "$(tail -9 "$dir/tui3" | grep -c '| XXX')" = 5 ]
+# A whole game, X's plays from a file. Borne-off checkers sit in a tray
+# right of the board, spread over 5 rows as gnubg spreads them.
+(printf 'set seed 7\nset player 1 name you\nnew game\n'; cat test/data/game-seed7.plays) | $fern > "$dir/game3"
+grep -q "^you wins a single game and 1 point.$" "$dir/game3"
+grep -q "^The score (after 1 game) is: fern 0, you 1 (money session, without the cube).$" "$dir/game3"
+grep -q "^ |                  |   |                  | XXX Rolled 26$" "$dir/game3"
+grep -q "^ |                  |   |             X  X | XXX 0 points$" "$dir/game3"
+grep -q "^ |                  |   |                7 | O$" "$dir/game3" # 7 on a point
+grep -q "^fern rolls 6, you rolls 3.$" "$dir/game3" # the next game starts
 echo "smoke ok"
