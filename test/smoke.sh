@@ -105,24 +105,22 @@ grep -q "^${ts}$dir/bad.fern 2: alpha" "$dir/err11"
 # only way to give a play: a number is refused.
 printf 'set seed 4\nset cube use on\nset jacoby on\ntui\n?\n13/9\n7\n6/5 13/9\nd\n24/18 24/22\nq\nshow 4HPwATDgc/ABMA\n' |
     $fern > "$dir/tui1"
-grep -q "X wins the opening roll$" "$dir/tui1"
-# The roll is on the panel, on the side of the board of the side on turn: X
-# rolled 41 to open, and O's 33 sits on O's side, above the bar.
-grep -q "|        Rolled 41$" "$dir/tui1"
-awk '/BAR/{below=1} /Rolled 41/{if (!below) exit 1} /^    12 11/{below=0}' "$dir/tui1"
-grep -q "|        On roll$" "$dir/tui1" # before X's double, the dice are hidden
-grep -q "^    13/9 6/5$" "$dir/tui1"
+# The board is gnubg's: the point numbers set into the borders, the roll
+# beside the side on turn. X rolled 41 to open, below the bar.
+grep -q "^ +13-14-15-16-17-18------19-20-21-22-23-24-+     O: random$" "$dir/tui1"
+grep -q "^ +12-11-10--9--8--7-------6--5--4--3--2--1-+     X: you$" "$dir/tui1"
+grep -q "^ ferngammon      Position ID: 4HPwATDgc/ABMA$" "$dir/tui1"
+grep -q "^v|                  |BAR|                  |     (Cube: 1)$" "$dir/tui1"
+grep -q "|     Rolled 41$" "$dir/tui1"
+awk '/BAR/{below=1} /Rolled 41/{if (!below) exit 1} /^ \+12-11/{below=0}' "$dir/tui1"
+grep -q "|     On roll$" "$dir/tui1" # before X's double, the dice are hidden
+grep -q "^   13/9 6/5$" "$dir/tui1"
 grep -q "a move is written from/to, as in 13/8" "$dir/tui1"
 grep -q "that leaves part of the 4-1 unplayed" "$dir/tui1"
-grep -q "X plays 13/9 6/5" "$dir/tui1"
-grep -q "O plays " "$dir/tui1" # O moves by itself
-grep -q "X doubles to 2" "$dir/tui1"
-grep -q "O takes" "$dir/tui1"
-grep -q "cube 2" "$dir/tui1"
-grep -q "|        Rolled 62$" "$dir/tui1"
-grep -q "X plays 24/18 24/22" "$dir/tui1"
+grep -q "|     Cube: 2$" "$dir/tui1" # O took, and owns the cube
+grep -q "|     Rolled 62$" "$dir/tui1"
 ! grep -q "O Roll or double\|O Take or drop\|O to play" "$dir/tui1"
-! grep -q "rolled [1-6]-[1-6]" "$dir/tui1" # no narration of the roll
+! grep -q " plays \|doubles to\|takes$\|wins the opening" "$dir/tui1" # no narration
 grep -q "Game abandoned" "$dir/tui1"
 grep -q "^ 13 14 15" "$dir/tui1" # the reader carries on after the game
 # Against a loaded net, O plays the net's choice. A tesauro+derived net of
@@ -133,7 +131,7 @@ printf 'set encoding tesauro+derived\nset hidden 32\nset episodes 2\nset threads
 grep -q "net 32 relu tesauro+derived: training to 2 games" "$dir/tpd.out"
 printf 'load %s/tpd/latest.net\nset seed 4\ntui\n13/9 6/5\nq\n' "$dir" | $fern > "$dir/tui2"
 grep -q "loaded .*: cubeless, net 32 relu tesauro+derived, 2 games" "$dir/tui2"
-grep -q "O plays " "$dir/tui2"
+grep -q "     O: fern$" "$dir/tui2"
 if printf 'load %s/tpd/latest.net\nset cube use on\nset jacoby on\ntui\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
 grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
 grep -q '"encoding": "tesauro+derived"' "$dir/tpd/config.json"
@@ -152,5 +150,11 @@ if $fern --exec resume "$dir/oldtable" 2> "$dir/err17"; then echo "expected an e
 grep -q "encoding: the table encoding is retired; start a new run" "$dir/err17"
 
 # A whole game, X's plays from a file.
-(printf 'set seed 7\ntui\n'; cat test/data/tui-seed7.plays) | $fern | grep -q "^  X wins 1 point.$"
+(printf 'set seed 7\ntui\n'; cat test/data/tui-seed7.plays) | $fern > "$dir/tui3"
+grep -q "^ X wins 1 point.$" "$dir/tui3"
+# Borne-off checkers sit in a tray right of the board, in rows of 3 filled
+# from the border, with the text beyond it.
+grep -q "| XXX pips 23, 4 off$" "$dir/tui3"
+grep -q "| X   Rolled 42$" "$dir/tui3"
+[ "$(tail -9 "$dir/tui3" | grep -c '| XXX')" = 5 ]
 echo "smoke ok"

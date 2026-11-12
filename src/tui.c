@@ -1,7 +1,9 @@
 /* The board is always drawn the same way up: X's home is bottom right and O's
  * top right, X moves anticlockwise and O clockwise. Only the point numbers
  * change, to those of the player on turn, since plays are written in their
- * numbering. Input is a line at a time, so the game can also be scripted. */
+ * numbering. The screen is laid out as gnubg's, and shows only the position:
+ * no account of the plays that led to it. Input is a line at a time, so the
+ * game can also be scripted. */
 #define _POSIX_C_SOURCE 200809L
 #include "tui.h"
 
@@ -28,9 +30,7 @@ typedef struct {
     bool computer[2];   /* the side is not at the keyboard */
     Player player[2];   /* how a computer side decides; move NULL is random */
     Rng pick;           /* the random mover's choices, apart from the dice */
-    char status[2][96]; /* what happened last, one line per side */
     Dice dice;          /* what the panel shows of the side on turn's dice */
-    int rolled[2][2];   /* each side's last roll, 0 before its first */
     char error[96];     /* why the last input was refused */
 } Tui;
 
@@ -53,25 +53,20 @@ static const char *plain(const Tui *t) {
     return t->term ? "\033[0m" : "";
 }
 
-/* One cell of a point: a checker, the count where there are more than fit, or
- * nothing. n is the count from X's side, height counts out from the edge. An
- * empty point is marked at the edge: on the top row by a dot that sits high
- * in the line, U+02D9, so both marks hug the board's border. */
-static void cell(const Tui *t, int n, int height, bool top) {
+/* One cell of a point, three columns wide as in gnubg: a checker, the count
+ * where there are more than fit, or nothing. n is the count from X's side,
+ * height counts out from the edge. */
+static void cell(const Tui *t, int n, int height) {
     enum { ROWS = 5 };
     int side = n > 0 ? P1 : P2, count = abs(n);
     FILE *f = t->out;
 
     if (count < height)
-        fputs(height > 1 ? "   "
-              : !top    ? "  ."
-              : t->term ? "  \033[1m\u02d9\033[0m" /* bold, as big as a . */
-                        : "  \u02d9",
-              f);
+        fputs("   ", f);
     else if (height == ROWS && count > ROWS)
-        fprintf(f, "%s%3d%s", colour(t, side), count, plain(t));
+        fprintf(f, "%s%2d%s ", colour(t, side), count, plain(t));
     else
-        fprintf(f, "  %s%c%s", colour(t, side), NAME[side], plain(t));
+        fprintf(f, " %s%c%s ", colour(t, side), NAME[side], plain(t));
 }
 
 /* One cell of the bar, between the two pipes: a side's checkers there stand
@@ -97,41 +92,67 @@ static int label(const GameState *s, int x) {
     return s->turn == P1 ? x : BAR - x;
 }
 
-static void label_row(const Tui *t, const GameState *s, int first, int dir) {
-    fputs("   ", t->out);
+/* A border with the point numbers set into it, as gnubg draws it:
+ * +13-14-15-16-17-18------19-20-21-22-23-24-+ */
+static void border(const Tui *t, const GameState *s, int first, int dir) {
+    fputs(" +", t->out);
     for (int i = 0; i < 12; i++) {
-        fprintf(t->out, "%3d", label(s, first + dir * i));
+        char num[8];
+        snprintf(num, sizeof num, "%2d", label(s, first + dir * i));
+        if (num[0] == ' ')
+            num[0] = '-';
+        fprintf(t->out, "%s-", num);
         if (i == 5)
-            fputs("      ", t->out);
+            fputs("-----", t->out);
     }
-    fputs("\n", t->out);
+    fputs("+", t->out);
 }
 
-/* The right margin of a row, counted out from the side's border: who sits on
- * that side and their pips, their borne-off checkers, then their dice as
- * gnubg shows them, and the cube if it is theirs. The side on turn shows
- * "On roll" until the cube is settled, then its roll; the other side shows
- * the roll it last played, since a computer side moves without stopping and
- * its dice would otherwise never be seen. The
- * labels stand 5 columns clear of the board, room for a tray of borne-off
- * checkers in rows of 3. */
+/* The right margin of a row, counted out from the side's border as gnubg
+ * lays it out. First the tray: the side's borne-off checkers in up to 5 rows
+ * of 3, filled from the border's row inwards. Then the text: who sits on
+ * that side, their pips, their dice if they are on turn, and the cube if it
+ * is theirs. Nothing trails a row with neither. */
 static void margin(const Tui *t, const Game *g, const GameState *x, int side,
                    int row) {
+    enum { TRAY = 3 };
     GameState own = side == P1 ? *x : state_next(x);
-    int cube_owner = x->cube; /* absolute */
+    FILE *f = t->out;
+    int off = CHECKERS - state_checkers(&own);
+    int tray = row == 0 ? 0 : off - TRAY * (row - 1);
+    char text[64] = "";
 
+    tray = tray < 0 ? 0 : tray > TRAY ? TRAY : tray;
     if (row == 0)
-        fprintf(t->out, "     %s%c%s  pips %3d", colour(t, side), NAME[side],
-                plain(t), state_pips(&own));
+        snprintf(text, sizeof text, "%s%c%s: %s", colour(t, side),
+                 NAME[side], plain(t),
+                 t->computer[side]
+                     ? (t->player[side].move != NULL ? "fern" : "random")
+                     : "you");
+    else if (row == 1 && off > 0)
+        snprintf(text, sizeof text, "pips %d, %d off", state_pips(&own), off);
     else if (row == 1)
-        fprintf(t->out, "        off %3d", CHECKERS - state_checkers(&own));
+        snprintf(text, sizeof text, "pips %d", state_pips(&own));
     else if (row == 2 && side == g->state.turn && t->dice == DICE_ON_ROLL)
-        fputs("        On roll", t->out);
-    else if (row == 2 && t->rolled[side][0] != 0)
-        fprintf(t->out, "        Rolled %d%d", t->rolled[side][0],
-                t->rolled[side][1]);
-    else if (row == 3 && rules_has_cube(t->rules) && cube_owner == side)
-        fprintf(t->out, "        cube %d", 1 << x->cube_turns);
+        snprintf(text, sizeof text, "On roll");
+    else if (row == 2 && side == g->state.turn && t->dice == DICE_ROLLED)
+        snprintf(text, sizeof text, "Rolled %d%d", /* the higher die first */
+                 g->dice[0] > g->dice[1] ? g->dice[0] : g->dice[1],
+                 g->dice[0] > g->dice[1] ? g->dice[1] : g->dice[0]);
+    else if (row == 3 && rules_has_cube(t->rules) && x->cube == side)
+        snprintf(text, sizeof text, "Cube: %d", 1 << x->cube_turns);
+
+    if (tray == 0 && text[0] == '\0')
+        return;
+    fputs(" ", f);
+    if (tray > 0) {
+        fputs(colour(t, side), f);
+        for (int i = 0; i < tray; i++)
+            fputc(NAME[side], f);
+        fputs(plain(t), f);
+    }
+    if (text[0] != '\0')
+        fprintf(f, "%*s %s", TRAY - tray, "", text);
 }
 
 static void draw(const Tui *t, const Game *g) {
@@ -139,66 +160,61 @@ static void draw(const Tui *t, const Game *g) {
     const GameState *s = &g->state;
     GameState x = s->turn == P1 ? *s : state_next(s); /* from X's side */
     FILE *f = t->out;
+    char id[STATE_ID_LEN + 1];
 
     if (t->term)
         fputs("\033[H\033[2J", f);
     else
         fputs("\n", f);
-    fprintf(f, "  %s\n", rules_name(t->rules));
+    state_to_id(s, id);
+    fprintf(f, " ferngammon      Position ID: %s\n", id);
+    fprintf(f, "                 Rules      : %s\n", rules_name(t->rules));
 
-    label_row(t, s, 13, 1);
-    fputs("  +-------------------+---+-------------------+", f);
-    margin(t, g, &x, P2, 0); /* each side's pips sit level with its border */
+    border(t, s, 13, 1);
+    margin(t, g, &x, P2, 0);
     fputs("\n", f);
     for (int h = 1; h <= ROWS; h++) {
-        fputs("  |", f);
+        fputs(" |", f);
         for (int p = 13; p <= 24; p++) {
-            cell(t, x.checkers[p], h, true);
+            cell(t, x.checkers[p], h);
             if (p == 18) {
                 /* O waits on the top half; row h is ROWS + 1 - h from the
                  * middle. */
-                fputs(" |", f);
+                fputs("|", f);
                 bar_cell(t, P2, -x.checkers[OPP_BAR], ROWS + 1 - h);
                 fputs("|", f);
             }
         }
-        fputs(" |", f);
+        fputs("|", f);
         margin(t, g, &x, P2, h);
         fputs("\n", f);
     }
-    fputs("  |                   |BAR|                   |", f);
+    /* The arrow points to the side on turn. */
+    fprintf(f, "%c|                  |BAR|                  |",
+            s->turn == P1 ? 'v' : '^');
     if (rules_has_cube(t->rules) && x.cube == CUBE_CENTERED)
-        fprintf(f, "        cube %d", 1 << x.cube_turns);
+        fprintf(f, "     (Cube: %d)", 1 << x.cube_turns);
     fputs("\n", f);
     for (int h = ROWS; h >= 1; h--) {
-        fputs("  |", f);
+        fputs(" |", f);
         for (int p = 12; p >= 1; p--) {
-            cell(t, x.checkers[p], h, false);
+            cell(t, x.checkers[p], h);
             if (p == 7) {
                 /* X waits on the bottom half, drawn from the middle out. */
-                fputs(" |", f);
+                fputs("|", f);
                 bar_cell(t, P1, x.checkers[BAR], ROWS + 1 - h);
                 fputs("|", f);
             }
         }
-        fputs(" |", f);
+        fputs("|", f);
         margin(t, g, &x, P1, h);
         fputs("\n", f);
     }
-    fputs("  +-------------------+---+-------------------+", f);
+    border(t, s, 12, -1);
     margin(t, g, &x, P1, 0);
-    fputs("\n", f);
-    label_row(t, s, 12, -1);
-
-    char id[STATE_ID_LEN + 1];
-    state_to_id(s, id);
-    fprintf(f, "  position %s\n\n", id);
-    for (int side = 0; side < 2; side++)
-        if (t->status[side][0] != '\0')
-            fprintf(f, "  %s%c%s %s\n", colour(t, side), NAME[side], plain(t),
-                    t->status[side]);
+    fputs("\n\n", f);
     if (t->error[0] != '\0')
-        fprintf(f, "  %s\n", t->error);
+        fprintf(f, " %s\n", t->error);
 }
 
 /* Reads a line, trimmed of its newline and surrounding blanks. Returns false
@@ -248,7 +264,7 @@ static int choose(Tui *t, const Game *g, int side, const char *question,
     char line[64];
     for (;;) {
         draw(t, g);
-        fprintf(t->out, "  %s%c%s %s [%s/%s, q quits] ", colour(t, side),
+        fprintf(t->out, " %s%c%s %s [%s/%s, q quits] ", colour(t, side),
                 NAME[side], plain(t), question, a, b);
         if (!read_line(t, line, sizeof line) || is_quit(line))
             return -1;
@@ -268,7 +284,7 @@ static void list_plays(Tui *t, const Game *g, const Expansion *e, int roll) {
     draw(t, g);
     for (int i = 0; i < n; i++) {
         play_format(e, &g->state, roll, i, text, sizeof text);
-        fprintf(t->out, "    %s\n", text);
+        fprintf(t->out, "   %s\n", text);
     }
     t->error[0] = '\0';
 }
@@ -284,7 +300,7 @@ static int ask_play(Tui *t, const Game *g, const Expansion *e, int roll) {
         if (!listed)
             draw(t, g);
         listed = false;
-        fprintf(t->out, "  %s%c%s to play (? lists them, q quits): ",
+        fprintf(t->out, " %s%c%s to play (? lists them, q quits): ",
                 colour(t, side), NAME[side], plain(t));
         if (!read_line(t, line, sizeof line) || is_quit(line))
             return -1;
@@ -301,22 +317,12 @@ static int ask_play(Tui *t, const Game *g, const Expansion *e, int roll) {
     }
 }
 
-/* Records a side's play for the status line. The roll is not told: the
- * panel showed it. */
-static void said(Tui *t, const Game *g, const char *text, const char *note) {
-    snprintf(t->status[g->state.turn], sizeof t->status[0], "plays %s%s",
-             text, note);
-}
-
 static int game(Tui *t, Rng *r) {
     Expansion *e = expansion_new();
     Game g;
-    char text[64];
     int points = 0;
 
     game_new(&g, r, t->rules);
-    snprintf(t->status[g.state.turn], sizeof t->status[0],
-             "wins the opening roll");
 
     for (;;) {
         int side = g.state.turn;
@@ -325,8 +331,6 @@ static int game(Tui *t, Rng *r) {
          * settled, as at the board. */
         bool cube = rules_has_cube(t->rules) && g.state.can_double;
         t->dice = cube ? DICE_ON_ROLL : DICE_ROLLED;
-        t->rolled[side][0] = g.dice[0];
-        t->rolled[side][1] = g.dice[1];
         if (cube) {
             const Player *p = &t->player[side];
             int c = !t->computer[side]
@@ -336,9 +340,6 @@ static int game(Tui *t, Rng *r) {
             if (c < 0)
                 break;
             if (c == 1) {
-                int stake = 2 << g.state.cube_turns;
-                snprintf(t->status[side], sizeof t->status[0],
-                         "doubles to %d", stake);
                 const Player *q = &t->player[!side];
                 c = !t->computer[!side]
                         ? choose(t, &g, !side, "Take or drop?", "take", "drop")
@@ -347,11 +348,9 @@ static int game(Tui *t, Rng *r) {
                 if (c < 0)
                     break;
                 if (c == 1) {
-                    snprintf(t->status[!side], sizeof t->status[0], "drops");
                     points = game_drop(&g);
                     break;
                 }
-                snprintf(t->status[!side], sizeof t->status[0], "takes");
                 game_double(&g);
             }
             t->dice = DICE_ROLLED;
@@ -361,26 +360,17 @@ static int game(Tui *t, Rng *r) {
         expand_roll(&g.state, roll, e);
 
         int i;
-        if (roll_passes(e, roll)) {
-            i = 0;
-            snprintf(t->status[side], sizeof t->status[0], "cannot move");
-        } else if (roll_plays(e, roll) == 1) {
-            i = 0;
-            play_format(e, &g.state, roll, 0, text, sizeof text);
-            said(t, &g, text, " (forced)");
+        if (roll_plays(e, roll) == 1) {
+            i = 0; /* a pass or a forced play */
         } else if (t->computer[side]) {
             const Player *p = &t->player[side];
             i = p->move != NULL
                     ? p->move(&g, e, roll, p->ctx)
                     : (int)rng_below(&t->pick, (uint32_t)roll_plays(e, roll));
-            play_format(e, &g.state, roll, i, text, sizeof text);
-            said(t, &g, text, "");
         } else {
             i = ask_play(t, &g, e, roll);
             if (i < 0)
                 break;
-            play_format(e, &g.state, roll, i, text, sizeof text);
-            said(t, &g, text, "");
         }
 
         points = game_play(&g, roll_state(e, roll, i));
@@ -397,10 +387,10 @@ static int game(Tui *t, Rng *r) {
         const char *what = kind == 3 ? " with a backgammon"
                            : kind == 2 ? " with a gammon"
                                        : "";
-        fprintf(t->out, "\n  %s%c%s wins %d point%s%s.\n", colour(t, g.winner),
+        fprintf(t->out, " %s%c%s wins %d point%s%s.\n", colour(t, g.winner),
                 NAME[g.winner], plain(t), points, points > 1 ? "s" : "", what);
     } else {
-        fputs("\n  Game abandoned.\n", t->out);
+        fputs(" Game abandoned.\n", t->out);
     }
     fflush(t->out);
     expansion_free(e);

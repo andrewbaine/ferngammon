@@ -51,8 +51,9 @@ The cube with gammons off is not a game.
 `tui` is a game at the keyboard, under the session's rules: you play X, and O
 is the loaded net, which must have been trained under those rules. With no
 net loaded, O picks a legal play at random, never doubles and always takes.
-The board stays the same way up, X at the bottom, and the point numbers follow
-the player on turn. Plays are typed in the usual notation, as in `13/8 6/5`,
+The board is drawn as gnubg draws it, and shows only the position and the dice,
+not what was played. It stays the same way up, X at the bottom, and the point
+numbers follow the player on turn. Plays are typed in the usual notation, as in `13/8 6/5`,
 `24/13`, `bar/20*`, `8/5(2)` or `6/off`, in any order; that is the only
 way to give one. `?` lists the legal plays. When the cube is in play, each of your turns starts with
 roll or double. `q`, end of input or Ctrl-C abandons the game. When stdout is not a
