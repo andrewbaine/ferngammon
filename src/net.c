@@ -811,11 +811,14 @@ void trainer_stats_reset(Trainer *t) {
 static float trainer_update(Trainer *t, const GameState *s, float target) {
     float step;
     float delta = net_update(t->net, s, target, &t->alpha, &step);
-    t->updates++;
-    t->td_sq += (double)delta * delta;
-    t->step_sum += step;
-    if (step > t->step_max)
-        t->step_max = step;
+    /* The totals describe the run up to a divergence, not the blow-up. */
+    if (isfinite(delta) && isfinite(step)) {
+        t->updates++;
+        t->td_sq += (double)delta * delta;
+        t->step_sum += step;
+        if (step > t->step_max)
+            t->step_max = step;
+    }
     t->recent_td[t->recent_at] = delta;
     t->recent_step[t->recent_at] = step;
     t->recent_at = (t->recent_at + 1) % TRAINER_RECENT;
@@ -869,11 +872,12 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
                      " %.3g/%.3g", (double)t->recent_td[j],
                      (double)t->recent_step[j]);
         }
+        double n = t->updates > 0 ? (double)t->updates : 1;
         log_line(stderr, "training diverged after %ld updates since the last "
                  "checkpoint: td rms %.4f, step mean %.3f max %.3f; the last "
                  "updates' td/step:%s",
-                 t->updates, sqrt(t->td_sq / (double)t->updates),
-                 t->step_sum / (double)t->updates, t->step_max, recent);
+                 t->updates, sqrt(t->td_sq / n), t->step_sum / n,
+                 t->step_max, recent);
         abort();
     }
 

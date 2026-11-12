@@ -238,7 +238,9 @@ member from the top quarter, and multiply each rate by 0.8 or 1.25, or
 sometimes draw it afresh. A member whose training diverges counts as the
 worst. Every member of every generation is a fern run of its own, made by
 `load weights` of its parent's `latest.net` and `train`, so nothing is overwritten.
-`lineage.tsv` records them all. `schedule.tsv` holds the rates along the
+`lineage.tsv` records them all, each with the `td` and `step` of its
+last checkpoint interval, so a schedule that wins by stepping near the
+edge of stability shows as such. `schedule.tsv` holds the rates along the
 best final member's line of descent, which is the schedule to train with.
 
     caffeinate -ims tools/pbt.sh ../runs/pbt-tpd128 jobs/pbt-tpd128.conf

@@ -247,6 +247,8 @@ test -f "$dir/pop/g001/m02/4.net"
 [ "$(wc -l < "$dir/pop/lineage.tsv")" -eq 7 ]
 [ "$(wc -l < "$dir/pop/schedule.tsv")" -eq 3 ]
 grep -q "^0	m0.	-	init	" "$dir/pop/schedule.tsv"
+head -1 "$dir/pop/lineage.tsv" | grep -q "	status	td	step	step_max$"
+awk -F '\t' 'NR > 1 && ($10 !~ /^[0-9.]+$/ || $11 !~ /^[0-9.]+$/) { exit 1 }' "$dir/pop/lineage.tsv"
 grep -q "exploit" "$dir/pop/g001/plan.tsv"
 sh tools/pbt.sh "$dir/pop" > "$dir/pbt2.out"
 ! grep -q "training to" "$dir/pbt2.out"

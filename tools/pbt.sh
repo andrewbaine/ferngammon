@@ -23,7 +23,9 @@
 #                or "fail" if training diverged
 #   results.tsv  written once every member has its fitness
 #
-# <dir>/lineage.tsv has a row per member per generation and
+# <dir>/lineage.tsv has a row per member per generation, with the rms TD
+# error and the mean and max step (how far an update moved V(s), as a
+# fraction of the error) over its last checkpoint interval, and
 # <dir>/schedule.tsv the winner's line. A member is trained once its
 # <games>.net exists, so an interrupted population continues where it
 # stopped: a member cut off mid-generation starts that generation again.
@@ -275,14 +277,27 @@ each_member() {
     return $status
 }
 
+# The training measures of a member's generation, from its log: the TD
+# error and the step (how far an update moved V(s), as a fraction of the
+# error) over the last checkpoint interval, or over the updates before it
+# diverged. "- - -" if the log has none.
+measures() {
+    sed -n -e 's/.*  td \([0-9.]*\)  step \([0-9.]*\) max \([0-9.]*\)$/\1 \2 \3/p' \
+        -e 's/.*diverged.*: td rms \([0-9.a-z]*\), step mean \([0-9.a-z]*\) max \([0-9.a-z]*\);.*/\1 \2 \3/p' \
+        "$1" | tail -1 | grep . || echo "- - -"
+}
+
 collect() {
     g=$1
     gd=$dir/$(gname "$g")
     games=$(((g + 1) * interval))
     : > "$gd/results.tmp"
+    : > "$gd/measures.tmp"
     m=0
     while [ $m -lt "$members" ]; do
         mm=$(mname $m)
+        printf '%s\t%s\n' "$mm" "$(measures "$gd/$mm.log" | tr ' ' '\t')" \
+            >> "$gd/measures.tmp"
         read -r ppg se < "$gd/$mm.fit" || :
         if [ "$ppg" = fail ]; then
             printf '%s\t-\t-\tfail\n' "$mm" >> "$gd/results.tmp"
@@ -292,13 +307,21 @@ collect() {
         m=$((m + 1))
     done
     [ -f "$dir/lineage.tsv" ] ||
-        printf 'gen\tmember\tparent\thow\talpha\tgames\tppg\tse\tstatus\n' \
+        printf 'gen\tmember\tparent\thow\talpha\tgames\tppg\tse\tstatus\ttd\tstep\tstep_max\n' \
             > "$dir/lineage.tsv"
-    awk -F '\t' -v g="$g" -v games="$games" '
-        NR == FNR { p[$1] = $2; a[$1] = $3; h[$1] = $4; next }
-        { printf "%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n",
-                 g, $1, p[$1], h[$1], a[$1], games, $2, $3, $4 }' \
-        "$gd/plan.tsv" "$gd/results.tmp" >> "$dir/lineage.tsv"
+    # A population begun before the measures were recorded keeps its
+    # columns.
+    extra=0
+    head -1 "$dir/lineage.tsv" | grep -q 'step_max' && extra=1
+    awk -F '\t' -v g="$g" -v games="$games" -v extra=$extra '
+        FILENAME == ARGV[1] { p[$1] = $2; a[$1] = $3; h[$1] = $4; next }
+        FILENAME == ARGV[2] { m[$1] = "\t" $2 "\t" $3 "\t" $4; next }
+        { printf "%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s%s\n",
+                 g, $1, p[$1], h[$1], a[$1], games, $2, $3, $4,
+                 extra ? m[$1] : "" }' \
+        "$gd/plan.tsv" "$gd/measures.tmp" "$gd/results.tmp" \
+        >> "$dir/lineage.tsv"
+    rm -f "$gd/measures.tmp"
     mv "$gd/results.tmp" "$gd/results.tsv"
     best=$(sort -t "$(printf '\t')" -k4,4r -k2,2gr "$gd/results.tsv" | head -1)
     say "$(gname "$g") done at $games games: best $(echo "$best" | cut -f 1)" \
