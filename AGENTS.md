@@ -113,7 +113,7 @@ one cubeful training job.
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
 | `src/tpd.*`        | Speedy's tesauro and tesauro+derived encodings        |
 | `src/tui.*`        | Keyboard game vs. a random mover (`tui` command)      |
-| `src/match.*`      | Two nets head to head on paired dice (`compare`)      |
+| `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, `play`, ...) |

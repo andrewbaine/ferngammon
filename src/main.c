@@ -4,9 +4,6 @@
  * training job has nobody to ask. */
 #include <dirent.h>
 #include <errno.h>
-#include <math.h>
-#include <pthread.h>
-#include <stdatomic.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -436,49 +433,8 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     return NULL;
 }
 
-/* A match: pairs of games, each pair on one dice sequence with the nets'
- * sides swapped, so the luck of the dice largely cancels within a pair.
- * Pairs go to threads by an atomic counter and each pair's result is kept in
- * its own slot, so the totals do not depend on the thread count. */
-typedef struct {
-    const Net *net[2]; /* a, b */
-    uint64_t seed;
-    long pairs;
-    atomic_long next;
-    int *points; /* a's net points per pair */
-    int *wins;   /* a's wins per pair, 0..2 */
-} Match;
-
-static void *match_worker(void *arg) {
-    Match *m = arg;
-    NetPlayer *np[2] = {net_player_new(m->net[0]), net_player_new(m->net[1])};
-    Expansion *e = expansion_new();
-
-    for (;;) {
-        long i = atomic_fetch_add(&m->next, 1);
-        if (i >= m->pairs)
-            break;
-        int points = 0, wins = 0;
-        for (int a = 0; a < 2; a++) { /* a's side in this game */
-            Rng rng = rng_seed(m->seed + 0x9e3779b97f4a7c15ULL * (uint64_t)i);
-            Player players[2];
-            players[a] = net_player(np[0]);
-            players[!a] = net_player(np[1]);
-            Game g;
-            game_new(&g, &rng, m->net[0]->rules);
-            int p = game_run(&g, &rng, players, e);
-            points += g.winner == a ? p : -p;
-            wins += g.winner == a;
-        }
-        m->points[i] = points;
-        m->wins[i] = wins;
-    }
-    expansion_free(e);
-    net_player_free(np[0]);
-    net_player_free(np[1]);
-    return NULL;
-}
-
+/* Two nets head to head (match.h), in one log line that tools/pbt.sh reads:
+ * a's points per game and their standard error, and a's share of wins. */
 static const char *cmd_match(Session *s, const char *path_a,
                              const char *path_b, long games) {
     static char msg[1200];
@@ -486,69 +442,34 @@ static const char *cmd_match(Session *s, const char *path_a,
         return "match needs an even number of games";
 
     const char *paths[2] = {path_a, path_b};
-    Match m = {.seed = s->seed, .pairs = games / 2};
+    Net *net[2] = {NULL, NULL};
     for (int k = 0; k < 2; k++) {
         uint64_t trained;
-        Net *n = net_load(paths[k], &trained);
-        if (n == NULL) {
+        net[k] = net_load(paths[k], &trained);
+        if (net[k] == NULL) {
             snprintf(msg, sizeof msg, "cannot load %s: %s", paths[k],
                      errno == EINVAL ? "not a checkpoint of this net"
                                      : strerror(errno));
-            if (k == 1)
-                net_free((Net *)m.net[0]);
+            net_free(net[0]);
             return msg;
         }
-        m.net[k] = n;
     }
     const char *err = NULL;
-    if (m.net[0]->rules != m.net[1]->rules) {
+    if (net[0]->rules != net[1]->rules) {
         err = "the nets were trained under different rules";
-        goto done;
+    } else {
+        double start = now();
+        MatchResult r = match_play(net[0], net[1], net[0]->rules, games / 2,
+                                   s->seed, s->threads);
+        log_line(stdout, "match %s vs %s: %s, seed %llu, games %ld  ppg %+.4f  "
+                 "se %.4f  wins %.2f%%  %.1fs",
+                 path_a, path_b, rules_name(net[0]->rules),
+                 (unsigned long long)s->seed, games,
+                 (double)r.points / (double)r.games, r.se,
+                 100.0 * (double)r.wins / (double)r.games, now() - start);
     }
-    atomic_init(&m.next, 0);
-    m.points = malloc((size_t)m.pairs * sizeof *m.points);
-    m.wins = malloc((size_t)m.pairs * sizeof *m.wins);
-    if (m.points == NULL || m.wins == NULL) {
-        err = "out of memory";
-        goto done;
-    }
-
-    double start = now();
-    int threads = s->threads < m.pairs ? s->threads : (int)m.pairs;
-    pthread_t *tid = malloc((size_t)threads * sizeof *tid);
-    int started = 0;
-    if (tid != NULL)
-        for (; started < threads - 1; started++)
-            if (pthread_create(&tid[started], NULL, match_worker, &m) != 0)
-                break;
-    match_worker(&m); /* the caller is one of the threads */
-    for (int i = 0; i < started; i++)
-        pthread_join(tid[i], NULL);
-    free(tid);
-
-    /* The standard error comes from the spread of the pairs, which is what
-     * the duplicate dice narrow. */
-    double sum = 0, sumsq = 0;
-    long wins = 0;
-    for (long i = 0; i < m.pairs; i++) {
-        double x = m.points[i] / 2.0;
-        sum += x;
-        sumsq += x * x;
-        wins += m.wins[i];
-    }
-    double n = (double)m.pairs, mean = sum / n;
-    double var = n > 1 ? (sumsq - n * mean * mean) / (n - 1) : 0;
-    double se = sqrt(var > 0 ? var : 0) / sqrt(n);
-    log_line(stdout, "match %s vs %s: %s, seed %llu, games %ld  ppg %+.4f  "
-             "se %.4f  wins %.2f%%  %.1fs",
-             path_a, path_b, rules_name(m.net[0]->rules),
-             (unsigned long long)s->seed, games, mean, se,
-             100.0 * (double)wins / (double)games, now() - start);
-done:
-    free(m.points);
-    free(m.wins);
-    net_free((Net *)m.net[0]);
-    net_free((Net *)m.net[1]);
+    net_free(net[0]);
+    net_free(net[1]);
     return err;
 }
 
