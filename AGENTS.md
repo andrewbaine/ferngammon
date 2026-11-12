@@ -26,9 +26,13 @@ with one worktree per branch:
 
   `tools/start.sh <name> [pi arguments]` does this and starts a coding
   agent (pi) inside the new worktree, so its working directory and
-  AGENTS.md are the branch's. Run it again with the same name to come back:
-  it reuses the worktree and continues that worktree's last pi session.
-  `FERN_AGENT=:` makes the worktree without starting an agent.
+  AGENTS.md are the branch's. It must run inside tmux: the agent gets a
+  tmux window named after the branch, which outlives the terminal and,
+  when the agent exits, stays open at a shell in the worktree. Run it
+  again with the same name to come back: it switches to the branch's
+  window if it is open, or else reuses the worktree and continues that
+  worktree's last pi session. Run it from anywhere in the checkout.
+  `FERN_AGENT=:` makes the worktree without an agent, and needs no tmux.
 
 - Merges to main are fast-forward only: no merge commits, so main's
   history is a straight line of commits that each passed `make test`.

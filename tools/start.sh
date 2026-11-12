@@ -4,6 +4,12 @@
 # the branch's own. Run it again with the same name to come back to the
 # branch: it reuses the worktree and continues that worktree's last session.
 #
+# The agent runs in a tmux window of its own, named after the branch, so it
+# outlives the terminal it was started from. Starting an agent outside tmux
+# is refused. When the agent exits, the window stays open at a shell in the
+# worktree, for make test and landing the branch. If the branch already has
+# a window, start.sh switches to it rather than start a second agent.
+#
 #   tools/start.sh <name> [pi arguments...]
 #
 #   tools/start.sh bar-render                       a new branch off main
@@ -11,7 +17,8 @@
 #   tools/start.sh bar-render --model sonnet        any pi options
 #
 # Runs from anywhere in the checkout. FERN_AGENT names another agent
-# command instead of pi; FERN_AGENT=: makes the worktree and stops.
+# command instead of pi; FERN_AGENT=: makes the worktree and stops, and
+# needs no tmux.
 set -eu
 
 usage() {
@@ -21,6 +28,14 @@ usage() {
 [ $# -ge 1 ] || usage
 name=$1
 shift
+agent=${FERN_AGENT:-pi}
+# Refuse before making anything, so a refusal leaves nothing behind.
+if [ "$agent" != : ] && [ -z "${TMUX:-}" ]; then
+    echo "start.sh: run this inside tmux, so the agent outlives the terminal:" >&2
+    echo "  tmux new-session -A -s fern    # then run start.sh again" >&2
+    echo "  (FERN_AGENT=: start.sh <name> only makes the worktree)" >&2
+    exit 1
+fi
 case $name in
     # Not an option, a path, main, or a name the top level already uses.
     -*|*/*|*' '*|''|main|runs|.*) usage ;;
@@ -38,6 +53,15 @@ top=$(dirname "$common")
     exit 1
 }
 dir=$top/$name
+
+# A window of the branch's name in this tmux session means its agent is
+# there already: go to it.
+if [ "$agent" != : ] &&
+    tmux list-windows -F '#{window_name}' | grep -qxF -- "$name"; then
+    echo "start.sh: $name has a tmux window already; switching to it"
+    [ $# -eq 0 ] || echo "start.sh: ignoring the arguments given" >&2
+    exec tmux select-window -t ":=$name"
+fi
 
 if [ -d "$dir" ]; then
     # Coming back to a branch: reuse its worktree and its agent session.
@@ -66,9 +90,11 @@ else
     resume=
 fi
 
-agent=${FERN_AGENT:-pi}
 [ "$agent" = : ] && exit 0
-cd "$dir"
 # A fresh worktree has no session to continue, so pi starts a new one.
 # $agent is unquoted on purpose: FERN_AGENT may carry its own arguments.
-exec $agent $resume "$@"
+set -- $agent $resume "$@"
+# The window runs the agent, then a shell in the worktree. Given as separate
+# arguments, tmux runs the command directly, so no argument is re-quoted.
+exec tmux new-window -n "$name" -c "$dir" -- \
+    sh -c '"$@"; exec "${SHELL:-/bin/sh}"' sh "$@"
