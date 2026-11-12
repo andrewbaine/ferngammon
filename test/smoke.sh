@@ -136,6 +136,22 @@ if printf 'load %s/tpd/latest.net\nset cube use on\nset jacoby on\ntui\n' "$dir"
 grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
 grep -q '"encoding": "tesauro+derived"' "$dir/tpd/config.json"
 
+# Per-layer rates: one per hidden layer and the output, recorded as a list
+# and read back by resume; the wrong count is refused before the directory
+# is made. A single rate stays a number in config.json.
+printf 'set encoding tesauro\nset hidden 16,16\nset alpha 0.004,0.002,0.001\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/rates\ntrain\n' "$dir" |
+    $fern > "$dir/rates.out"
+grep -q "training to 1 games from 0, alpha 0.004,0.002,0.001," "$dir/rates.out"
+grep -q '"alpha": \[0.004, 0.002, 0.001\],' "$dir/rates/config.json"
+sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/rates/config.json"
+$fern --exec resume "$dir/rates" | grep -q "training to 2 games from 1, alpha 0.004,0.002,0.001,"
+grep -q '"alpha": 0.003,' "$dir/tpd/config.json"
+if printf 'set hidden 16,16\nset alpha 0.01,0.01\nset checkpoints %s/rates2\ntrain\n' "$dir" | $fern 2> "$dir/err18"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 4: alpha needs one rate, or one per hidden layer and the output" "$dir/err18"
+test ! -d "$dir/rates2"
+if printf 'set alpha 0.01,0\n' | $fern 2> "$dir/err19"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: alpha is up to 9 rates, each a number in (0, 1]" "$dir/err19"
+
 # The encodings by name: tpd is short for tesauro+derived; tesauro trains
 # and records its name; the retired table is refused, as setting and as run.
 printf 'set encoding tpd\nset encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"

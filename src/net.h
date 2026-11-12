@@ -115,8 +115,20 @@ Net *net_load(const char *path, uint64_t *games);
 /* V(s), or the actual result if s ends the game. */
 float net_value(const Net *n, const GameState *s);
 
-/* One gradient step of V(s) toward target. Returns target minus the old V(s). */
-float net_update(Net *n, const GameState *s, float target, float alpha);
+/* Learning rates, one per weight layer: rate[k] moves hidden layer k's
+ * weights and bias (rate[0] the input layer's rows), and rate[layers] the
+ * output's. Layers past that are unused. */
+typedef struct {
+    float rate[NET_MAX_LAYERS + 1];
+} NetRates;
+
+/* The same rate for every layer. */
+NetRates net_rates(float alpha);
+
+/* One gradient step of V(s) toward target, each layer at its own rate.
+ * Returns target minus the old V(s). */
+float net_update(Net *n, const GameState *s, float target,
+                 const NetRates *alpha);
 
 /* Threads that evaluate a batch together. The caller is one of them, and the
  * others spin between batches, since a ply is too short to sleep through. */
@@ -164,10 +176,10 @@ typedef struct {
     float *values;      /* one per state in e */
     GameState *doubled; /* the states of e with the cube turned */
     float *doubled_values;
-    float alpha;
+    NetRates alpha;
 } Trainer;
 
-Trainer *trainer_new(Net *n, int threads, float alpha);
+Trainer *trainer_new(Net *n, int threads, const NetRates *alpha);
 void trainer_free(Trainer *t);
 
 /* Decides the cube, updates the net, plays the best move for g's dice and

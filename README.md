@@ -168,7 +168,15 @@ time goes. The sigmoid and tanh use a vector exponential good to about 1e-7.
 A ply of self-play expands all 21 rolls, evaluates the successors across a pool
 of threads, then chooses the move, updates the weights and plays on one thread.
 There is one game and one set of weights, so a run with a seed gives the same
-weights at any thread count. Threads divide the states; vector code handles one
+weights at any thread count.
+
+The update is TD(0) with no eligibility trace: the target is already the
+expectation over all 21 rolls, so there is little dice noise for a trace to
+smooth. `set alpha` is the learning rate, one for every layer, or a list with
+one per hidden layer and one for the output, input layer first: `set alpha
+0.004,0.002,0.001` for `set hidden 128,64`. The gradient flows back unscaled
+and each rate is applied only where its layer's weights move. `config.json`
+records one rate as a number and several as a list. Threads divide the states; vector code handles one
 state's neurons at a time. Set the vector width with `-DNET_LANES=16` for
 AVX-512.
 

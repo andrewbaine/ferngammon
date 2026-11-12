@@ -596,7 +596,8 @@ static void check_slope(Net *n, const GameState *s, float *weight) {
     memcpy(copy->blob, n->blob, n->nfloats * sizeof(float));
 
     float alpha = 1e-4f;
-    float delta = net_update(copy, s, net_value(n, s) + 1, alpha);
+    NetRates rates = net_rates(alpha);
+    float delta = net_update(copy, s, net_value(n, s) + 1, &rates);
     float *moved = copy->blob + (weight - n->blob);
     float slope = (*moved - saved) / (alpha * delta);
     net_free(copy);
@@ -681,8 +682,9 @@ static void test_net_update(void) {
     GameState s = state_start(P1);
     Net *n = net_new(3, CUBELESS, &NET_DEFAULT_SHAPE);
 
+    NetRates rates = net_rates(0.01f);
     for (int i = 0; i < 200; i++)
-        net_update(n, &s, 1.5f, 0.01f);
+        net_update(n, &s, 1.5f, &rates);
     float v = net_value(n, &s);
     CHECK(v > 1.49f && v < 1.51f);
 
@@ -694,6 +696,40 @@ static void test_net_update(void) {
     CHECK(net_value(n, &lost) == (float)-state_win_value(&lost));
     CHECK(state_win_value(&lost) > 0);
     net_free(n);
+}
+
+/* Each layer moves at its own rate: a rate of zero holds a layer still, and
+ * the others move exactly as they would with every rate the same. */
+static void test_net_rates(void) {
+    GameState s = state_start(P1);
+    NetShape shape = {2, {32, 16}, {ACT_TANH, ACT_RELU}, ENC_TPD};
+    Net *base = net_new(7, CUBELESS, &shape);
+    size_t bytes = base->nfloats * sizeof(float);
+
+    float target = net_value(base, &s) + 1;
+    NetRates same = net_rates(0.01f);
+    Net *all = net_new(7, CUBELESS, &shape);
+    net_update(all, &s, target, &same);
+
+    /* The ranges of the blob each rate moves. */
+    size_t begin[3] = {0, (size_t)(base->weight[1] - base->blob),
+                       (size_t)(base->output - base->blob)};
+    size_t end[3] = {begin[1], begin[2], base->nfloats};
+    for (int k = 0; k < 3; k++) {
+        NetRates one = net_rates(0.01f);
+        one.rate[k] = 0;
+        Net *n = net_new(7, CUBELESS, &shape);
+        net_update(n, &s, target, &one);
+        for (int j = 0; j < 3; j++) {
+            size_t len = (end[j] - begin[j]) * sizeof(float);
+            const float *want = (j == k ? base : all)->blob + begin[j];
+            CHECK(memcmp(n->blob + begin[j], want, len) == 0);
+        }
+        net_free(n);
+    }
+    CHECK(memcmp(all->blob, base->blob, bytes) != 0);
+    net_free(all);
+    net_free(base);
 }
 
 static void test_net_backup(void) {
@@ -731,13 +767,14 @@ static void test_net_threads_under(Rules r0) {
     Net *nets[3];
     int threads[3] = {1, 2, 5};
     Rules rules[3] = {r0, r0, r0};
+    NetRates rates = net_rates(0.01f);
 
     for (int i = 0; i < 3; i++) {
         Rng r = rng_seed(9);
         Game g;
 
         nets[i] = net_new(4, rules[i], &NET_DEFAULT_SHAPE);
-        Trainer *t = trainer_new(nets[i], threads[i], 0.01f);
+        Trainer *t = trainer_new(nets[i], threads[i], &rates);
         game_new(&g, &r, CUBELESS);
         for (int ply = 0; ply < 1000; ply++)
             if (trainer_ply(t, &g, &r) > 0)
@@ -884,7 +921,8 @@ static void test_cube(void) {
 static void test_trainer_cube_under(Rules rules) {
     Rng r = rng_seed(11);
     Net *n = net_new(5, rules, &NET_DEFAULT_SHAPE);
-    Trainer *t = trainer_new(n, 2, 0.003f);
+    NetRates rates = net_rates(0.003f);
+    Trainer *t = trainer_new(n, 2, &rates);
     Game g;
     int turned = 0, games = 0;
 
@@ -939,12 +977,13 @@ static void test_trainer_cube(void) {
 
     /* Without a cube in the rules the trainer never turns it. */
     Rng r = rng_seed(12);
+    NetRates rates = net_rates(0.003f);
     Game g;
     for (Rules rules = CUBELESS; rules <= DMP; rules++) {
         Net *n = net_new(5, rules, &NET_DEFAULT_SHAPE);
-        Trainer *t = trainer_new(n, 2, 0.003f);
+        Trainer *t = trainer_new(n, 2, &rates);
         n = net_new(5, rules, &NET_DEFAULT_SHAPE);
-        t = trainer_new(n, 2, 0.003f);
+        t = trainer_new(n, 2, &rates);
         game_new(&g, &r, rules);
         for (int ply = 0; ply < 500; ply++) {
             if (trainer_ply(t, &g, &r) > 0)
@@ -1313,6 +1352,7 @@ int main(void) {
     test_golden();
     test_net_gradient();
     test_net_update();
+    test_net_rates();
     test_net_backup();
     test_net_threads();
     test_cube();

@@ -41,7 +41,9 @@ static const char HELP[] =
     "                               with gnubg's hand-crafted contact\n"
     "                               features), or tesauro\n"
     "set episodes <games>           games to train to (default 100000)\n"
-    "set alpha <rate>               learning rate (default 0.003)\n"
+    "set alpha <rate>[,<rate>...]   learning rate (default 0.003): one for\n"
+    "                               all layers, or one per hidden layer then\n"
+    "                               the output, input layer first\n"
     "set threads <n>                threads for training (default: physical\n"
     "                               cores on macOS, else online processors)\n"
     "set seed <n>                   dice and initial weights (default: time)\n"
@@ -71,7 +73,8 @@ typedef struct {
     Activation act[NET_MAX_LAYERS];
     Encoding encoding;
     long episodes;
-    float alpha;
+    int nalpha; /* rates given: one for all layers, or one per weight layer */
+    float alpha[NET_MAX_LAYERS + 1];
     int threads;
     uint64_t seed;
     char checkpoints[1024];
@@ -119,6 +122,32 @@ static const char *shape_of(const Session *s, NetShape *shape) {
     if (s->nact != 1 && s->nact != s->layers)
         return "activation needs one entry, or one per hidden layer";
     return shape_check(shape);
+}
+
+/* The learning rates for a net of the given shape. */
+static const char *rates_of(const Session *s, const NetShape *shape,
+                            NetRates *rates) {
+    if (s->nalpha != 1 && s->nalpha != shape->layers + 1)
+        return "alpha needs one rate, or one per hidden layer and the output";
+    *rates = net_rates(s->alpha[0]);
+    for (int k = 0; k < s->nalpha; k++)
+        rates->rate[k] = s->alpha[k];
+    return NULL;
+}
+
+/* The rates as "0.003" or "0.004,0.002,0.001", each with enough digits to
+ * read back as the same float. */
+static void format_alpha(const Session *s, const char *sep, char *out,
+                         size_t size) {
+    out[0] = '\0';
+    for (int k = 0; k < s->nalpha; k++) {
+        char one[32];
+        snprintf(one, sizeof one, "%g", (double)s->alpha[k]);
+        if ((float)strtod(one, NULL) != s->alpha[k])
+            snprintf(one, sizeof one, "%.9g", (double)s->alpha[k]);
+        snprintf(out + strlen(out), size - strlen(out), "%s%s", k ? sep : "",
+                 one);
+    }
 }
 
 static int random_move(const Game *g, const Expansion *e, int roll,
@@ -364,9 +393,13 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     err = shape_of(s, &shape);
     if (err != NULL)
         return err;
+    NetRates rates;
+    err = rates_of(s, &shape, &rates);
+    if (err != NULL)
+        return err;
     Rng rng = rng_seed(1);
     Net *net = net_new(1, rules, &shape);
-    Trainer *t = trainer_new(net, threads, s->alpha);
+    Trainer *t = trainer_new(net, threads, &rates);
     Game g;
     long games = 0;
 
@@ -431,20 +464,14 @@ static const char *save_checkpoint(const Session *s, const char *name) {
 static const char *cmd_set(Session *s, const char *key, const char *value);
 static const char *cmd_load(Session *s, const char *path);
 
-/* alpha as the user wrote it where that reads back to the same float, else
- * with enough digits that it does. */
-static void format_alpha(float alpha, char *out, size_t size) {
-    snprintf(out, size, "%g", (double)alpha);
-    if ((float)strtod(out, NULL) != alpha)
-        snprintf(out, size, "%.9g", (double)alpha);
-}
-
 /* The run's settings, so that resume needs nothing but the directory. */
 static const char *write_config(const Session *s) {
     static char path[2048], msg[2304];
-    char alpha[32], hidden[256] = "", activation[256] = "";
+    char alpha[384], list[352], hidden[256] = "", activation[256] = "";
     const NetShape *sh = &s->net->shape;
-    format_alpha(s->alpha, alpha, sizeof alpha);
+    /* One rate is a number, as runs before per-layer rates wrote it. */
+    format_alpha(s, ", ", list, sizeof list);
+    snprintf(alpha, sizeof alpha, s->nalpha == 1 ? "%s" : "[%s]", list);
     for (int k = 0; k < sh->layers; k++) {
         snprintf(hidden + strlen(hidden), sizeof hidden - strlen(hidden),
                  "%s%d", k ? ", " : "", sh->width[k]);
@@ -591,16 +618,24 @@ static const char *cmd_train(Session *s) {
         return "the loaded net has another encoding";
     if (s->checkpoints[0] == '\0')
         return "set checkpoints <dir> first";
+    NetShape shape;
+    NetRates rates;
+    if (s->net == NULL) {
+        err = shape_of(s, &shape);
+        if (err != NULL)
+            return err;
+    } else {
+        shape = s->net->shape;
+    }
+    err = rates_of(s, &shape, &rates);
+    if (err != NULL)
+        return err;
     if (mkdir(s->checkpoints, 0777) != 0) {
         snprintf(msg, sizeof msg, "%s: %s%s", s->checkpoints, strerror(errno),
                  errno == EEXIST ? "; use resume to continue a run" : "");
         return msg;
     }
     if (s->net == NULL) {
-        NetShape shape;
-        err = shape_of(s, &shape);
-        if (err != NULL)
-            return err;
         s->net = net_new(s->seed, rules, &shape);
         s->games = 0;
     }
@@ -642,18 +677,24 @@ static const char *train_run(Session *s, Rules rules) {
 
     /* A resumed run throws different dice from a fresh one of the same seed,
      * which is what is wanted: it is a continuation, not a replay. */
+    NetRates rates;
+    err = rates_of(s, &s->net->shape, &rates);
+    if (err != NULL)
+        return err;
+    char alpha[352];
+    format_alpha(s, ",", alpha, sizeof alpha);
     Rng rng = rng_seed(s->seed ^ s->games);
-    Trainer *t = trainer_new(s->net, s->threads, s->alpha);
+    Trainer *t = trainer_new(s->net, s->threads, &rates);
     Game g;
     long plies = 0, drops = 0, since = 0;
     double start = now();
 
     char shape[256];
     shape_format(&s->net->shape, shape, sizeof shape);
-    log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %g, %d "
+    log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, %d "
              "threads, seed %llu",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
-             (double)s->alpha, s->threads, (unsigned long long)s->seed);
+             alpha, s->threads, (unsigned long long)s->seed);
 
     game_new(&g, &rng, rules);
     while ((long)s->games < s->episodes && !stopping) {
@@ -795,11 +836,25 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (!parse_long(value, 1, &s->episodes))
             return "episodes is a positive number of games";
     } else if (strcmp(key, "alpha") == 0) {
-        char *end;
-        double a = strtod(value, &end);
-        if (end == value || *end != '\0' || !(a > 0) || a > 1)
-            return "alpha is a number in (0, 1]";
-        s->alpha = (float)a;
+        char list[384], *save = NULL;
+        float rates[NET_MAX_LAYERS + 1];
+        if (strlen(value) >= sizeof list)
+            return "alpha list is too long";
+        strcpy(list, value);
+        int count = 0;
+        for (char *w = strtok_r(list, ",", &save); w != NULL;
+             w = strtok_r(NULL, ",", &save)) {
+            char *end;
+            double a = strtod(w, &end);
+            if (count == NET_MAX_LAYERS + 1 || end == w || *end != '\0' ||
+                !(a > 0) || a > 1)
+                return "alpha is up to 9 rates, each a number in (0, 1]";
+            rates[count++] = (float)a;
+        }
+        if (count == 0)
+            return "alpha needs at least one rate";
+        memcpy(s->alpha, rates, sizeof rates);
+        s->nalpha = count;
     } else if (strcmp(key, "threads") == 0) {
         if (!parse_long(value, 1, &n) || n > 1024)
             return "threads is 1..1024";
@@ -997,7 +1052,8 @@ int main(int argc, char **argv) {
                  .nact = 1,
                  .act = {ACT_RELU},
                  .episodes = 100000,
-                 .alpha = 0.003f,
+                 .nalpha = 1,
+                 .alpha = {0.003f},
                  .threads = default_threads(),
                  .seed = (uint64_t)time(NULL),
                  .checkpoint_every = 10000};
