@@ -268,7 +268,7 @@ if $fern --exec resume "$dir/oldtable" 2> "$dir/err17"; then echo "expected an e
 grep -q "encoding: the table encoding is retired; start a new run" "$dir/err17"
 
 # A whole game, X's plays from a file. Borne-off checkers sit in a tray
-# right of the board, spread over 5 rows as gnubg spreads them.
+# right of the board, in rows of 3 filled from the border outwards.
 (printf 'set seed 7\nset player 1 name you\nnew game\n'; cat test/data/game-seed7.plays) | $fern > "$dir/game3"
 grep -q "^you wins a single game and 1 point.$" "$dir/game3"
 grep -q "^The score (after 1 game) is: fern 0, you 1 (money session, without the cube).$" "$dir/game3"
@@ -276,6 +276,7 @@ grep -q "^ |                  |   |                  | XXX Rolled 62$" "$dir/gam
 # Rolls are shown higher die first, as gnubg shows them.
 ! grep -q "Rolled \(1[2-6]\|2[3-6]\|3[4-6]\|4[56]\|56\)" "$dir/game3"
 grep -q "^ |                  |   |             X  X | XXX 0 points$" "$dir/game3"
-grep -q "^ |                  |   |                7 | O$" "$dir/game3" # 7 on a point
+grep -q "^ |                  |   |                7 |$" "$dir/game3" # 7 on a point
+grep -q "^ |                  |   |                O | OO$" "$dir/game3" # 3, then 2
 grep -q "^fern rolls 6, you rolls 3.$" "$dir/game3" # the next game starts
 echo "smoke ok"

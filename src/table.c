@@ -126,17 +126,19 @@ static void border(const Table *t, const GameState *s, int first, int dir) {
 }
 
 /* The right margin of a row, counted out from the side's border. First the
- * tray: the side's borne-off checkers spread over 5 rows as gnubg spreads
- * them, the rows by the border taking one more where they do not divide.
+ * tray: the side's borne-off checkers in 5 rows of 3, each row filled
+ * before the next, starting by the border.
  * Then, in a game, the text: name and cube, score, then the dice, "On roll"
  * or the cube offered. Nothing trails a row with neither. */
 static void margin(const Table *t, const GameState *x, bool game, int side,
                    int row) {
-    enum { TRAY = 3, ROWS = 5 };
+    enum { TRAY = 3 };
     GameState own = side == P1 ? *x : state_next(x);
     FILE *f = t->out;
     int off = CHECKERS - state_checkers(&own);
-    int tray = row == 0 ? 0 : off / ROWS + (row - 1 < off % ROWS);
+    int tray = row == 0 ? 0 : off - (row - 1) * TRAY;
+
+    tray = tray < 0 ? 0 : tray > TRAY ? TRAY : tray;
     char text[96] = "";
     const GameState *s = &t->g.state;
     bool cube = game && rules_has_cube(t->g.rules) && t->phase != DOUBLED;
