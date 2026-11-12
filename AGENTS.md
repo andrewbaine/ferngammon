@@ -122,6 +122,7 @@ one cubeful training job.
 | `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
 | `tools/start.sh`   | A worktree for a branch, with pi started inside it    |
 | `tools/finish.sh`  | Lands a branch, then removes its worktree and window  |
+| `tools/pbt.sh`     | Population based training of the rates, driving fern  |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 

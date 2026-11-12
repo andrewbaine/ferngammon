@@ -176,7 +176,9 @@ time goes. The sigmoid and tanh use a vector exponential good to about 1e-7.
 A ply of self-play expands all 21 rolls, evaluates the successors across a pool
 of threads, then chooses the move, updates the weights and plays on one thread.
 There is one game and one set of weights, so a run with a seed gives the same
-weights at any thread count.
+weights at any thread count. Threads divide the states; vector code handles
+one state's neurons at a time. Set the vector width with `-DNET_LANES=16` for
+AVX-512.
 
 The update is TD(0) with no eligibility trace: the target is already the
 expectation over all 21 rolls, so there is little dice noise for a trace to
@@ -184,9 +186,27 @@ smooth. `set alpha` is the learning rate, one for every layer, or a list with
 one per hidden layer and one for the output, input layer first: `set alpha
 0.004,0.002,0.001` for `set hidden 128,64`. The gradient flows back unscaled
 and each rate is applied only where its layer's weights move. `config.json`
-records one rate as a number and several as a list. Threads divide the states; vector code handles one
-state's neurons at a time. Set the vector width with `-DNET_LANES=16` for
-AVX-512.
+records one rate as a number and several as a list.
+
+### Population based training
+
+`tools/pbt.sh` searches for the rates by population based training, driving
+fern from outside. A population of runs trains a generation at a time.
+After each generation every member plays a `match` against a fixed
+reference net. The bottom quarter then copy the weights and rates of a
+member from the top quarter, and multiply each rate by 0.8 or 1.25, or
+sometimes draw it afresh. A member whose training diverges counts as the
+worst. Every member of every generation is a fern run of its own, made by
+`load` of its parent's `latest.net` and `train`, so nothing is overwritten.
+`lineage.tsv` records them all. `schedule.tsv` holds the rates along the
+best final member's line of descent, which is the schedule to train with.
+
+    caffeinate -ims tools/pbt.sh ../runs/pbt-tpd128 jobs/pbt-tpd128.conf
+
+The configuration, `jobs/pbt-tpd128.conf` here, is a shell file that lists
+every setting. Run the script again with just the directory to continue an
+interrupted population, or to go on after raising `generations` in its
+`pbt.conf`.
 
 ## Checkpoints
 

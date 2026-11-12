@@ -172,6 +172,36 @@ grep -q "^${ts}line 1: cannot load $dir/nothing.net" "$dir/err22"
 if printf 'match a b\n' | $fern 2> "$dir/err23"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: match <a.net> <b.net> <games>" "$dir/err23"
 
+# Population based training, driven from outside by tools/pbt.sh: a tiny
+# population runs its generations, records its lineage and the winner's
+# schedule, and a second run finds it done. The reference is a net of the
+# same rules.
+cat > "$dir/pbt.conf" <<CONF
+FERN=$fern
+setup='set encoding tesauro
+set hidden 16'
+rates=2
+members=3
+generations=2
+interval=2
+threads=1
+reference=$dir/rates/latest.net
+match_games=4
+seed=5
+CONF
+sh tools/pbt.sh "$dir/pop" "$dir/pbt.conf" > "$dir/pbt.out"
+grep -q "^${ts}g001 done at 4 games: best m0" "$dir/pbt.out"
+test -f "$dir/pop/g001/m02/4.net"
+[ "$(wc -l < "$dir/pop/lineage.tsv")" -eq 7 ]
+[ "$(wc -l < "$dir/pop/schedule.tsv")" -eq 3 ]
+grep -q "^0	m0.	-	init	" "$dir/pop/schedule.tsv"
+grep -q "exploit" "$dir/pop/g001/plan.tsv"
+sh tools/pbt.sh "$dir/pop" > "$dir/pbt2.out"
+! grep -q "training to" "$dir/pbt2.out"
+grep -q "the line of g001" "$dir/pbt2.out"
+if sh tools/pbt.sh "$dir/nopop" 2> "$dir/err24"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}pbt: $dir/nopop/pbt.conf: missing" "$dir/err24"
+
 # The encodings by name: tpd is short for tesauro+derived; tesauro trains
 # and records its name; the retired table is refused, as setting and as run.
 printf 'set encoding tpd\nset encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"
