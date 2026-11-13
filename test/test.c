@@ -751,6 +751,48 @@ static void test_net_rates(void) {
     net_free(base);
 }
 
+/* net_values is net_value to the bit, for every shape the kernels split
+ * differently: one layer, widths that leave a single vector of outputs,
+ * counts that leave a partial group of positions or chunk, and finished
+ * games among the positions. */
+static void test_net_values(void) {
+    NetShape shapes[] = {
+        {1, {16}, {ACT_RELU}, ENC_TPD},
+        {2, {128, 64}, {ACT_RELU, ACT_RELU}, ENC_TPD},
+        {3, {48, 16, 32}, {ACT_TANH, ACT_SIGMOID, ACT_RELU}, ENC_TESAURO},
+        {4, {256, 256, 48, 256}, {ACT_RELU, ACT_RELU, ACT_TANH, ACT_RELU},
+         ENC_TPD},
+    };
+    GameState s = state_start(P1);
+    expand(&s, e);
+    int n = e->nstates;
+    GameState *states = aligned_alloc(32, (size_t)(n + 2) * sizeof *states);
+    memcpy(states, e->states, (size_t)n * sizeof *states);
+    GameState lost = state_start(P1);
+    for (int i = OPP_BAR; i < BAR; i++)
+        if (lost.checkers[i] < 0)
+            lost.checkers[i] = 0;
+    states[n] = lost;
+    states[n + 1] = states[0];
+    float *values = malloc((size_t)(n + 2) * sizeof *values);
+    for (size_t k = 0; k < sizeof shapes / sizeof shapes[0]; k++) {
+        Net *net = net_new(20 + k, CUBELESS, &shapes[k]);
+        int counts[] = {1, 5, 6, 7, 127, 128, 129, n + 2};
+        for (size_t c = 0; c < sizeof counts / sizeof counts[0]; c++) {
+            int count = counts[c];
+            const GameState *from = count == n + 2 ? states : states + 3;
+            net_values(net, from, count, values);
+            int bad = 0;
+            for (int i = 0; i < count; i++)
+                bad += values[i] != net_value(net, &from[i]);
+            CHECK(bad == 0);
+        }
+        net_free(net);
+    }
+    free(values);
+    free(states);
+}
+
 static void test_net_backup(void) {
     GameState s = state_start(P1);
     float *values = malloc(PLAYS_MAX * sizeof *values);
@@ -1437,6 +1479,7 @@ int main(void) {
     test_net_gradient();
     test_net_update();
     test_net_rates();
+    test_net_values();
     test_net_backup();
     test_net_threads();
     test_cube();

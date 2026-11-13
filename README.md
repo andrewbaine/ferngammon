@@ -202,6 +202,16 @@ Each layer is computed a block of up to 8 vectors of outputs at a time, with
 the sums in registers and one broadcast input per step, which is where the
 time goes. The sigmoid and tanh use a vector exponential good to about 1e-7.
 
+A batch of positions, such as a ply's successors, goes through the dense
+layers together (`net_values`). Positions one at a time make each weight
+loaded feed a single multiply-add, so a net that does not fit in the cache
+waits on memory. Together, a block of a layer's outputs has its column of
+weights packed contiguously, then 6 positions at a time are summed against
+it in registers while it stays in L1. Each position's sums keep the order of
+the one-at-a-time path, so the values are the same to the bit. On an AVX2
+laptop it evaluates 256,256,256,256 3.1 times as fast and 512,512,256,256 4
+times; 128 has no dense layer and is unchanged.
+
 ## Training
 
 A ply of self-play expands all 21 rolls, evaluates the successors across a pool

@@ -122,6 +122,12 @@ Net *net_load(const char *path, uint64_t *games);
 /* V(s), or the actual result if s ends the game. */
 float net_value(const Net *n, const GameState *s);
 
+/* values[i] = net_value(n, &states[i]) for i below count, the same to the
+ * bit. The positions go through each dense layer together, which is several
+ * times faster for a net too big for the cache. */
+void net_values(const Net *n, const GameState *states, int count,
+                float *values);
+
 /* Learning rates, one per weight layer: rate[k] moves hidden layer k's
  * weights and bias (rate[0] the input layer's rows), and rate[layers] the
  * output's. Layers past that are unused. */
@@ -172,6 +178,7 @@ typedef struct {
     Expansion *e;
     GameState *turned; /* the states of e with the cube turned */
     float *values;
+    float *batch; /* one roll's values, in the order of its plays */
 } NetPlayer;
 
 NetPlayer *net_player_new(const Net *n);

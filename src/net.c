@@ -441,6 +441,157 @@ static float forward(const Net *n, const GameState *s, float *act, int *at,
     return *n->bias_out + sum_lanes(out);
 }
 
+/* The dense layers again, for several positions at once. A layer's weights
+ * are read once for a whole group of positions, which is what a net too big
+ * for the cache needs: one position at a time, each weight loaded feeds a
+ * single multiply-add. Each position's sums are made in the same order and
+ * form as dense_layer's, so the results are the same to the bit.
+ *
+ * The kernel sums P positions by B vectors of outputs in registers, for
+ * one block of outputs whose weights are packed contiguously, a row of the
+ * block after another (stride B vectors). 6 by 2 is 12 sums, 2 weight
+ * vectors and a broadcast input, which fills AVX2's 16 registers. */
+enum {
+    BATCH_P = 6,      /* positions summed together in registers */
+    BATCH_B = 2,      /* vectors of outputs per block */
+    BATCH_CHUNK = 128 /* positions taken through the layers together */
+};
+
+#define DEFINE_BATCH(NAME, P, B)                                             \
+    static void NAME(const float *const *in, int nin, const float *panel,    \
+                     const float *bias, int o, Activation act,               \
+                     float *const *out) {                                    \
+        NetVec a[P][B];                                                      \
+        for (int p = 0; p < P; p++)                                          \
+            for (int b = 0; b < B; b++)                                      \
+                a[p][b] = CVEC(bias + o + b * NET_LANES);                    \
+        for (int j = 0; j < nin; j++) {                                      \
+            const float *row = panel + (size_t)j * B * NET_LANES;            \
+            NetVec w[B];                                                     \
+            for (int b = 0; b < B; b++)                                      \
+                w[b] = CVEC(row + b * NET_LANES);                            \
+            for (int p = 0; p < P; p++) {                                    \
+                float x = in[p][j];                                          \
+                for (int b = 0; b < B; b++)                                  \
+                    a[p][b] += x * w[b];                                     \
+            }                                                                \
+        }                                                                    \
+        for (int p = 0; p < P; p++)                                          \
+            for (int b = 0; b < B; b++)                                      \
+                VEC(out[p] + o + b * NET_LANES) = activate(a[p][b], act);    \
+    }
+
+#define DEFINE_BATCHES(B)                                                    \
+    DEFINE_BATCH(batch1x##B, 1, B)                                           \
+    DEFINE_BATCH(batch2x##B, 2, B)                                           \
+    DEFINE_BATCH(batch3x##B, 3, B)                                           \
+    DEFINE_BATCH(batch4x##B, 4, B)                                           \
+    DEFINE_BATCH(batch5x##B, 5, B)                                           \
+    DEFINE_BATCH(batch6x##B, 6, B)
+DEFINE_BATCHES(1)
+DEFINE_BATCHES(2)
+
+typedef void BatchFn(const float *const *, int, const float *, const float *,
+                     int, Activation, float *const *);
+
+/* One dense layer for count positions. For each block of outputs, its
+ * column of W is first packed into panel, so that the kernel walks
+ * contiguous memory: rows of a power-of-two width would otherwise all fall
+ * in the same few cache sets. Every group of positions then passes over the
+ * panel while it is in L1. */
+static void dense_batch(const float *const *in, int count, int nin,
+                        const float *W, const float *bias, int nout,
+                        Activation act, float *const *out, float *panel) {
+    static BatchFn *const fns[BATCH_B + 1][BATCH_P + 1] = {
+        {NULL},
+        {NULL, batch1x1, batch2x1, batch3x1, batch4x1, batch5x1, batch6x1},
+        {NULL, batch1x2, batch2x2, batch3x2, batch4x2, batch5x2, batch6x2}};
+    for (int o = 0; o < nout;) {
+        int b = nout - o >= BATCH_B * NET_LANES ? BATCH_B : 1;
+        size_t span = (size_t)b * NET_LANES;
+        for (int j = 0; j < nin; j++)
+            memcpy(panel + (size_t)j * span, W + (size_t)j * (size_t)nout + o,
+                   span * sizeof *panel);
+        for (int p = 0; p < count; p += BATCH_P) {
+            int m = count - p < BATCH_P ? count - p : BATCH_P;
+            fns[b][m](in + p, nin, panel, bias, o, act, out + p);
+        }
+        o += (int)span;
+    }
+}
+
+/* forward for count positions, at most BATCH_CHUNK, with act room for
+ * count times the net's units and panel for its widest layer's block. */
+static void forward_batch(const Net *n, const GameState *s, int count,
+                          float *act, float *panel, float *values) {
+    const NetShape *sh = &n->shape;
+    const float *rows[NET_GATHER_MAX];
+    float x[NET_GATHER_MAX];
+    const float *in[BATCH_CHUNK];
+    float *out[BATCH_CHUNK];
+    size_t units = 0;
+    for (int k = 0; k < sh->layers; k++)
+        units += (size_t)sh->width[k];
+
+    for (int p = 0; p < count; p++) {
+        int nin = gather(n, &s[p], rows, x);
+        dense_layer(x, nin, NULL, rows, n->bias[0], sh->width[0], sh->act[0],
+                    act + (size_t)p * units);
+    }
+    size_t at = 0;
+    for (int k = 1; k < sh->layers; k++) {
+        for (int p = 0; p < count; p++) {
+            in[p] = act + (size_t)p * units + at;
+            out[p] = act + (size_t)p * units + at + (size_t)sh->width[k - 1];
+        }
+        dense_batch(in, count, sh->width[k - 1], n->weight[k], n->bias[k],
+                    sh->width[k], sh->act[k], out, panel);
+        at += (size_t)sh->width[k - 1];
+    }
+    for (int p = 0; p < count; p++) {
+        const float *last = act + (size_t)p * units + at;
+        NetVec sum = {0};
+        for (int o = 0; o < sh->width[sh->layers - 1]; o += NET_LANES)
+            sum += CVEC(last + o) * CVEC(n->output + o);
+        values[p] = *n->bias_out + sum_lanes(sum);
+    }
+}
+
+void net_values(const Net *n, const GameState *states, int count,
+                float *values) {
+    /* With no dense layer there is nothing to share. */
+    if (n->shape.layers == 1) {
+        for (int i = 0; i < count; i++)
+            values[i] = net_value(n, &states[i]);
+        return;
+    }
+    size_t units = 0;
+    for (int k = 0; k < n->shape.layers; k++)
+        units += (size_t)n->shape.width[k];
+    int chunk = count < BATCH_CHUNK ? count : BATCH_CHUNK;
+    if (chunk == 0)
+        return;
+    int widest = 0;
+    for (int k = 0; k < n->shape.layers; k++)
+        if (n->shape.width[k] > widest)
+            widest = n->shape.width[k];
+    float *act = alloc_aligned((size_t)chunk * units * sizeof *act);
+    float *panel = alloc_aligned((size_t)widest * BATCH_B * NET_LANES *
+                                 sizeof *panel);
+    for (int i = 0; i < count; i += BATCH_CHUNK) {
+        int m = count - i < BATCH_CHUNK ? count - i : BATCH_CHUNK;
+        forward_batch(n, states + i, m, act, panel, values + i);
+        /* As net_value: a finished game has its real value. */
+        for (int p = i; p < i + m; p++) {
+            int points = rules_points(n->rules, &states[p]);
+            if (points > 0)
+                values[p] = (float)-points;
+        }
+    }
+    free(act);
+    free(panel);
+}
+
 float net_value(const Net *n, const GameState *s) {
     /* The player on turn here is the one who just lost. */
     int points = rules_points(n->rules, s);
@@ -584,8 +735,7 @@ static void eval_slice(const NetPool *p, int index) {
     int from = (int)((int64_t)p->nstates * index / p->threads);
     int to = (int)((int64_t)p->nstates * (index + 1) / p->threads);
 
-    for (int i = from; i < to; i++)
-        p->values[i] = net_value(p->net, &p->states[i]);
+    net_values(p->net, p->states + from, to - from, p->values + from);
 }
 
 static void *worker_main(void *arg) {
@@ -732,6 +882,7 @@ NetPlayer *net_player_new(const Net *n) {
     p->e = expansion_new();
     p->turned = alloc_aligned(PLAYS_MAX * sizeof *p->turned);
     p->values = alloc_aligned(PLAYS_MAX * sizeof *p->values);
+    p->batch = alloc_aligned(ROLL_PLAYS_MAX * sizeof *p->batch);
     return p;
 }
 
@@ -739,15 +890,19 @@ void net_player_free(NetPlayer *p) {
     expansion_free(p->e);
     free(p->turned);
     free(p->values);
+    free(p->batch);
     free(p);
 }
 
 static int net_move(const Game *g, const Expansion *e, int roll, void *ctx) {
     NetPlayer *p = ctx;
     (void)g;
-    for (int i = 0; i < roll_plays(e, roll); i++)
-        p->values[roll_state_index(e, roll, i)] =
-            net_value(p->net, roll_state(e, roll, i));
+    int n = roll_plays(e, roll);
+    for (int i = 0; i < n; i++)
+        p->turned[i] = *roll_state(e, roll, i);
+    net_values(p->net, p->turned, n, p->batch);
+    for (int i = 0; i < n; i++)
+        p->values[roll_state_index(e, roll, i)] = p->batch[i];
     return net_best_play(e, p->values, roll);
 }
 
@@ -755,13 +910,11 @@ void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
                        float *owned) {
     Expansion *e = p->e;
     expand(s, e);
-    for (int i = 0; i < e->nstates; i++)
-        p->values[i] = net_value(p->net, &e->states[i]);
+    net_values(p->net, e->states, e->nstates, p->values);
     *hold = net_backup(e, p->values);
 
     turned_states(e, s, p->turned);
-    for (int i = 0; i < e->nstates; i++)
-        p->values[i] = net_value(p->net, &p->turned[i]);
+    net_values(p->net, p->turned, e->nstates, p->values);
     *owned = net_backup(e, p->values);
 }
 
