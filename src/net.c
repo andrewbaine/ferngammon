@@ -144,7 +144,55 @@ static void randomize(float *p, size_t count, Rng *r, float scale) {
         p[i] = uniform(r, scale);
 }
 
+const NetInit NET_DEFAULT_INIT = {INIT_UNIFORM, 0.1f};
+
+bool init_parse(const char *text, NetInit *init) {
+    if (strcmp(text, "he") == 0) {
+        *init = (NetInit){INIT_HE, 0};
+        return true;
+    }
+    if (strcmp(text, "xavier") == 0) {
+        *init = (NetInit){INIT_XAVIER, 0};
+        return true;
+    }
+    char *end;
+    double scale = strtod(text, &end);
+    if (end == text || *end != '\0' || !(scale > 0) || scale > 1)
+        return false;
+    *init = (NetInit){INIT_UNIFORM, (float)scale};
+    return true;
+}
+
+void init_format(const NetInit *init, char *buf, size_t size) {
+    if (init->kind == INIT_HE)
+        snprintf(buf, size, "he");
+    else if (init->kind == INIT_XAVIER)
+        snprintf(buf, size, "xavier");
+    else {
+        snprintf(buf, size, "%g", (double)init->scale);
+        if ((float)strtod(buf, NULL) != init->scale)
+            snprintf(buf, size, "%.9g", (double)init->scale);
+    }
+}
+
+/* The scale of a layer's weights, from its fan in and fan out. */
+static float init_scale(const NetInit *init, int in, int out) {
+    switch (init->kind) {
+    case INIT_HE:
+        return sqrtf(6.0f / (float)in);
+    case INIT_XAVIER:
+        return sqrtf(6.0f / (float)(in + out));
+    default:
+        return init->scale;
+    }
+}
+
 Net *net_new(uint64_t seed, Rules rules, const NetShape *shape) {
+    return net_new_init(seed, rules, shape, &NET_DEFAULT_INIT);
+}
+
+Net *net_new_init(uint64_t seed, Rules rules, const NetShape *shape,
+                  const NetInit *init) {
     if (shape_check(shape) != NULL) {
         log_line(stderr, "bad net shape: %s", shape_check(shape));
         abort();
@@ -152,13 +200,14 @@ Net *net_new(uint64_t seed, Rules rules, const NetShape *shape) {
     Net *n = net_alloc(rules, shape);
     Rng r = rng_seed(seed);
     const NetShape *sh = &n->shape;
+    int rows = net_input_rows(sh), last = sh->width[sh->layers - 1];
 
-    randomize(n->table, (size_t)net_input_rows(sh) * (size_t)sh->width[0], &r,
-              0.1f);
+    randomize(n->table, (size_t)rows * (size_t)sh->width[0], &r,
+              init_scale(init, rows, sh->width[0]));
     for (int k = 1; k < sh->layers; k++)
         randomize(n->weight[k], (size_t)sh->width[k - 1] * (size_t)sh->width[k],
-                  &r, 0.1f);
-    randomize(n->output, (size_t)sh->width[sh->layers - 1], &r, 0.1f);
+                  &r, init_scale(init, sh->width[k - 1], sh->width[k]));
+    randomize(n->output, (size_t)last, &r, init_scale(init, last, 1));
     return n;
 }
 
@@ -757,14 +806,21 @@ static float sum_squares(const float *v, int n) {
     return sum_lanes(acc);
 }
 
-float net_update(Net *n, const GameState *s, float target,
-                 const NetRates *alpha, float *step_out) {
+/* The backward pass of net_update and net_gradient. With grad NULL it moves
+ * the weights, each layer at its rate; otherwise it adds the gradient to
+ * grad, laid out as the blob, at rate 1 and leaves the weights alone. Every
+ * weight is read before it moves, so the two agree. */
+static float backprop(Net *n, const GameState *s, float target,
+                      const NetRates *alpha, float *grad, float *step_out) {
     const NetShape *sh = &n->shape;
     alignas(64) float act[NET_MAX_UNITS];
     alignas(64) float d[NET_MAX_UNITS]; /* delta times dV/d(layer input sum) */
     int at[NET_MAX_LAYERS], nin;
     const float *rows[NET_GATHER_MAX];
     float x[NET_GATHER_MAX];
+    float *base = grad != NULL ? grad : n->blob;
+#define DST(p) (base + ((const float *)(p) - n->blob))
+#define RATE(k) (grad != NULL ? 1.0f : alpha->rate[k])
 
     /* The gradient flows back unscaled, and each layer's rate is applied only
      * where that layer's weights move, so the rates are independent. */
@@ -778,36 +834,39 @@ float net_update(Net *n, const GameState *s, float target,
 
     /* The output layer. */
     int last = sh->layers - 1;
-    float step = alpha->rate[sh->layers] * delta;
+    float step = RATE(sh->layers) * delta;
     float *h = act + at[last], *dl = d + at[last];
+    float *dout_w = DST(n->output);
     if (step_out != NULL)
-        moved += alpha->rate[sh->layers] *
+        moved += RATE(sh->layers) *
                  (sum_squares(h, sh->width[last]) + 1) * delta * delta;
     for (int o = 0; o < sh->width[last]; o += NET_LANES) {
         VEC(dl + o) = delta * CVEC(n->output + o) * slope(CVEC(h + o), sh->act[last]);
-        VEC(n->output + o) += step * CVEC(h + o);
+        VEC(dout_w + o) += step * CVEC(h + o);
     }
-    *n->bias_out += step;
+    *DST(n->bias_out) += step;
 
     /* Each dense layer: the gradient reaching its inputs is read from its
      * weights before they move. */
     for (int k = last; k >= 1; k--) {
         int nin = sh->width[k - 1], nout = sh->width[k];
-        float rate = alpha->rate[k];
+        float rate = RATE(k);
         float *in = act + at[k - 1], *din = d + at[k - 1];
         float *dout = d + at[k];
+        float *bias = DST(n->bias[k]);
         if (step_out != NULL)
             moved += rate * (sum_squares(in, nin) + 1) *
                      sum_squares(dout, nout);
         for (int o = 0; o < nout; o += NET_LANES)
-            VEC(n->bias[k] + o) += rate * CVEC(dout + o);
+            VEC(bias + o) += rate * CVEC(dout + o);
         for (int j = 0; j < nin; j++) {
             float x = rate * in[j];
-            float *row = n->weight[k] + (size_t)j * (size_t)nout;
+            const float *row = n->weight[k] + (size_t)j * (size_t)nout;
+            float *drow = DST(row);
             NetVec dot = {0};
             for (int o = 0; o < nout; o += NET_LANES) {
                 dot += CVEC(row + o) * CVEC(dout + o);
-                VEC(row + o) += x * CVEC(dout + o);
+                VEC(drow + o) += x * CVEC(dout + o);
             }
             din[j] = sum_lanes(dot);
         }
@@ -816,7 +875,7 @@ float net_update(Net *n, const GameState *s, float target,
     }
 
     /* The input layer: the rows this state used, each by its input. */
-    float rate = alpha->rate[0];
+    float rate = RATE(0);
     if (step_out != NULL) {
         float xx = 1;
         for (int i = 0; i < nin; i++)
@@ -824,15 +883,76 @@ float net_update(Net *n, const GameState *s, float target,
         moved += rate * xx * sum_squares(d, sh->width[0]);
         *step_out = delta != 0 ? moved / (delta * delta) : 0;
     }
+    float *bias0 = DST(n->bias[0]);
     for (int o = 0; o < sh->width[0]; o += NET_LANES)
-        VEC(n->bias[0] + o) += rate * CVEC(d + o);
+        VEC(bias0 + o) += rate * CVEC(d + o);
     for (int i = 0; i < nin; i++) {
-        float *row = (float *)rows[i];
+        float *row = DST(rows[i]);
         float xi = rate * x[i];
         for (int o = 0; o < sh->width[0]; o += NET_LANES)
             VEC(row + o) += xi * CVEC(d + o);
     }
+#undef DST
+#undef RATE
     return delta;
+}
+
+float net_update(Net *n, const GameState *s, float target,
+                 const NetRates *alpha, float *step_out) {
+    return backprop(n, s, target, alpha, NULL, step_out);
+}
+
+float net_gradient(const Net *n, const GameState *s, float target,
+                   float *grad) {
+    /* backprop writes only to grad when it is given. */
+    return backprop((Net *)n, s, target, NULL, grad, NULL);
+}
+
+/* ---- optimizers ---- */
+
+static const char *const OPT_NAMES[] = {"sgd", "momentum", "adam"};
+
+const char *optimizer_name(Optimizer o) {
+    return OPT_NAMES[o];
+}
+
+bool optimizer_parse(const char *name, Optimizer *o) {
+    for (int i = 0; i < 3; i++) {
+        if (strcmp(name, OPT_NAMES[i]) == 0) {
+            *o = (Optimizer)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+NetTraining net_training(float alpha) {
+    return (NetTraining){.alpha = net_rates(alpha),
+                         .optimizer = OPT_SGD,
+                         .batch = 1,
+                         .momentum = 0.9f,
+                         .beta1 = 0.9f,
+                         .beta2 = 0.999f,
+                         .epsilon = 1e-8f,
+                         .weight_decay = 0};
+}
+
+const char *training_check(const NetTraining *t) {
+    if (t->optimizer > OPT_ADAM)
+        return "unknown optimizer";
+    if (t->batch < 1)
+        return "batch is at least 1";
+    if (!(t->momentum >= 0 && t->momentum < 1))
+        return "momentum is in [0, 1)";
+    if (!(t->beta1 >= 0 && t->beta1 < 1))
+        return "adam beta1 is in [0, 1)";
+    if (!(t->beta2 >= 0 && t->beta2 < 1))
+        return "adam beta2 is in [0, 1)";
+    if (!(t->epsilon > 0))
+        return "adam epsilon is positive";
+    if (!(t->weight_decay >= 0))
+        return "weight-decay is not negative";
+    return NULL;
 }
 
 /* ---- the pool ---- */
@@ -1106,8 +1226,15 @@ Player net_player(NetPlayer *p) {
 
 /* ---- training ---- */
 
-Trainer *trainer_new(Net *n, int threads, const NetRates *alpha) {
+/* sgd with batch 1 and no decay needs no state: it updates in place. */
+static bool trainer_in_place(const NetTraining *cfg) {
+    return cfg->optimizer == OPT_SGD && cfg->batch == 1 &&
+           cfg->weight_decay == 0;
+}
+
+Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg) {
     Trainer *t = alloc_aligned(sizeof *t);
+    memset(t, 0, sizeof *t);
 
     t->net = n;
     t->pool = net_pool_new(n, threads);
@@ -1115,8 +1242,25 @@ Trainer *trainer_new(Net *n, int threads, const NetRates *alpha) {
     t->values = alloc_aligned(PLAYS_MAX * sizeof *t->values);
     t->doubled = alloc_aligned(PLAYS_MAX * sizeof *t->doubled);
     t->doubled_values = alloc_aligned(PLAYS_MAX * sizeof *t->doubled_values);
-    t->alpha = *alpha;
+    t->cfg = *cfg;
     t->backup = BACKUP_BELLMAN;
+    if (!trainer_in_place(cfg)) {
+        size_t bytes = n->nfloats * sizeof(float);
+        t->grad = alloc_aligned(bytes);
+        memset(t->grad, 0, bytes);
+        if (cfg->optimizer != OPT_SGD) {
+            t->moment1 = alloc_aligned(bytes);
+            memset(t->moment1, 0, bytes);
+        }
+        if (cfg->optimizer == OPT_ADAM) {
+            t->moment2 = alloc_aligned(bytes);
+            memset(t->moment2, 0, bytes);
+        }
+        size_t b = (size_t)cfg->batch;
+        t->pending_states = alloc_aligned(b * sizeof *t->pending_states);
+        t->pending_before = alloc_aligned(b * sizeof *t->pending_before);
+        t->pending_delta = alloc_aligned(b * sizeof *t->pending_delta);
+    }
     trainer_stats_reset(t);
     return t;
 }
@@ -1129,10 +1273,7 @@ void trainer_stats_reset(Trainer *t) {
     t->recent_at = 0;
 }
 
-/* One update, with its delta and step kept for the statistics. */
-static float trainer_update(Trainer *t, const GameState *s, float target) {
-    float step;
-    float delta = net_update(t->net, s, target, &t->alpha, &step);
+static void trainer_record(Trainer *t, float delta, float step) {
     /* The totals describe the run up to a divergence, not the blow-up. */
     if (isfinite(delta) && isfinite(step)) {
         t->updates++;
@@ -1144,6 +1285,108 @@ static float trainer_update(Trainer *t, const GameState *s, float target) {
     t->recent_td[t->recent_at] = delta;
     t->recent_step[t->recent_at] = step;
     t->recent_at = (t->recent_at + 1) % TRAINER_RECENT;
+}
+
+/* The end of each weight layer's range in the blob: layer k (0 the input
+ * layer, layers the output) runs from the end of k - 1 to end[k]. */
+static void layer_ends(const Net *n, size_t end[NET_MAX_LAYERS + 1]) {
+    int layers = n->shape.layers;
+    for (int k = 0; k < layers; k++)
+        end[k] = (size_t)((k + 1 < layers ? n->weight[k + 1] : n->output) -
+                          n->blob);
+    end[layers] = n->nfloats;
+}
+
+/* Zero for a value too small to matter. The moments of input rows that no
+ * recent position used decay geometrically, and would otherwise become
+ * subnormal, which slows x86 down many times over. */
+static inline float flush(float x) {
+    return fabsf(x) < 1e-30f ? 0.0f : x;
+}
+
+/* One step of the optimizer from the mean of the pending gradients. */
+static void trainer_step(Trainer *t) {
+    const NetTraining *c = &t->cfg;
+    Net *n = t->net;
+    float *w = n->blob, *g = t->grad, *m = t->moment1, *v = t->moment2;
+    float scale = 1.0f / (float)t->pending;
+    size_t end[NET_MAX_LAYERS + 1];
+    layer_ends(n, end);
+    t->steps++;
+    /* Adam's corrections for moments that start at zero. */
+    float fix1 = 1.0f - powf(c->beta1, (float)t->steps);
+    float fix2 = 1.0f - powf(c->beta2, (float)t->steps);
+
+    size_t from = 0;
+    for (int k = 0; k <= n->shape.layers; k++) {
+        float rate = c->alpha.rate[k], decay = 1.0f - rate * c->weight_decay;
+        size_t to = end[k];
+        switch (c->optimizer) {
+        case OPT_SGD:
+            for (size_t i = from; i < to; i++)
+                w[i] = w[i] * decay + rate * scale * g[i];
+            break;
+        case OPT_MOMENTUM:
+            for (size_t i = from; i < to; i++) {
+                m[i] = flush(c->momentum * m[i] + scale * g[i]);
+                w[i] = w[i] * decay + rate * m[i];
+            }
+            break;
+        case OPT_ADAM:
+            for (size_t i = from; i < to; i++) {
+                float gi = scale * g[i];
+                m[i] = flush(c->beta1 * m[i] + (1 - c->beta1) * gi);
+                v[i] = flush(c->beta2 * v[i] + (1 - c->beta2) * gi * gi);
+                w[i] = w[i] * decay + rate * (m[i] / fix1) /
+                                          (sqrtf(v[i] / fix2) + c->epsilon);
+            }
+            break;
+        }
+        from = to;
+    }
+    memset(g, 0, n->nfloats * sizeof *g);
+
+    /* The step, measured: how far the batch's V(s) moved toward their
+     * targets, as a fraction of their errors. Each V(s) is also moved by
+     * the batch's other updates, so one with a small error alone would
+     * give any fraction at all; weighting by the error squared, as the
+     * sum of moved * delta over the sum of delta^2, gives the batch one. */
+    double toward = 0, sq = 0;
+    for (int i = 0; i < t->pending; i++) {
+        double d = t->pending_delta[i];
+        double after = net_value(n, &t->pending_states[i]);
+        toward += (after - t->pending_before[i]) * d;
+        sq += d * d;
+    }
+    float step = sq > 0 ? (float)(toward / sq) : 0;
+    for (int i = 0; i < t->pending; i++)
+        trainer_record(t, t->pending_delta[i], step);
+    t->pending = 0;
+}
+
+void trainer_flush(Trainer *t) {
+    if (t->pending > 0)
+        trainer_step(t);
+}
+
+float trainer_update(Trainer *t, const GameState *s, float target) {
+    if (trainer_in_place(&t->cfg)) {
+        float step;
+        float delta = net_update(t->net, s, target, &t->cfg.alpha, &step);
+        trainer_record(t, delta, step);
+        return delta;
+    }
+    float delta = net_gradient(t->net, s, target, t->grad);
+    if (!isfinite(delta)) {
+        trainer_record(t, delta, NAN);
+        return delta;
+    }
+    int i = t->pending++;
+    t->pending_states[i] = *s;
+    t->pending_before[i] = target - delta;
+    t->pending_delta[i] = delta;
+    if (t->pending == t->cfg.batch)
+        trainer_step(t);
     return delta;
 }
 
@@ -1153,6 +1396,12 @@ void trainer_free(Trainer *t) {
     free(t->values);
     free(t->doubled);
     free(t->doubled_values);
+    free(t->grad);
+    free(t->moment1);
+    free(t->moment2);
+    free(t->pending_states);
+    free(t->pending_before);
+    free(t->pending_delta);
     free(t);
 }
 

@@ -100,7 +100,28 @@ typedef struct {
 /* The rows of the input layer: the encoding's features, then the cube's. */
 int net_input_rows(const NetShape *shape);
 
+/* How a new net's weights are drawn: uniform on -scale..scale for every
+ * layer, or uniform with each layer's own scale, He's sqrt(6 / fan in) or
+ * Glorot and Bengio's sqrt(6 / (fan in + fan out)). The input layer's fan
+ * in counts every input row, not just the ones a position uses. Biases
+ * start at zero. */
+typedef enum { INIT_UNIFORM, INIT_HE, INIT_XAVIER } InitKind;
+
+typedef struct {
+    InitKind kind;
+    float scale; /* INIT_UNIFORM only */
+} NetInit;
+
+extern const NetInit NET_DEFAULT_INIT; /* uniform 0.1 */
+
+/* Reads "he", "xavier" or a scale in (0, 1]; writes them back the same. */
+bool init_parse(const char *text, NetInit *init);
+void init_format(const NetInit *init, char *buf, size_t size);
+
+/* A net of random weights from seed, drawn by NET_DEFAULT_INIT or init. */
 Net *net_new(uint64_t seed, Rules rules, const NetShape *shape);
+Net *net_new_init(uint64_t seed, Rules rules, const NetShape *shape,
+                  const NetInit *init);
 void net_free(Net *n);
 bool net_equal(const Net *a, const Net *b);
 
@@ -165,6 +186,51 @@ NetRates net_rates(float alpha);
  * position is left further off than it was. */
 float net_update(Net *n, const GameState *s, float target,
                  const NetRates *alpha, float *step);
+
+/* Adds delta * dV(s)/dw to grad, which is laid out as n->blob, without
+ * moving any weight: the step net_update would take at rate 1. Returns
+ * delta, target minus V(s). */
+float net_gradient(const Net *n, const GameState *s, float target,
+                   float *grad);
+
+/* How the trainer turns TD errors into weight changes. Each update's
+ * gradient (net_gradient) is summed over batch updates, and their mean
+ * takes one step of the optimizer, at each layer's rate:
+ *
+ *   sgd       w += rate * g
+ *   momentum  v = momentum * v + g;  w += rate * v
+ *   adam      m = beta1 * m + (1 - beta1) g, and the same for g^2 by
+ *             beta2; w += rate * m' / (sqrt(v') + epsilon), where m' and
+ *             v' are corrected for starting at zero (Kingma and Ba)
+ *
+ * momentum and beta1 are kept apart: heavy-ball momentum sums the whole
+ * gradient into v, while beta1 averages it, so the same number means a
+ * step about 1 / (1 - beta1) times larger in one than the other.
+ *
+ * weight_decay then shrinks every weight by rate * weight_decay times
+ * itself, decoupled from the gradient as in AdamW. sgd with batch 1 and no
+ * decay is net_update, sparse and in place. */
+typedef enum { OPT_SGD, OPT_MOMENTUM, OPT_ADAM } Optimizer;
+
+const char *optimizer_name(Optimizer o);
+bool optimizer_parse(const char *name, Optimizer *o);
+
+typedef struct {
+    NetRates alpha;
+    Optimizer optimizer;
+    int batch;          /* updates per step, at least 1 */
+    float momentum;     /* momentum only; in [0, 1) */
+    float beta1, beta2; /* adam only; each in [0, 1) */
+    float epsilon;      /* adam; positive */
+    float weight_decay; /* non-negative */
+} NetTraining;
+
+/* sgd at alpha, batch 1, no decay; momentum 0.9, and adam's beta1 0.9,
+ * beta2 0.999 and epsilon 1e-8, for the optimizers that use them. */
+NetTraining net_training(float alpha);
+
+/* NULL if the settings can be trained with, else what is wrong. */
+const char *training_check(const NetTraining *t);
 
 /* Threads that evaluate a batch together. The caller is one of them, and the
  * others spin between batches, since a ply is too short to sleep through. */
@@ -252,20 +318,42 @@ typedef struct {
     float *values;      /* one per state in e */
     GameState *doubled; /* the states of e with the cube turned */
     float *doubled_values;
-    NetRates alpha;
+    NetTraining cfg;
     Backup backup; /* BACKUP_BELLMAN unless set after trainer_new */
-    /* Since the last trainer_stats_reset: every update's delta and step
-     * (see net_update), and the last few of them, oldest first from
-     * recent_at, to show how a run diverged. */
+    /* The optimizer's state, unless sgd with batch 1 and no decay updates
+     * in place: the summed gradient, the velocity or adam's first moment,
+     * adam's second moment, and the steps taken. Kept only for the life of
+     * the trainer, so a resumed run starts them afresh. */
+    float *grad, *moment1, *moment2;
+    long steps;
+    /* The updates in the batch so far: their states, V(s) and delta. */
+    int pending;
+    GameState *pending_states;
+    float *pending_before, *pending_delta;
+    /* Since the last trainer_stats_reset: every update's delta and step,
+     * and the last few of them, oldest first from recent_at, to show how a
+     * run diverged. The step is net_update's, to first order, when it
+     * updates in place; otherwise it is measured once the batch's step is
+     * taken, the same for every update of the batch: the sum of how far
+     * each V(s) moved times its delta, over the sum of delta^2. */
     long updates;
     double td_sq, step_sum, step_max;
     float recent_td[TRAINER_RECENT], recent_step[TRAINER_RECENT];
     int recent_at;
 } Trainer;
 
-Trainer *trainer_new(Net *n, int threads, const NetRates *alpha);
+Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg);
 void trainer_free(Trainer *t);
 void trainer_stats_reset(Trainer *t);
+
+/* One update of V(s) toward target by the trainer's optimizer, kept for the
+ * statistics: in place, or added to the batch, whose step is taken once it
+ * is full. Returns delta, target minus V(s) before the update. */
+float trainer_update(Trainer *t, const GameState *s, float target);
+
+/* Takes the step of a partial batch now, as before a checkpoint, so that
+ * the weights saved have learned from every update so far. */
+void trainer_flush(Trainer *t);
 
 /* Decides the cube, updates the net, plays the best move for g's dice and
  * throws the next ones. Returns the points won if that ended the game,

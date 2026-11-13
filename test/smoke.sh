@@ -206,6 +206,51 @@ test ! -d "$dir/rates2"
 if printf 'set alpha 0.01,0\n' | $fern 2> "$dir/err19"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: alpha is up to 9 rates, each a number in (0, 1]" "$dir/err19"
 
+# The optimizer, batch, weight decay and initialization: recorded in
+# config.json, logged, and read back by resume; a run from before them is
+# plain sgd from a uniform 0.1. Bad values are refused with their line.
+grep -q '"optimizer": "sgd",' "$dir/tpd/config.json"
+grep -q '"batch": 1,' "$dir/tpd/config.json"
+grep -q '"init": "0.1",' "$dir/tpd/config.json"
+printf 'set encoding tesauro\nset hidden 16\nset optimizer adam\nset batch 8\nset momentum 0.5\nset adam beta1 0.8\nset adam beta2 0.99\nset adam epsilon 1e-6\nset weight-decay 0.0001\nset init he\nset alpha 0.001\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/adam\ntrain\n' "$dir" |
+    $fern > "$dir/adam.out"
+grep -q "alpha 0.001, backup bellman, adam 0.8,0.99,1e-06 batch 8 decay 0.0001, 1 threads" "$dir/adam.out"
+grep -q "^${ts}games        1 .*  td [0-9.]*  step [-0-9.]* max [-0-9.]*$" "$dir/adam.out"
+for kv in '"optimizer": "adam"' '"batch": 8' '"momentum": 0.5' '"adam beta1": 0.8' \
+    '"adam beta2": 0.99' '"adam epsilon": 1e-06' '"weight-decay": 0.0001' '"init": "he"'; do
+    grep -q "$kv," "$dir/adam/config.json"
+done
+sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/adam/config.json"
+$fern --exec resume "$dir/adam" > "$dir/adam2.out"
+grep -q "training to 2 games from 1, alpha 0.001, backup bellman, adam 0.8,0.99,1e-06 batch 8 decay 0.0001," "$dir/adam2.out"
+mkdir "$dir/noopt"
+sed -e '/"optimizer"/d' -e '/"batch"/d' -e '/"momentum"/d' -e '/"adam /d' \
+    -e '/"weight-decay"/d' -e '/"init"/d' \
+    -e 's/"episodes": 2,/"episodes": 3,/' "$dir/adam/config.json" > "$dir/noopt/config.json"
+cp "$dir/adam/latest.net" "$dir/noopt/"
+$fern --exec resume "$dir/noopt" > "$dir/noopt.out"
+grep -q "training to 3 games from 2, alpha 0.001, backup bellman, sgd, " "$dir/noopt.out"
+printf 'set optimizer momentum\nset momentum 0.5\nset batch 4\nset init xavier\nset init 0.05\nset optimizer sgd\n' | $fern
+if printf 'set optimizer rmsprop\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: optimizer is sgd, momentum or adam$" "$dir/err30"
+if printf 'set batch 0\n' | $fern 2> "$dir/err31"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: batch is 1..1048576 updates$" "$dir/err31"
+if printf 'set momentum 1\n' | $fern 2> "$dir/err32"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: momentum is a number in \[0, 1)$" "$dir/err32"
+if printf 'set adam beta1 1\n' | $fern 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: adam beta1 is a number in \[0, 1)$" "$dir/err37"
+if printf 'set adam beta2 x\n' | $fern 2> "$dir/err33"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: adam beta2 is a number in \[0, 1)$" "$dir/err33"
+if printf 'set adam epsilon 0\n' | $fern 2> "$dir/err34"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: adam epsilon is a number in (0, 1]$" "$dir/err34"
+# Without adam's prefix they are not settings: momentum is not beta1.
+if printf 'set beta2 0.99\n' | $fern 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: unknown setting$" "$dir/err38"
+if printf 'set weight-decay -1\n' | $fern 2> "$dir/err35"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: weight-decay is a number in \[0, 1]$" "$dir/err35"
+if printf 'set init glorot\n' | $fern 2> "$dir/err36"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: init is a scale in (0, 1\], he or xavier$" "$dir/err36"
+
 # A match between two nets: a net against itself breaks even exactly, since
 # each pair of games swaps the sides on the same dice; the result does not
 # depend on the thread count; bad input is refused.
@@ -232,6 +277,8 @@ cat > "$dir/pbt.conf" <<CONF
 FERN=$fern
 setup='set encoding tesauro
 set hidden 16'
+training='set optimizer momentum
+set batch 2'
 rates=2
 members=3
 generations=2
@@ -248,8 +295,10 @@ test -f "$dir/pop/g001/m02/4.net"
 [ "$(wc -l < "$dir/pop/schedule.tsv")" -eq 3 ]
 grep -q "^0	m0.	-	init	" "$dir/pop/schedule.tsv"
 head -1 "$dir/pop/lineage.tsv" | grep -q "	status	td	step	step_max$"
-awk -F '\t' 'NR > 1 && ($10 !~ /^[0-9.]+$/ || $11 !~ /^[0-9.]+$/) { exit 1 }' "$dir/pop/lineage.tsv"
+awk -F '\t' 'NR > 1 && ($10 !~ /^[0-9.]+$/ || $11 !~ /^-?[0-9.]+$/) { exit 1 }' "$dir/pop/lineage.tsv"
 grep -q "exploit" "$dir/pop/g001/plan.tsv"
+grep -q "^set optimizer momentum$" "$dir/pop/g001/m00.fern"
+grep -q ", momentum 0.9 batch 2, " "$dir/pop/g001/m00.log"
 sh tools/pbt.sh "$dir/pop" > "$dir/pbt2.out"
 ! grep -q "training to" "$dir/pbt2.out"
 grep -q "the line of g001" "$dir/pbt2.out"

@@ -276,6 +276,40 @@ one per hidden layer and one for the output, input layer first: `set alpha
 and each rate is applied only where its layer's weights move. `config.json`
 records one rate as a number and several as a list.
 
+### Optimizers and the rest
+
+The defaults are what fern has always done, so that each change from them
+is an experiment to measure, with `match` or `tools/pbt.sh`, rather than a
+guess. Every setting is in `config.json`, and `resume` reads it back; a run
+from before a setting existed gets its default.
+
+- `set optimizer sgd|momentum|adam`, default sgd. momentum is heavy-ball,
+  `v = momentum * v + g; w += rate * v`, by `set momentum` (default 0.9).
+  adam is Kingma and Ba's, with bias correction, by `set adam beta1` (0.9),
+  `set adam beta2` (0.999) and `set adam epsilon` (1e-8). momentum and
+  beta1 are separate settings because they are different numbers:
+  momentum sums the whole gradient into its velocity and beta1 averages
+  it, so the same value makes steps about `1 / (1 - beta1)` times apart in
+  size, and a value tuned for one would mislead the other. The per-layer
+  rates of `set alpha` apply to all three.
+- `set batch <n>`, default 1: the gradients of n updates, at the weights
+  of the batch's start, are averaged into one step. A partial batch is
+  stepped before each checkpoint. Updates are those of consecutive plies of
+  the one game, so a batch is correlated, not a random sample.
+- `set weight-decay <d>`, default 0: each step shrinks every weight by
+  `rate * d` of itself, decoupled from the gradient as in AdamW.
+- `set init <scale>|he|xavier`, default 0.1: a new net's weights are
+  uniform on -scale..scale, or per layer on He's `sqrt(6 / fan in)` or
+  Glorot's `sqrt(6 / (fan in + fan out))`, where the input layer's fan in
+  is all its rows. Biases start at 0. A loaded net keeps its weights.
+
+sgd with batch 1 and no decay updates in place, touching only the rows a
+position uses, which is fast. Anything else keeps a gradient the size of
+the net, and momentum and adam keep one or two moments as well, and each
+step sweeps all of them: at batch 1 that costs much more than the update.
+The moments are not saved in checkpoints, so a resumed run, and each PBT
+generation, starts them from zero.
+
 Each checkpoint's line ends with two measures of the updates since the last
 one. `td` is the rms TD error, target minus V(s). `step` is how far an update
 moved V(s) toward its target, as a fraction of the error, to first order: the
@@ -284,6 +318,10 @@ the real size of the learning rate, which a rate alone does not give, since
 gradients differ by net and grow as a net trains. One update overshoots past
 1, and past 2 leaves the position further off than it was. A run that
 diverges logs the same measures and the last few updates' error and step.
+Away from plain sgd the step is measured once a batch's step is taken: the
+sum of how far each V(s) moved times its error, over the sum of the errors
+squared, the same for the whole batch. It can be negative, when the
+batch's other updates pull a position away from its target.
 
 ### Population based training
 
@@ -303,7 +341,8 @@ best final member's line of descent, which is the schedule to train with.
     caffeinate -ims tools/pbt.sh ../runs/pbt-tpd128 jobs/pbt-tpd128.conf
 
 The configuration, `jobs/pbt-tpd128.conf` here, is a shell file that lists
-every setting. Run the script again with just the directory to continue an
+every setting: `setup` makes the first generation's nets, and `training`,
+such as `set optimizer adam`, applies to every generation. Run the script again with just the directory to continue an
 interrupted population, or to go on after raising `generations` in its
 `pbt.conf`.
 

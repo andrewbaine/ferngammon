@@ -77,6 +77,17 @@ static const char HELP_NET[] =
     "set backup <how>               the target's rolls: bellman, all 21\n"
     "                               (default); sextet, a balanced six; or\n"
     "                               sampled, the one thrown\n"
+    "set optimizer <name>           sgd (default), momentum or adam\n"
+    "set batch <n>                  updates averaged into each step (default 1)\n"
+    "set momentum <m>               the momentum optimizer's (default 0.9)\n"
+    "set adam beta1 <b>             adam's first moment decay (default 0.9)\n"
+    "set adam beta2 <b>             adam's second moment decay (default 0.999)\n"
+    "set adam epsilon <e>           adam's denominator floor (default 1e-8)\n"
+    "set weight-decay <d>           shrinks weights by rate * d a step\n"
+    "                               (default 0)\n"
+    "set init <scale>|he|xavier     a new net's weights: uniform on\n"
+    "                               -scale..scale (default 0.1), or He's or\n"
+    "                               Glorot's scale per layer\n"
     "set threads <n>                threads for training (default: physical\n"
     "                               cores on macOS, else online processors)\n"
     "set seed <n>                   dice and initial weights (default: time)\n"
@@ -147,6 +158,8 @@ typedef struct {
     int nalpha; /* rates given: one for all layers, or one per weight layer */
     Backup backup;
     float alpha[NET_MAX_LAYERS + 1];
+    NetTraining training; /* all but the rates, which are alpha */
+    NetInit init;
     int threads;
     uint64_t seed;
     char checkpoints[1024];
@@ -205,15 +218,44 @@ static const char *shape_of(const Session *s, NetShape *shape) {
     return shape_check(shape);
 }
 
-/* The learning rates for a net of the given shape. */
-static const char *rates_of(const Session *s, const NetShape *shape,
-                            NetRates *rates) {
+/* The learning rates and optimizer for a net of the given shape. */
+static const char *training_of(const Session *s, const NetShape *shape,
+                               NetTraining *training) {
     if (s->nalpha != 1 && s->nalpha != shape->layers + 1)
         return "alpha needs one rate, or one per hidden layer and the output";
-    *rates = net_rates(s->alpha[0]);
+    *training = s->training;
+    training->alpha = net_rates(s->alpha[0]);
     for (int k = 0; k < s->nalpha; k++)
-        rates->rate[k] = s->alpha[k];
-    return NULL;
+        training->alpha.rate[k] = s->alpha[k];
+    return training_check(training);
+}
+
+/* A float with enough digits to read back as the same float. */
+static void format_float(float v, char *out, size_t size) {
+    snprintf(out, size, "%g", (double)v);
+    if ((float)strtod(out, NULL) != v)
+        snprintf(out, size, "%.9g", (double)v);
+}
+
+/* The optimizer and its settings, for the log: "sgd", "momentum 0.9 batch
+ * 16", "adam 0.9,0.999,1e-08 decay 0.0001", adam's being beta1, beta2 and
+ * epsilon. */
+static void format_optimizer(const NetTraining *t, char *out, size_t size) {
+    char m[32], b1[32], b2[32], eps[32], wd[32];
+    format_float(t->momentum, m, sizeof m);
+    format_float(t->beta1, b1, sizeof b1);
+    format_float(t->beta2, b2, sizeof b2);
+    format_float(t->epsilon, eps, sizeof eps);
+    format_float(t->weight_decay, wd, sizeof wd);
+    int used = t->optimizer == OPT_SGD ? snprintf(out, size, "sgd")
+               : t->optimizer == OPT_MOMENTUM
+                   ? snprintf(out, size, "momentum %s", m)
+                   : snprintf(out, size, "adam %s,%s,%s", b1, b2, eps);
+    if (used >= 0 && (size_t)used < size && t->batch > 1)
+        used += snprintf(out + used, size - (size_t)used, " batch %d",
+                         t->batch);
+    if (used >= 0 && (size_t)used < size && t->weight_decay > 0)
+        snprintf(out + used, size - (size_t)used, " decay %s", wd);
 }
 
 /* The rates as "0.003" or "0.004,0.002,0.001", each with enough digits to
@@ -223,9 +265,7 @@ static void format_alpha(const Session *s, const char *sep, char *out,
     out[0] = '\0';
     for (int k = 0; k < s->nalpha; k++) {
         char one[32];
-        snprintf(one, sizeof one, "%g", (double)s->alpha[k]);
-        if ((float)strtod(one, NULL) != s->alpha[k])
-            snprintf(one, sizeof one, "%.9g", (double)s->alpha[k]);
+        format_float(s->alpha[k], one, sizeof one);
         snprintf(out + strlen(out), size - strlen(out), "%s%s", k ? sep : "",
                  one);
     }
@@ -317,13 +357,13 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     err = shape_of(s, &shape);
     if (err != NULL)
         return err;
-    NetRates rates;
-    err = rates_of(s, &shape, &rates);
+    NetTraining training;
+    err = training_of(s, &shape, &training);
     if (err != NULL)
         return err;
     Rng rng = rng_seed(1);
-    Net *net = net_new(1, rules, &shape);
-    Trainer *t = trainer_new(net, threads, &rates);
+    Net *net = net_new_init(1, rules, &shape, &s->init);
+    Trainer *t = trainer_new(net, threads, &training);
     t->backup = s->backup;
     Game g;
     long games = 0;
@@ -606,6 +646,14 @@ static const char *write_config(const Session *s) {
                  sizeof activation - strlen(activation), "%s\"%s\"",
                  k ? ", " : "", activation_name(sh->act[k]));
     }
+    const NetTraining *t = &s->training;
+    char m[32], b1[32], b2[32], eps[32], wd[32], init[32];
+    format_float(t->momentum, m, sizeof m);
+    format_float(t->beta1, b1, sizeof b1);
+    format_float(t->beta2, b2, sizeof b2);
+    format_float(t->epsilon, eps, sizeof eps);
+    format_float(t->weight_decay, wd, sizeof wd);
+    init_format(&s->init, init, sizeof init);
     snprintf(path, sizeof path, "%s/config.json", s->checkpoints);
     FILE *f = fopen(path, "w");
     if (f == NULL ||
@@ -620,13 +668,24 @@ static const char *write_config(const Session *s) {
                 "  \"encoding\": \"%s\",\n"
                 "  \"episodes\": %ld,\n"
                 "  \"alpha\": %s,\n"
+                "  \"optimizer\": \"%s\",\n"
+                "  \"batch\": %d,\n"
+                "  \"momentum\": %s,\n"
+                "  \"adam beta1\": %s,\n"
+                "  \"adam beta2\": %s,\n"
+                "  \"adam epsilon\": %s,\n"
+                "  \"weight-decay\": %s,\n"
+                "  \"init\": \"%s\",\n"
                 "  \"threads\": %d,\n"
                 "  \"seed\": %llu,\n"
                 "  \"checkpoint-every\": %ld%s\n"
                 "}\n",
                 s->cube ? "on" : "off", s->gammons ? "on" : "off",
                 s->jacoby ? "on" : "off",
-                hidden, activation, encoding_name(sh->encoding), s->episodes, alpha, s->threads,
+                hidden, activation, encoding_name(sh->encoding), s->episodes,
+                alpha, optimizer_name(t->optimizer), t->batch, m, b1, b2, eps,
+                wd,
+                init, s->threads,
                 (unsigned long long)s->seed, s->checkpoint_every, from) < 0 ||
         fclose(f) != 0) {
         snprintf(msg, sizeof msg, "cannot write %s: %s", path, strerror(errno));
@@ -731,6 +790,24 @@ static const char *read_config(Session *s, const char *dir) {
         snprintf(msg, sizeof msg, "%s: backup: %s", path, err);
         return msg;
     }
+    /* Runs from before the optimizer was a setting trained by plain sgd
+     * from a uniform 0.1, which is what a missing key means. */
+    static const char *const optional[][2] = {
+        {"optimizer", "sgd"},        {"batch", "1"},
+        {"momentum", "0.9"},         {"adam beta1", "0.9"},
+        {"adam beta2", "0.999"},     {"adam epsilon", "1e-8"},
+        {"weight-decay", "0"},       {"init", "0.1"}};
+    for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
+        const char *key = optional[i][0];
+        const char *err = cmd_set(s, key,
+                                  json_field(text, key, value, sizeof value)
+                                      ? value
+                                      : optional[i][1]);
+        if (err != NULL) {
+            snprintf(msg, sizeof msg, "%s: %s: %s", path, key, err);
+            return msg;
+        }
+    }
     if (strlen(dir) >= sizeof s->checkpoints)
         return "checkpoints path is too long";
     strcpy(s->checkpoints, dir);
@@ -759,7 +836,7 @@ static const char *cmd_train(Session *s) {
     if (s->checkpoints[0] == '\0')
         return "set checkpoints <dir> first";
     NetShape shape;
-    NetRates rates;
+    NetTraining training;
     if (s->net == NULL) {
         err = shape_of(s, &shape);
         if (err != NULL)
@@ -767,7 +844,7 @@ static const char *cmd_train(Session *s) {
     } else {
         shape = s->net->shape;
     }
-    err = rates_of(s, &shape, &rates);
+    err = training_of(s, &shape, &training);
     if (err != NULL)
         return err;
     if (mkdir(s->checkpoints, 0777) != 0) {
@@ -776,7 +853,7 @@ static const char *cmd_train(Session *s) {
         return msg;
     }
     if (s->net == NULL) {
-        s->net = net_new(s->seed, rules, &shape);
+        s->net = net_new_init(s->seed, rules, &shape, &s->init);
         s->net_hashed = false;
         s->games = 0;
         s->from[0] = '\0';
@@ -826,14 +903,15 @@ static const char *train_run(Session *s, Rules rules) {
 
     /* A resumed run throws different dice from a fresh one of the same seed,
      * which is what is wanted: it is a continuation, not a replay. */
-    NetRates rates;
-    err = rates_of(s, &s->net->shape, &rates);
+    NetTraining training;
+    err = training_of(s, &s->net->shape, &training);
     if (err != NULL)
         return err;
-    char alpha[352];
+    char alpha[352], optimizer[160];
     format_alpha(s, ",", alpha, sizeof alpha);
+    format_optimizer(&training, optimizer, sizeof optimizer);
     Rng rng = rng_seed(s->seed ^ s->games);
-    Trainer *t = trainer_new(s->net, s->threads, &rates);
+    Trainer *t = trainer_new(s->net, s->threads, &training);
     t->backup = s->backup;
     Game g;
     long plies = 0, drops = 0, since = 0;
@@ -842,9 +920,9 @@ static const char *train_run(Session *s, Rules rules) {
     char shape[256];
     shape_format(&s->net->shape, shape, sizeof shape);
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
-             "backup %s, %d threads, seed %llu",
+             "backup %s, %s, %d threads, seed %llu",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
-             alpha, backup_name(s->backup), s->threads,
+             alpha, backup_name(s->backup), optimizer, s->threads,
              (unsigned long long)s->seed);
 
     game_new(&g, &rng, rules);
@@ -863,6 +941,8 @@ static const char *train_run(Session *s, Rules rules) {
         if (since < s->checkpoint_every && !last)
             continue;
 
+        /* The weights saved have learned from every update so far. */
+        trainer_flush(t);
         double secs = now() - start;
         double win_rate, ppg;
         probe(s->net, rules, 200, &win_rate, &ppg);
@@ -1006,6 +1086,16 @@ static bool parse_long(const char *text, long min, long *out) {
     return true;
 }
 
+static bool parse_double(const char *text, double *out) {
+    char *end;
+    errno = 0;
+    double v = strtod(text, &end);
+    if (errno != 0 || end == text || *end != '\0')
+        return false;
+    *out = v;
+    return true;
+}
+
 static const char *cmd_set(Session *s, const char *key, const char *value) {
     long n;
     bool *flag = strcmp(key, "cube use") == 0  ? &s->cube
@@ -1078,6 +1168,38 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     } else if (strcmp(key, "backup") == 0) {
         if (!backup_parse(value, &s->backup))
             return "backup is bellman, sextet or sampled";
+    } else if (strcmp(key, "optimizer") == 0) {
+        if (!optimizer_parse(value, &s->training.optimizer))
+            return "optimizer is sgd, momentum or adam";
+    } else if (strcmp(key, "batch") == 0) {
+        if (!parse_long(value, 1, &n) || n > 1 << 20)
+            return "batch is 1..1048576 updates";
+        s->training.batch = (int)n;
+    } else if (strcmp(key, "momentum") == 0 ||
+               strcmp(key, "adam beta1") == 0 ||
+               strcmp(key, "adam beta2") == 0) {
+        static char msg[64];
+        double v;
+        if (!parse_double(value, &v) || !(v >= 0 && v < 1)) {
+            snprintf(msg, sizeof msg, "%s is a number in [0, 1)", key);
+            return msg;
+        }
+        *(strcmp(key, "momentum") == 0     ? &s->training.momentum
+          : strcmp(key, "adam beta1") == 0 ? &s->training.beta1
+                                           : &s->training.beta2) = (float)v;
+    } else if (strcmp(key, "adam epsilon") == 0) {
+        double v;
+        if (!parse_double(value, &v) || !(v > 0) || v > 1)
+            return "adam epsilon is a number in (0, 1]";
+        s->training.epsilon = (float)v;
+    } else if (strcmp(key, "weight-decay") == 0) {
+        double v;
+        if (!parse_double(value, &v) || !(v >= 0) || v > 1)
+            return "weight-decay is a number in [0, 1]";
+        s->training.weight_decay = (float)v;
+    } else if (strcmp(key, "init") == 0) {
+        if (!init_parse(value, &s->init))
+            return "init is a scale in (0, 1], he or xavier";
     } else if (strcmp(key, "threads") == 0) {
         if (!parse_long(value, 1, &n) || n > 1024)
             return "threads is 1..1024";
@@ -1529,6 +1651,8 @@ int main(int argc, char **argv) {
                  .episodes = 100000,
                  .nalpha = 1,
                  .alpha = {0.003f},
+                 .training = net_training(0.003f),
+                 .init = NET_DEFAULT_INIT,
                  .threads = default_threads(),
                  .seed = (uint64_t)time(NULL),
                  .checkpoint_every = 10000,

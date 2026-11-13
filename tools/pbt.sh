@@ -10,7 +10,10 @@
 #   tools/pbt.sh <dir>          continue it, or print its schedule if done
 #
 # <conf> is a shell file of settings; jobs/pbt-tpd128.conf is an example and
-# lists them all. It is copied to <dir>/pbt.conf, which is what is read from
+# lists them all. setup makes generation 0's nets; training, such as the
+# optimizer and batch, applies to every generation, since later ones load
+# their parent's net and start a new run from it. An optimizer's moments
+# start afresh each generation. It is copied to <dir>/pbt.conf, which is what is read from
 # then on: raise generations there to go on. Run from a worktree, with
 # build/fern built, and put <dir> under ../runs.
 #
@@ -60,6 +63,7 @@ fi
 # Defaults, then the population's own settings.
 FERN=./build/fern
 setup=''
+training=''
 rates=2
 alpha_lo=0.0005
 alpha_hi=0.02
@@ -207,6 +211,7 @@ train_member() {
         else
             echo "load weights $dir/$(gname $((g - 1)))/$parent/latest.net"
         fi
+        echo "$training"
         echo "set alpha $alpha"
         echo "set seed $((seed * 1000000 + g * 1000 + m))"
         echo "set episodes $target"
@@ -282,8 +287,8 @@ each_member() {
 # error) over the last checkpoint interval, or over the updates before it
 # diverged. "- - -" if the log has none.
 measures() {
-    sed -n -e 's/.*  td \([0-9.]*\)  step \([0-9.]*\) max \([0-9.]*\)$/\1 \2 \3/p' \
-        -e 's/.*diverged.*: td rms \([0-9.a-z]*\), step mean \([0-9.a-z]*\) max \([0-9.a-z]*\);.*/\1 \2 \3/p' \
+    sed -n -e 's/.*  td \([0-9.]*\)  step \([-0-9.]*\) max \([-0-9.]*\)$/\1 \2 \3/p' \
+        -e 's/.*diverged.*: td rms \([-0-9.a-z]*\), step mean \([-0-9.a-z]*\) max \([-0-9.a-z]*\);.*/\1 \2 \3/p' \
         "$1" | tail -1 | grep . || echo "- - -"
 }
 

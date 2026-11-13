@@ -761,6 +761,101 @@ static void test_net_rates(void) {
  * differently: one layer, widths that leave a single vector of outputs,
  * counts that leave a partial group of positions or chunk, and finished
  * games among the positions. */
+/* Trains one state toward target through a trainer's updates, and returns
+ * V(s) after. */
+static float train_toward(Net *n, const NetTraining *cfg, const GameState *s,
+                          float target, int updates) {
+    Trainer *t = trainer_new(n, 1, cfg);
+    for (int i = 0; i < updates; i++)
+        trainer_update(t, s, target);
+    trainer_flush(t);
+    CHECK(t->steps == (updates + cfg->batch - 1) / cfg->batch);
+    trainer_free(t);
+    return net_value(n, s);
+}
+
+/* net_gradient is the step net_update takes at rate 1, without moving the
+ * net; each optimizer brings V(s) to a target; weight decay shrinks the
+ * weights by rate * decay; and a new net's weights are drawn at the scale
+ * set. */
+static void test_net_optimizers(void) {
+    GameState s = state_start(P1);
+    NetShape shape = {2, {32, 16}, {ACT_TANH, ACT_RELU}, ENC_TPD};
+    Net *n = net_new(13, CUBELESS, &shape);
+    Net *moved = net_new(13, CUBELESS, &shape);
+    float *grad = calloc(n->nfloats, sizeof *grad);
+    float target = net_value(n, &s) + 0.5f, alpha = 1e-3f;
+    NetRates rates = net_rates(alpha);
+
+    float d1 = net_gradient(n, &s, target, grad);
+    CHECK(net_equal(n, moved));
+    float d2 = net_update(moved, &s, target, &rates, NULL);
+    CHECK(d1 == d2);
+    for (size_t i = 0; i < n->nfloats; i++)
+        CHECK(fabsf(n->blob[i] + alpha * grad[i] - moved->blob[i]) < 1e-6f);
+    free(grad);
+    net_free(moved);
+
+    /* sgd that is not in place, momentum and adam all reach a target. */
+    Optimizer opts[] = {OPT_SGD, OPT_MOMENTUM, OPT_ADAM};
+    float rate[] = {0.01f, 0.002f, 0.003f};
+    int batch[] = {3, 1, 2};
+    for (int k = 0; k < 3; k++) {
+        NetTraining cfg = net_training(rate[k]);
+        cfg.optimizer = opts[k];
+        cfg.batch = batch[k];
+        Net *m = net_new(13, CUBELESS, &shape);
+        float v = train_toward(m, &cfg, &s, 1.5f, 600);
+        CHECK(fabsf(v - 1.5f) < 0.02f);
+        net_free(m);
+    }
+
+    /* With V(s) on target the gradient is zero and only decay moves. */
+    NetTraining cfg = net_training(0.1f);
+    cfg.weight_decay = 0.01f;
+    Net *m = net_new(13, CUBELESS, &shape);
+    float w = m->weight[1][5], o = m->output[3];
+    Trainer *t = trainer_new(m, 1, &cfg);
+    trainer_update(t, &s, net_value(m, &s));
+    trainer_free(t);
+    CHECK(m->weight[1][5] == w * (1 - 0.1f * 0.01f));
+    CHECK(m->output[3] == o * (1 - 0.1f * 0.01f));
+    net_free(m);
+    CHECK(training_check(&cfg) == NULL);
+    cfg.momentum = 1;
+    CHECK(training_check(&cfg) != NULL);
+    cfg = net_training(0.1f);
+    cfg.beta1 = 1;
+    CHECK(training_check(&cfg) != NULL);
+    cfg = net_training(0.1f);
+    cfg.batch = 0;
+    CHECK(training_check(&cfg) != NULL);
+
+    /* Initialization: the scales by name, and the weights within them. */
+    NetInit init;
+    char text[32];
+    CHECK(init_parse("he", &init) && init.kind == INIT_HE);
+    init_format(&init, text, sizeof text);
+    CHECK(strcmp(text, "he") == 0);
+    CHECK(init_parse("xavier", &init) && init.kind == INIT_XAVIER);
+    CHECK(init_parse("0.05", &init) && init.scale == 0.05f);
+    init_format(&init, text, sizeof text);
+    CHECK(strcmp(text, "0.05") == 0);
+    CHECK(!init_parse("0", &init) && !init_parse("glorot", &init));
+    init = (NetInit){INIT_HE, 0};
+    Net *he = net_new_init(13, CUBELESS, &shape, &init);
+    float lim1 = sqrtf(6.0f / 32), top = 0;
+    for (int i = 0; i < 32 * 16; i++)
+        top = fmaxf(top, fabsf(he->weight[1][i]));
+    CHECK(top <= lim1 && top > 0.8f * lim1);
+    CHECK(he->bias[1][0] == 0);
+    net_free(he);
+    Net *plain = net_new_init(13, CUBELESS, &shape, &NET_DEFAULT_INIT);
+    CHECK(net_equal(plain, n));
+    net_free(plain);
+    net_free(n);
+}
+
 static void test_net_values(void) {
     NetShape shapes[] = {
         {1, {16}, {ACT_RELU}, ENC_TPD},
@@ -999,8 +1094,8 @@ static void test_backups(void) {
                 Rng r = rng_seed(13);
                 Game g;
                 nets[i] = net_new(6, rules, &NET_DEFAULT_SHAPE);
-                NetRates rates = net_rates(0.01f);
-                Trainer *t = trainer_new(nets[i], threads[i], &rates);
+                NetTraining cfg = net_training(0.01f);
+                Trainer *t = trainer_new(nets[i], threads[i], &cfg);
                 t->backup = b;
                 game_new(&g, &r, rules);
                 for (int ply = 0; ply < 400; ply++)
@@ -1021,8 +1116,8 @@ static void test_backups(void) {
         GameState after[3];
         for (Backup b = BACKUP_BELLMAN; b <= BACKUP_SAMPLED; b++) {
             Net *n = net_new(8, CUBELESS, &NET_DEFAULT_SHAPE);
-            NetRates rates = net_rates(0.01f);
-            Trainer *t = trainer_new(n, 1, &rates);
+            NetTraining cfg = net_training(0.01f);
+            Trainer *t = trainer_new(n, 1, &cfg);
             t->backup = b;
             Game g = start;
             Rng dice = rng_seed(100 + (uint64_t)trial);
@@ -1067,18 +1162,16 @@ static void test_net_backup(void) {
 }
 
 /* Threads must not change the result, so a run with a seed can be replayed. */
-static void test_net_threads_under(Rules r0) {
+static void test_net_threads_under(Rules r0, const NetTraining *cfg) {
     Net *nets[3];
     int threads[3] = {1, 2, 5};
     Rules rules[3] = {r0, r0, r0};
-    NetRates rates = net_rates(0.01f);
-
     for (int i = 0; i < 3; i++) {
         Rng r = rng_seed(9);
         Game g;
 
         nets[i] = net_new(4, rules[i], &NET_DEFAULT_SHAPE);
-        Trainer *t = trainer_new(nets[i], threads[i], &rates);
+        Trainer *t = trainer_new(nets[i], threads[i], cfg);
         game_new(&g, &r, CUBELESS);
         for (int ply = 0; ply < 1000; ply++)
             if (trainer_ply(t, &g, &r) > 0)
@@ -1092,9 +1185,14 @@ static void test_net_threads_under(Rules r0) {
 }
 
 static void test_net_threads(void) {
-    test_net_threads_under(CUBELESS);
-    test_net_threads_under(JACOBY);
-    test_net_threads_under(CUBEFUL);
+    NetTraining sgd = net_training(0.01f), adam = net_training(0.001f);
+    adam.optimizer = OPT_ADAM;
+    adam.batch = 7;
+    adam.weight_decay = 1e-4f;
+    test_net_threads_under(CUBELESS, &sgd);
+    test_net_threads_under(JACOBY, &sgd);
+    test_net_threads_under(CUBEFUL, &sgd);
+    test_net_threads_under(CUBEFUL, &adam);
 }
 
 static bool always(const Game *g, void *ctx) {
@@ -1225,8 +1323,8 @@ static void test_cube(void) {
 static void test_trainer_cube_under(Rules rules) {
     Rng r = rng_seed(11);
     Net *n = net_new(5, rules, &NET_DEFAULT_SHAPE);
-    NetRates rates = net_rates(0.003f);
-    Trainer *t = trainer_new(n, 2, &rates);
+    NetTraining cfg = net_training(0.003f);
+    Trainer *t = trainer_new(n, 2, &cfg);
     Game g;
     int turned = 0, games = 0;
 
@@ -1281,11 +1379,11 @@ static void test_trainer_cube(void) {
 
     /* Without a cube in the rules the trainer never turns it. */
     Rng r = rng_seed(12);
-    NetRates rates = net_rates(0.003f);
+    NetTraining cfg = net_training(0.003f);
     Game g;
     for (Rules rules = CUBELESS; rules <= DMP; rules++) {
         Net *n = net_new(5, rules, &NET_DEFAULT_SHAPE);
-        Trainer *t = trainer_new(n, 2, &rates);
+        Trainer *t = trainer_new(n, 2, &cfg);
         game_new(&g, &r, rules);
         for (int ply = 0; ply < 500; ply++) {
             if (trainer_ply(t, &g, &r) > 0)
@@ -1301,7 +1399,7 @@ static void test_trainer_cube(void) {
      * the opponent passes before any roll is played. */
     for (int owned = 0; owned < 2; owned++) {
         Net *n = net_new(5, CUBEFUL, &NET_DEFAULT_SHAPE);
-        Trainer *t = trainer_new(n, 1, &rates);
+        Trainer *t = trainer_new(n, 1, &cfg);
         game_new(&g, &r, CUBEFUL);
         GameState *s = &g.state;
         memset(s->checkers, 0, sizeof s->checkers);
@@ -2282,7 +2380,9 @@ static void test_search_one_ply(void) {
     /* As trainer_ply computes its target: the update toward it moves V(t)
      * to exactly what the 1-ply search says. */
     Net *m = net_new(17, JACOBY, &shape);
-    Trainer *tr = trainer_new(m, 1, &(NetRates){{0}});
+    NetTraining still = net_training(0.01f);
+    still.alpha = (NetRates){{0}};
+    Trainer *tr = trainer_new(m, 1, &still);
     Game g = {.rules = JACOBY, .state = t, .dice = {6, 6}, .winner = -1};
     Rng r = rng_seed(1);
     float before = net_value(m, &t);
@@ -2917,6 +3017,7 @@ int main(void) {
     test_net_gradient();
     test_net_update();
     test_net_rates();
+    test_net_optimizers();
     test_net_values();
     test_net_grow();
     test_sextet();
