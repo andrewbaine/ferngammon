@@ -256,6 +256,28 @@ grep -q "the line of g001" "$dir/pbt2.out"
 if sh tools/pbt.sh "$dir/nopop" 2> "$dir/err24"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}pbt: $dir/nopop/pbt.conf: missing" "$dir/err24"
 
+# Net2Net: the loaded net grown wider and deeper plays exactly as it did,
+# trains on from there, and bad growth is refused with its line.
+printf 'load weights %s/tpd/latest.net\nset seed 5\nwiden 64\ndeepen 1\nwiden 64,96\nsave weights %s/grown.net\nset episodes 4\nset threads 2\nset checkpoints %s/grown\ntrain\n' "$dir" "$dir" "$dir" |
+    $fern > "$dir/grow.out"
+grep -q "^${ts}widened: net 64 relu tesauro+derived, 2 games$" "$dir/grow.out"
+grep -q "^${ts}deepened: net 64,64 relu,relu tesauro+derived, 2 games$" "$dir/grow.out"
+grep -q "^${ts}widened: net 64,96 relu,relu tesauro+derived, 2 games$" "$dir/grow.out"
+grep -q "net 64,96 relu,relu tesauro+derived: training to 4 games from 2" "$dir/grow.out"
+grep -q '"hidden": \[64, 96\]' "$dir/grown/config.json"
+printf 'set seed 3\nset threads 2\nmatch %s/tpd/latest.net %s/grown.net 40\n' "$dir" "$dir" | $fern > "$dir/grow.match"
+grep -q "ppg +0.0000  se 0.0000  wins 50.00%" "$dir/grow.match"
+if printf 'widen 64\n' | $fern 2> "$dir/err25"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: nothing to widen: load weights first" "$dir/err25"
+if printf 'load weights %s/tpd/latest.net\nwiden 16\n' "$dir" | $fern > /dev/null 2> "$dir/err26"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: layer 1 is 32 wide; widen cannot narrow it" "$dir/err26"
+if printf 'load weights %s/tpd/latest.net\nwiden 64,64\n' "$dir" | $fern > /dev/null 2> "$dir/err27"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: widen takes a width per hidden layer" "$dir/err27"
+if printf 'load weights %s/tpd/latest.net\ndeepen 2\n' "$dir" | $fern > /dev/null 2> "$dir/err28"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the net has hidden layers 1 to 1" "$dir/err28"
+if printf 'load weights %s/run/9.net\ndeepen 1\n' "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: layer 1 is sigmoid; a layer can be added exactly only after relu" "$dir/err29"
+
 # The encodings by name: tpd is short for tesauro+derived; tesauro trains
 # and records its name; the retired table is refused, as setting and as run.
 printf 'set encoding tpd\nset encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"

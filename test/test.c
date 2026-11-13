@@ -793,6 +793,95 @@ static void test_net_values(void) {
     free(states);
 }
 
+/* The largest difference in value between two nets over the successors of
+ * the start, as a fraction of the largest value. */
+static float net_gap(const Net *a, const Net *b) {
+    GameState s = state_start(P1);
+    expand(&s, e);
+    float gap = 0, top = 0;
+    for (int i = 0; i < e->nstates; i++) {
+        float va = net_value(a, &e->states[i]), vb = net_value(b, &e->states[i]);
+        if (fabsf(va - vb) > gap)
+            gap = fabsf(va - vb);
+        if (fabsf(va) > top)
+            top = fabsf(va);
+    }
+    return gap / (top > 0 ? top : 1);
+}
+
+/* Net2Net: a widened or deepened net computes what it was grown from, and
+ * the copies a widening makes do not stay copies once trained. */
+static void test_net_grow(void) {
+    NetShape mixed = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID},
+                      ENC_TESAURO};
+    NetShape relu = {2, {32, 16}, {ACT_RELU, ACT_RELU}, ENC_TPD};
+    Net *n = net_new(31, CUBELESS, &mixed), *m;
+
+    int wide[] = {64, 48, 80};
+    CHECK(net_widen(n, wide, 7, &m) == NULL);
+    CHECK(m->shape.width[0] == 64 && m->shape.width[2] == 80);
+    CHECK(m->shape.act[0] == ACT_TANH && m->shape.encoding == ENC_TESAURO);
+    CHECK(net_gap(n, m) < 1e-5f);
+
+    /* A new unit starts as an exact copy of one in its layer: the same
+     * bias. Trained, the copy and its source move apart, since each gets
+     * the gradient of its own share of the weights out. */
+    int copies[64], sources = 0;
+    for (int j = 32; j < 64; j++) {
+        copies[j] = -1;
+        for (int i = 0; i < 32; i++)
+            if (m->bias[0][i] == m->bias[0][j])
+                copies[j] = i;
+        sources += copies[j] >= 0;
+    }
+    CHECK(sources == 32);
+    GameState s = state_start(P1);
+    NetRates rates = net_rates(0.01f);
+    for (int i = 0; i < 20; i++)
+        net_update(m, &s, 1.0f, &rates, NULL);
+    int apart = 0;
+    for (int j = 32; j < 64; j++)
+        apart += m->bias[0][j] != m->bias[0][copies[j]];
+    CHECK(apart > 16);
+    net_free(m);
+
+    /* The same widths change nothing; narrower ones are refused. */
+    int same[] = {32, 48, 16};
+    CHECK(net_widen(n, same, 7, &m) == NULL);
+    CHECK(net_equal(n, m));
+    net_free(m);
+    int narrow[] = {32, 32, 16};
+    CHECK(net_widen(n, narrow, 7, &m) != NULL);
+    int odd[] = {40, 48, 16};
+    CHECK(net_widen(n, odd, 7, &m) != NULL);
+
+    /* A layer after relu, in the middle or before the output, is exact. */
+    Net *r = net_new(32, CUBELESS, &relu);
+    for (int after = 1; after <= 2; after++) {
+        CHECK(net_deepen(r, after, &m) == NULL);
+        CHECK(m->shape.layers == 3);
+        CHECK(m->shape.width[after] == relu.width[after - 1]);
+        CHECK(net_gap(r, m) == 0);
+        net_free(m);
+    }
+    /* Not after tanh or sigmoid, nor outside the net. */
+    CHECK(net_deepen(n, 1, &m) != NULL);
+    CHECK(net_deepen(n, 3, &m) != NULL);
+    CHECK(net_deepen(r, 0, &m) != NULL);
+    CHECK(net_deepen(r, 3, &m) != NULL);
+
+    /* Both together, as a ladder: deepen, then widen the new layer. */
+    Net *d;
+    CHECK(net_deepen(r, 2, &d) == NULL);
+    int ladder[] = {64, 48, 32};
+    CHECK(net_widen(d, ladder, 9, &m) == NULL);
+    CHECK(net_gap(r, m) < 1e-5f);
+    net_free(m);
+    net_free(d);
+    net_free(r);
+    net_free(n);
+}
+
 static void test_net_backup(void) {
     GameState s = state_start(P1);
     float *values = malloc(PLAYS_MAX * sizeof *values);
@@ -1480,6 +1569,7 @@ int main(void) {
     test_net_update();
     test_net_rates();
     test_net_values();
+    test_net_grow();
     test_net_backup();
     test_net_threads();
     test_cube();

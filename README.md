@@ -260,6 +260,29 @@ every setting. Run the script again with just the directory to continue an
 interrupted population, or to go on after raising `generations` in its
 `pbt.conf`.
 
+### Growing a net
+
+A big net can be grown from a trained small one rather than trained from
+random weights, as in Net2Net (Chen, Goodfellow and Shlens, 2015). `widen`
+and `deepen` act on the loaded net, and the new net computes what the old
+one did, so a `train` that follows starts where it left off:
+
+    load weights ../runs/tpd128/1000000.net
+    widen 256           # 128 -> 256
+    deepen 1            # 256 -> 256,256
+    set checkpoints ../runs/tpd256x2
+    train
+
+`widen` gives each hidden layer a width at least what it was. A new unit
+copies a unit of its layer, chosen by `seed`, and the copies share its
+weights out in random proportions that sum to 1: the next layer sees the
+same sums to within rounding, and as the shares differ, so do the copies'
+gradients, and training pulls them apart. Any activation is kept. `deepen`
+adds a layer after the hidden layer given, as wide, with identity weights,
+zero biases and relu; that is exact only after a relu layer, so it refuses
+any other. The grown net keeps its game count, and its run records the
+checkpoint it came from as `from`.
+
 ## Checkpoints
 
 A checkpoint is a small header (rules, layer sizes, encoding, games trained) and the

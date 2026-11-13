@@ -76,6 +76,12 @@ static const char HELP[] =
     "                               may start from a net of simpler rules, in\n"
     "                               the order dmp, cubeless, cubeful, jacoby\n"
     "save weights <file>            write the weights\n"
+    "widen <w1,w2,...>              the loaded net with wider hidden layers,\n"
+    "                               computing what it did (Net2Net); seed\n"
+    "                               picks the units that new ones copy\n"
+    "deepen <after>                 the loaded net with a relu layer added\n"
+    "                               after hidden layer <after>, as wide,\n"
+    "                               computing what it did; after relu only\n"
     "train                          TD self-play to episodes; writes config.json,\n"
     "                               latest.net and <games>.net to checkpoints\n"
     "resume <dir>                   continue a run from its directory\n"
@@ -854,6 +860,65 @@ static const char *cmd_load(Session *s, const char *path) {
     return NULL;
 }
 
+static bool parse_long(const char *text, long min, long *out);
+
+/* The loaded net replaced by one grown from it, which a train that follows
+ * starts from: the same rules and encoding, and the same game count, since
+ * it has learned as much. */
+static void grown(Session *s, Net *m, const char *how) {
+    table_use_net(s->table, NULL);
+    net_free(s->net);
+    s->net = m;
+    table_use_net(s->table, s->net);
+    s->layers = m->shape.layers;
+    s->nact = m->shape.layers;
+    for (int k = 0; k < m->shape.layers; k++) {
+        s->width[k] = m->shape.width[k];
+        s->act[k] = m->shape.act[k];
+    }
+    char shape[256];
+    shape_format(&m->shape, shape, sizeof shape);
+    log_line(stdout, "%s: net %s, %llu games", how, shape,
+             (unsigned long long)s->games);
+}
+
+static const char *cmd_widen(Session *s, const char *list) {
+    if (s->net == NULL)
+        return "nothing to widen: load weights first";
+    int width[NET_MAX_LAYERS], count = 0;
+    char copy[256], *save = NULL;
+    if (strlen(list) >= sizeof copy)
+        return "widen list is too long";
+    strcpy(copy, list);
+    for (char *w = strtok_r(copy, ",", &save); w != NULL;
+         w = strtok_r(NULL, ",", &save)) {
+        long v;
+        if (count == NET_MAX_LAYERS || !parse_long(w, 1, &v) ||
+            v > NET_MAX_UNITS)
+            return "widen takes a width per hidden layer";
+        width[count++] = (int)v;
+    }
+    if (count != s->net->shape.layers)
+        return "widen takes a width per hidden layer";
+    Net *m;
+    const char *err = net_widen(s->net, width, s->seed, &m);
+    if (err != NULL)
+        return err;
+    grown(s, m, "widened");
+    return NULL;
+}
+
+static const char *cmd_deepen(Session *s, long after) {
+    if (s->net == NULL)
+        return "nothing to deepen: load weights first";
+    Net *m;
+    const char *err = net_deepen(s->net, (int)after, &m);
+    if (err != NULL)
+        return err;
+    grown(s, m, "deepened");
+    return NULL;
+}
+
 static const char *cmd_save(Session *s, const char *path) {
     static char msg[1200];
     if (s->net == NULL)
@@ -1040,6 +1105,12 @@ static const char *run(Session *s, char *line) {
         return n == 3 && strcmp(words[1], "weights") == 0
                    ? cmd_save(s, words[2])
                    : "usage: save weights <file>";
+    if (strcmp(cmd, "widen") == 0)
+        return n == 2 ? cmd_widen(s, words[1]) : "usage: widen <w1,w2,...>";
+    if (strcmp(cmd, "deepen") == 0)
+        return n == 2 && parse_long(words[1], 1, &a)
+                   ? cmd_deepen(s, a)
+                   : "usage: deepen <after>";
     if (strcmp(cmd, "train") == 0)
         return n == 1 ? cmd_train(s) : "usage: train";
     if (strcmp(cmd, "resume") == 0)

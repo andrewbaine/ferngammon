@@ -174,6 +174,143 @@ bool net_equal(const Net *a, const Net *b) {
            memcmp(a->blob, b->blob, a->nfloats * sizeof(float)) == 0;
 }
 
+/* ---- growing a net ---- */
+
+const char *net_widen(const Net *n, const int width[], uint64_t seed,
+                      Net **out) {
+    static char msg[96];
+    const NetShape *sh = &n->shape;
+    NetShape wide = *sh;
+    for (int k = 0; k < sh->layers; k++) {
+        if (width[k] < sh->width[k]) {
+            snprintf(msg, sizeof msg, "layer %d is %d wide; widen cannot "
+                     "narrow it", k + 1, sh->width[k]);
+            return msg;
+        }
+        wide.width[k] = width[k];
+    }
+    const char *bad = shape_check(&wide);
+    if (bad != NULL)
+        return bad;
+
+    /* For each layer, the unit each new unit copies, and the share of its
+     * source's weights out that each unit takes. */
+    Rng r = rng_seed(seed);
+    int *src[NET_MAX_LAYERS];
+    float *share[NET_MAX_LAYERS];
+    for (int k = 0; k < sh->layers; k++) {
+        int w = sh->width[k], ww = wide.width[k];
+        src[k] = malloc((size_t)ww * sizeof *src[k]);
+        share[k] = malloc((size_t)ww * sizeof *share[k]);
+        float *total = calloc((size_t)w, sizeof *total);
+        if (src[k] == NULL || share[k] == NULL || total == NULL) {
+            log_line(stderr, "out of memory");
+            abort();
+        }
+        for (int j = 0; j < ww; j++)
+            src[k][j] = j < w ? j : (int)rng_below(&r, (uint32_t)w);
+        /* A unit with copies splits its weights out in proportions drawn
+         * from 1/2 to 3/2 and then scaled to sum to 1; one without keeps
+         * them whole. */
+        int *copies = calloc((size_t)w, sizeof *copies);
+        if (copies == NULL)
+            abort();
+        for (int j = 0; j < ww; j++)
+            copies[src[k][j]]++;
+        for (int j = 0; j < ww; j++) {
+            share[k][j] = copies[src[k][j]] == 1
+                              ? 1.0f
+                              : 0.5f + (float)rng_next(&r) / 4294967296.0f;
+            total[src[k][j]] += share[k][j];
+        }
+        for (int j = 0; j < ww; j++)
+            share[k][j] /= total[src[k][j]];
+        free(copies);
+        free(total);
+    }
+
+    Net *m = net_alloc(n->rules, &wide);
+    int rows = net_input_rows(sh);
+    for (int i = 0; i < rows; i++)
+        for (int j = 0; j < wide.width[0]; j++)
+            m->table[(size_t)i * (size_t)wide.width[0] + (size_t)j] =
+                n->table[(size_t)i * (size_t)sh->width[0] +
+                         (size_t)src[0][j]];
+    for (int k = 0; k < sh->layers; k++)
+        for (int j = 0; j < wide.width[k]; j++)
+            m->bias[k][j] = n->bias[k][src[k][j]];
+    for (int k = 1; k < sh->layers; k++)
+        for (int i = 0; i < wide.width[k - 1]; i++)
+            for (int j = 0; j < wide.width[k]; j++)
+                m->weight[k][(size_t)i * (size_t)wide.width[k] + (size_t)j] =
+                    n->weight[k][(size_t)src[k - 1][i] * (size_t)sh->width[k] +
+                                 (size_t)src[k][j]] *
+                    share[k - 1][i];
+    int last = sh->layers - 1;
+    for (int i = 0; i < wide.width[last]; i++)
+        m->output[i] = n->output[src[last][i]] * share[last][i];
+    *m->bias_out = *n->bias_out;
+
+    for (int k = 0; k < sh->layers; k++) {
+        free(src[k]);
+        free(share[k]);
+    }
+    *out = m;
+    return NULL;
+}
+
+const char *net_deepen(const Net *n, int after, Net **out) {
+    static char msg[96];
+    const NetShape *sh = &n->shape;
+    if (after < 1 || after > sh->layers) {
+        snprintf(msg, sizeof msg, "the net has hidden layers 1 to %d",
+                 sh->layers);
+        return msg;
+    }
+    if (sh->act[after - 1] != ACT_RELU) {
+        snprintf(msg, sizeof msg, "layer %d is %s; a layer can be added "
+                 "exactly only after relu", after,
+                 activation_name(sh->act[after - 1]));
+        return msg;
+    }
+    if (sh->layers == NET_MAX_LAYERS)
+        return "between 1 and 8 hidden layers";
+    NetShape deep = *sh;
+    deep.layers++;
+    for (int k = deep.layers - 1; k > after; k--) {
+        deep.width[k] = sh->width[k - 1];
+        deep.act[k] = sh->act[k - 1];
+    }
+    deep.width[after] = sh->width[after - 1];
+    deep.act[after] = ACT_RELU;
+    const char *bad = shape_check(&deep);
+    if (bad != NULL)
+        return bad;
+
+    Net *m = net_alloc(n->rules, &deep);
+    memcpy(m->table, n->table,
+           (size_t)net_input_rows(sh) * (size_t)sh->width[0] * sizeof(float));
+    for (int t = 0; t < deep.layers; t++) {
+        size_t w = (size_t)deep.width[t];
+        if (t == after) {
+            /* net_alloc zeroed the blob: only the diagonal is set. */
+            for (size_t i = 0; i < w; i++)
+                m->weight[t][i * w + i] = 1.0f;
+            continue;
+        }
+        int old = t < after ? t : t - 1;
+        memcpy(m->bias[t], n->bias[old], w * sizeof(float));
+        if (t >= 1)
+            memcpy(m->weight[t], n->weight[old],
+                   (size_t)deep.width[t - 1] * w * sizeof(float));
+    }
+    memcpy(m->output, n->output,
+           (size_t)sh->width[sh->layers - 1] * sizeof(float));
+    *m->bias_out = *n->bias_out;
+    *out = m;
+    return NULL;
+}
+
 /* Version 3 added the encoding. A version 2 file, and a version 3 one with
  * encoding 0, is a net of the retired table encoding, and is refused. */
 typedef struct {

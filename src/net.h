@@ -111,6 +111,26 @@ bool net_equal(const Net *a, const Net *b);
  * available, so at first who owns the cube changes nothing. */
 void net_set_rules(Net *n, Rules rules);
 
+/* Net2Net (Chen, Goodfellow and Shlens, 2015): a bigger net that computes
+ * what n does, so that a big net can be grown from a trained small one
+ * rather than trained from random weights. Each returns NULL and sets *out,
+ * or a message saying why it cannot, and leaves n as it was.
+ *
+ * net_widen gives the hidden layers the widths in width, each at least what
+ * it was. A new unit copies a unit of its layer chosen by seed: the same
+ * weights in, so the same output. Each unit's weights out are shared among
+ * it and its copies in random proportions that sum to 1, so the next layer
+ * sees the same sums to within rounding, and the copies' gradients differ,
+ * so they do not stay copies. Any activation is preserved.
+ *
+ * net_deepen inserts a layer after hidden layer after (1 to layers), as
+ * wide as that layer, with identity weights, zero biases and relu. That is
+ * exact only when the layer before is relu, whose outputs relu leaves as
+ * they are, so other activations are refused. */
+const char *net_widen(const Net *n, const int width[], uint64_t seed,
+                      Net **out);
+const char *net_deepen(const Net *n, int after, Net **out);
+
 /* A checkpoint: the weights, the rules, the shape with its encoding and how
  * many games trained them. Checkpoints of the retired table encoding are
  * refused. The file is written whole and renamed into place, so a crash cannot
