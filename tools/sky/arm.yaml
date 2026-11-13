@@ -1,0 +1,42 @@
+# One arm of a fern experiment as a SkyPilot managed job: tools/sky/arm.sh
+# on a spot VM, recovered on another if the VM is taken away. The run lives
+# in s3://fern-runs, so a new VM resumes it. tools/sky/launch.sh launches
+# one job per run; see it for the environment.
+#
+# x86, so that binaries and timings match the AVX2 laptop the code was
+# tuned on. 4 vCPUs are 2 cores with hyperthreads: fern measures its
+# threads by cores, and THREADS says how many to use.
+name: fern-arm
+
+resources:
+  infra: aws/us-east-2
+  instance_type: c7i.xlarge
+  use_spot: true
+  job_recovery:
+    strategy: EAGER_NEXT_REGION
+    max_restarts_on_errors: 2
+
+workdir: .
+
+envs:
+  EXP: ""
+  RUN: ""
+  SEED: ""
+  PHASES: ""
+  HIDDEN: "256,256"
+  ALPHA: "0.003"
+  THREADS: "4"
+  ENCODING: "tesauro+derived"
+  FROM: ""
+  COMMIT: ""
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  # The workdir is synced without its build/; make builds fern afresh, in
+  # seconds. Scripts lose their executable bit in the sync: run them by sh.
+  sh tools/sky/arm.sh

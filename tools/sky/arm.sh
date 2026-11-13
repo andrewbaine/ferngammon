@@ -1,0 +1,208 @@
+#!/bin/sh
+# One arm of an experiment on a cloud VM: a fern run trained for a budget
+# of hours, in phases of backup, kept in s3://fern-runs/<exp>/<run>/ so that
+# a spot VM taken away resumes where it was. tools/sky/arm.yaml runs it and
+# tools/sky/launch.sh launches that. It runs on a Mac too, for testing.
+#
+# The environment says what to train:
+#
+#   EXP, RUN   where the run lives: $BUCKET/$EXP/$RUN
+#   SEED       the run's seed: its starting weights and dice
+#   PHASES     backup:seconds ..., as "sampled:13500 sextet:27000
+#              bellman:13500"; the budget is their sum
+#   HIDDEN, ALPHA, THREADS, ENCODING   as fern's settings
+#   FROM       optional: a net in the bucket to start from, as
+#              reference/tpd128-1000000.net
+#
+# The fern run is $RUN/run, with config.json and the checkpoints. Beside it:
+#
+#   timeline.tsv  each checkpoint's games against the training seconds at
+#                 which it was written, and the backup then: what comparing
+#                 runs at equal hours needs
+#   elapsed       training seconds so far
+#   train.log     fern's output; machines, each VM the run was on; commit
+#
+# A VM taken away loses what it trained since its last checkpoint, and that
+# time is not counted: a restart takes its training time from the
+# timeline's row for the newest checkpoint, not from the elapsed it last
+# synced.
+set -eu
+
+: "${EXP:?}" "${RUN:?}" "${SEED:?}" "${PHASES:?}"
+BUCKET=${BUCKET:-s3://fern-runs}
+HIDDEN=${HIDDEN:-256,256}
+ALPHA=${ALPHA:-0.003}
+THREADS=${THREADS:-4}
+ENCODING=${ENCODING:-tesauro+derived}
+EVERY=${EVERY:-10000}
+REMOTE=$BUCKET/$EXP/$RUN
+D=${WORK:-$HOME/fern-run}/$RUN
+R=$D/run
+FERN=$PWD/build/fern
+CPUS=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+
+stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+say() { echo "$(stamp) $RUN: $*"; }
+
+sync_up() {
+    aws s3 sync "$D/" "$REMOTE/" --exclude '*.tmp' --only-show-errors ||
+        say "sync to $REMOTE failed"
+}
+
+# The backup of the phase at elapsed seconds and the second it ends, or
+# "done" past the last.
+phase_at() {
+    end=0
+    for p in $PHASES; do
+        end=$((end + ${p#*:}))
+        if [ "$1" -lt "$end" ]; then
+            echo "${p%%:*} $end"
+            return
+        fi
+    done
+    echo "done $end"
+}
+
+newest() {
+    ls "$R" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.net$/\1/p' | sort -n |
+        tail -n 1
+}
+
+# Appends the newest checkpoint to the timeline if it is not there yet.
+note() {
+    g=$(newest)
+    [ -n "$g" ] || return 0
+    last=$(tail -n 1 "$D/timeline.tsv" | cut -f 2)
+    [ "$g" = "$last" ] ||
+        printf '%s\t%s\t%s\n' "$1" "$g" "$2" >> "$D/timeline.tsv"
+}
+
+set_elapsed() {
+    echo "$1" > "$D/elapsed.tmp" && mv "$D/elapsed.tmp" "$D/elapsed"
+}
+
+# While fern trains: the training time and the timeline every 30 seconds,
+# and a sync every 5 minutes.
+ticker() {
+    n=0
+    while sleep 30; do
+        e=$(($1 + $(date +%s) - $2))
+        set_elapsed "$e"
+        note "$e" "$3"
+        n=$((n + 1))
+        [ $((n % 10)) -ne 0 ] || sync_up
+    done
+}
+
+# config.json with the backup of this phase. fern writes "backup" only when
+# it is not bellman, and resume takes it from the file.
+set_backup() {
+    awk -v b="$1" '
+        /"backup":/ { next }
+        { line[n++] = $0 }
+        END {
+            for (i = 0; i < n - 1; i++) {
+                l = line[i]
+                if (i == n - 2) {
+                    sub(/,$/, "", l)
+                    if (b != "bellman")
+                        l = l ","
+                }
+                print l
+            }
+            if (b != "bellman")
+                printf "  \"backup\": \"%s\"\n", b
+            print line[n - 1]
+        }' "$R/config.json" > "$R/config.tmp"
+    mv "$R/config.tmp" "$R/config.json"
+}
+
+make -j"$CPUS" build/fern > /dev/null
+"$FERN" --exec moves 4HPwATDgc/ABMA 3 1 | grep -q '^8/5 6/5$' ||
+    { say "fern does not work here"; exit 1; }
+
+mkdir -p "$D"
+aws s3 sync "$REMOTE/" "$D/" --only-show-errors
+if [ -f "$D/done" ]; then
+    say "already done"
+    exit 0
+fi
+[ -f "$D/commit" ] || echo "${COMMIT:-unknown}" > "$D/commit"
+[ -f "$D/timeline.tsv" ] || printf 'elapsed\tgames\tbackup\n' > "$D/timeline.tsv"
+echo "$(stamp) $(uname -m), $CPUS cpus, $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2)" >> "$D/machines"
+
+# A run with no config.json never wrote its first checkpoint: start over.
+if [ ! -f "$R/config.json" ]; then
+    rm -rf "$R"
+    set_elapsed 0
+else
+    # The newest checkpoint may be younger than the timeline's last row,
+    # written in the seconds before the VM went: it is then counted at that
+    # row's time, a little short, which favours no arm.
+    g=$(newest)
+    e=$(awk -F '\t' -v g="$g" 'NR > 1 && $2 + 0 <= g + 0 { e = $1 }
+                               END { print e + 0 }' "$D/timeline.tsv")
+    set_elapsed "$e"
+fi
+say "from $(cat "$D/elapsed") s of $PHASES"
+
+while :; do
+    e=$(cat "$D/elapsed")
+    set -- $(phase_at "$e")
+    backup=$1
+    end=$2
+    [ "$backup" != done ] || break
+    left=$((end - e))
+
+    if [ -f "$R/config.json" ]; then
+        set_backup "$backup"
+        printf 'set threads %s\nresume %s\n' "$THREADS" "$R" > "$D/next.tmp"
+    else
+        {
+            if [ -n "${FROM:-}" ]; then
+                aws s3 cp "$BUCKET/$FROM" "$D/from.tmp" --only-show-errors
+                echo "load weights $D/from.tmp"
+            else
+                echo "set hidden $HIDDEN"
+                echo "set activation relu"
+                echo "set encoding $ENCODING"
+            fi
+            echo "set alpha $ALPHA"
+            echo "set backup $backup"
+            echo "set episodes 1000000000"
+            echo "set checkpoint-every $EVERY"
+            echo "set threads $THREADS"
+            echo "set seed $SEED"
+            echo "set checkpoints $R"
+            echo "train"
+        } > "$D/next.tmp"
+    fi
+    say "$backup for $left s"
+
+    # fern checkpoints and stops on SIGTERM, which timeout sends at the end
+    # of the phase: status 124.
+    start=$(date +%s)
+    ticker "$e" "$start" "$backup" &
+    tick=$!
+    status=0
+    timeout -s TERM -k 600 "$left" "$FERN" "$D/next.tmp" >> "$D/train.log" 2>&1 ||
+        status=$?
+    kill "$tick" 2>/dev/null || :
+    wait "$tick" 2>/dev/null || :
+    e=$((e + $(date +%s) - start))
+    set_elapsed "$e"
+    note "$e" "$backup"
+    sync_up
+
+    case $status in
+    0 | 124) ;;
+    *)
+        tail -n 3 "$D/train.log"
+        say "fern stopped with status $status"
+        exit 1
+        ;;
+    esac
+done
+stamp > "$D/done"
+sync_up
+say "done: $(newest) games in $(cat "$D/elapsed") s"

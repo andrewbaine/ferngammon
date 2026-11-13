@@ -1,0 +1,46 @@
+#!/bin/sh
+# Launches an experiment's runs as SkyPilot managed jobs, one per run: each
+# run of the experiment file, with the file's shared settings.
+#
+#   tools/sky/launch.sh jobs/sky/schedule256.sh [run ...]
+#
+# The file is sh that sets EXP, the shared settings (HIDDEN, ALPHA, THREADS,
+# ENCODING, FROM), and RUNS, one "name seed phases" per line. Naming runs
+# launches only those. A run already done in the bucket is skipped by
+# arm.sh itself, so launching again is safe.
+#
+# Runs from the worktree's top level, with the worktree clean and its
+# commit recorded in each run, so that what trained can be found again.
+# SkyPilot uploads the worktree through fern-runs/sky-tmp rather than
+# making a bucket per job.
+set -eu
+[ $# -ge 1 ] || { echo "usage: tools/sky/launch.sh <experiment> [run ...]" >&2; exit 2; }
+exp_file=$1
+shift
+[ -f "$exp_file" ] || { echo "$exp_file: no such file" >&2; exit 1; }
+
+PATH=$HOME/.skypilot_env/bin:$PATH
+command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
+[ -z "$(git status --porcelain)" ] ||
+    { echo "commit first: the runs record the commit they trained" >&2; exit 1; }
+COMMIT=$(git rev-parse --short HEAD)
+
+HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro+derived FROM=
+. "./$exp_file"
+: "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
+
+echo "$RUNS" | while read -r name seed phases; do
+    [ -n "$name" ] || continue
+    if [ $# -gt 0 ]; then
+        want=false
+        for r in "$@"; do [ "$r" = "$name" ] && want=true; done
+        $want || continue
+    fi
+    echo "launching $EXP/$name: seed $seed, $phases"
+    sky jobs launch -y -d -n "fern-$EXP-$name" tools/sky/arm.yaml \
+        --config jobs.bucket=s3://fern-runs/sky-tmp \
+        --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
+        --env PHASES="$phases" --env HIDDEN="$HIDDEN" --env ALPHA="$ALPHA" \
+        --env THREADS="$THREADS" --env ENCODING="$ENCODING" \
+        --env FROM="$FROM" --env COMMIT="$COMMIT" < /dev/null
+done
