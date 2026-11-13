@@ -1,7 +1,7 @@
 # Does speedy's schedule beat the full backup at equal hours?
 #
 # A fresh 256,256 relu net, tesauro+derived, cubeless with gammons, alpha
-# 0.003, three seeds per arm, each run on its own c7i.xlarge (4 threads)
+# 0.003, three seeds per arm, each run on its own c7i.2xlarge (4 threads)
 # for 15 hours of training:
 #
 #   bell   bellman for all 15 hours: what fern has always done

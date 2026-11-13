@@ -39,7 +39,7 @@ REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-run}/$RUN
 R=$D/run
 FERN=$PWD/build/fern
-CPUS=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+CPUS=$(nproc --all 2>/dev/null || sysctl -n hw.ncpu)
 
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 say() { echo "$(stamp) $RUN: $*"; }

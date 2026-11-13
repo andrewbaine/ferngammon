@@ -4,13 +4,14 @@
 # one job per run; see it for the environment.
 #
 # x86, so that binaries and timings match the AVX2 laptop the code was
-# tuned on. 4 vCPUs are 2 cores with hyperthreads: fern measures its
-# threads by cores, and THREADS says how many to use.
+# tuned on. A c7i.2xlarge is 4 cores with two hyperthreads each; measured
+# on one (Xeon 8488C), 256,256 trains fastest on 4 threads, by every
+# backup, and slower on 8: bellman 1,561 plies/s at 4, 1,335 at 8.
 name: fern-arm
 
 resources:
   infra: aws/us-east-2
-  instance_type: c7i.xlarge
+  instance_type: c7i.2xlarge
   use_spot: true
   job_recovery:
     strategy: EAGER_NEXT_REGION
