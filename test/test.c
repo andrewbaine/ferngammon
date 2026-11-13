@@ -1284,14 +1284,34 @@ static void test_trainer_cube(void) {
     for (Rules rules = CUBELESS; rules <= DMP; rules++) {
         Net *n = net_new(5, rules, &NET_DEFAULT_SHAPE);
         Trainer *t = trainer_new(n, 2, &rates);
-        n = net_new(5, rules, &NET_DEFAULT_SHAPE);
-        t = trainer_new(n, 2, &rates);
         game_new(&g, &r, rules);
         for (int ply = 0; ply < 500; ply++) {
             if (trainer_ply(t, &g, &r) > 0)
                 game_new(&g, &r, rules);
             CHECK(g.state.cube_turns == 0 && g.state.cube == CUBE_CENTERED);
         }
+        trainer_free(t);
+        net_free(n);
+    }
+
+    /* A last checker on the 6 point against 14 on the opponent's ace: the
+     * game is all but won, so the trainer doubles, centred or owned, and
+     * the opponent passes before any roll is played. */
+    for (int owned = 0; owned < 2; owned++) {
+        Net *n = net_new(5, CUBEFUL, &NET_DEFAULT_SHAPE);
+        Trainer *t = trainer_new(n, 1, &rates);
+        game_new(&g, &r, CUBEFUL);
+        GameState *s = &g.state;
+        memset(s->checkers, 0, sizeof s->checkers);
+        s->checkers[6] = 1;
+        s->checkers[24] = -14;
+        s->cube = owned ? (int8_t)s->turn : CUBE_CENTERED;
+        s->cube_turns = (uint8_t)owned;
+        s->can_double = true;
+        GameState before = *s;
+        CHECK(trainer_ply(t, &g, &r) == 1 << owned);
+        CHECK(g.winner == before.turn && g.points == 1 << owned);
+        CHECK(memcmp(&g.state, &before, sizeof before) == 0);
         trainer_free(t);
         net_free(n);
     }

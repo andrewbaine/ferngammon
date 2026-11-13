@@ -307,6 +307,97 @@ sed '/"encoding"/d' "$dir/tes/config.json" > "$dir/oldtable/config.json"
 if $fern --exec resume "$dir/oldtable" 2> "$dir/err17"; then echo "expected an error"; exit 1; fi
 grep -q "encoding: the table encoding is retired; start a new run" "$dir/err17"
 
+# The rest of gnubg's game commands: before a game, setting the dice and the
+# cube, the cube's refusals, a computer that takes and then a human that
+# drops, the players, and beavers.
+printf 'take\ndrop\nplay\nend\nend game\nset dice 3 1\nset cube value 2\nshow dice\nshow turn\nset seed 4\nset cube use on\nset player 1 name you\nset player 0 human\nnew game\nset turn 1\nshow dice\nset dice 7\nset dice 2 1\nshow dice\nset turn 1\nset cube owner 0\ndouble\nset cube value 3\nset cube owner nobody\nset cube owner you\nset cube value 4096\nset turn you\nshow cube\ndouble\nset cube centre\nset cube value 1\nset turn 1\ndouble\nredouble\nset dice 21\nroll\nplay\nset player 0 fern\nplay\nset player 0 human\nset turn 0\ndouble\ndrop\nshow player\nset beavers 1\nset beavers 0\nshow beavers\nset player both name x\nset player both bogus\nset player 1 name fern\nset player both fern\n' |
+    $fern > "$dir/game5"
+grep -q "^The cube must have been offered before you can take it.$" "$dir/game5"
+grep -q "^The cube must have been offered before you can drop it.$" "$dir/game5"
+grep -q "^usage: end game$" "$dir/game5"
+[ "$(grep -c "^No game in progress (type \`new game' to start one).$" "$dir/game5")" -eq 2 ]
+grep -q "^There must be a game in progress to set the dice.$" "$dir/game5"
+grep -q "^There must be a game in progress to set the cube.$" "$dir/game5"
+grep -q "^No game in progress.$" "$dir/game5"
+grep -q "^No game is being played.$" "$dir/game5"
+grep -q "^Moves for fern must now be entered manually.$" "$dir/game5"
+grep -q "^you has not rolled the dice.$" "$dir/game5"
+grep -q "^You must specify two numbers from 1 to 6 for the dice.$" "$dir/game5"
+grep -q "^The dice have been set to 2 and 1.$" "$dir/game5"
+grep -q "^you has rolled 2 and 1.$" "$dir/game5"
+grep -q "^fern now owns the cube.$" "$dir/game5"
+grep -q "^You do not own the cube.$" "$dir/game5"
+grep -q "^You must specify a legal cube value (see \`help set cube value').$" "$dir/game5"
+grep -q "^Unknown player \`nobody'$" "$dir/game5"
+grep -q "^you now owns the cube.$" "$dir/game5"
+grep -q "^The cube has been set to 4096.$" "$dir/game5"
+grep -q "^The cube is at 4096, and is owned by you.$" "$dir/game5"
+grep -q "^The cube is already at its highest supported value ; you can't double any more.$" "$dir/game5"
+grep -q "^The cube has been centred.$" "$dir/game5"
+grep -q "^Beavers are disabled (see \`help set beavers').$" "$dir/game5"
+[ "$(grep -c "^Please wait for fern to consider the cube before moving.$" "$dir/game5")" -eq 2 ]
+grep -q "^It's not the computer's turn to play.$" "$dir/game5"
+grep -q "^fern accepts the cube at 2.$" "$dir/game5"
+grep -q "^fern doubles.$" "$dir/game5"
+grep -q "^you refuses the cube and gives up 2 points.$" "$dir/game5"
+grep -q "^fern wins a single game and 2 points.$" "$dir/game5"
+grep -q "^  Type: human$" "$dir/game5"
+grep -q "^fern does not allow beavers.$" "$dir/game5"
+[ "$(grep -c "^No beavers allowed in money sessions.$" "$dir/game5")" -eq 2 ]
+grep -q "^You must specify two player names.$" "$dir/game5"
+grep -q "^usage: set player <player> human|fern|name <name>$" "$dir/game5"
+grep -q "^\`fern' is not a valid name.$" "$dir/game5"
+grep -q "^Moves for you will now be played by fern.$" "$dir/game5"
+# end game: the computer plays both sides to the finish. A cube hint with a
+# net of the game's rules, on the centred cube and on an owned one.
+printf 'load weights %s/9.net\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nhint\nset cube owner 1\nhint\nend game\n' "$run" |
+    $fern > "$dir/game6"
+grep -q "^Cube analysis$" "$dir/game6"
+grep -q "^1\. No double  *[-+][0-9.]*$" "$dir/game6"
+grep -q "^[23]\. Double, take  *[-+][0-9.]*  ([-+][0-9.]*)$" "$dir/game6"
+grep -q "^[23]\. Redouble, pass  *+1.000  ([-+][0-9.]*)$" "$dir/game6"
+grep -q "^Proper cube action: " "$dir/game6"
+grep -q " wins a .* point.*\.$" "$dir/game6"
+grep -q "^The score (after 1 game) is: " "$dir/game6"
+
+# With the game all but won, the net doubles and the human drops; then the
+# human doubles and the net drops.
+printf 'load weights %s/9.net\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nset turn 0\nset board /z8AAAAQAAAAAA\nplay\nhint\ndrop\nset turn 1\nset board /z8AAAAQAAAAAA\ndouble\n' "$run" |
+    $fern > "$dir/game7"
+grep -q "^fern doubles.$" "$dir/game7"
+grep -q "^Proper cube action: Double, pass$" "$dir/game7"
+grep -q "^you refuses the cube and gives up 1 point.$" "$dir/game7"
+grep -q "^you doubles.$" "$dir/game7"
+grep -q "^fern refuses the cube and gives up 1 point.$" "$dir/game7"
+grep -q "^The score (after 2 games) is: fern 1, you 1 " "$dir/game7"
+# Refusals of move, set board, set turn, hint and the cube without it.
+printf 'set board x\nset turn 1\nset seed 4\nset player 1 name you\nnew game\nmove\nmove 24/1\nset board\nset board x\nset board AAAAAAAAAAAAAA\nset turn\nset turn nobody\nshow turn\nhint 0\nhint 1 2\ndouble\nset cube value 2\nshow cube\n' |
+    $fern > "$dir/game8"
+grep -q "^There must be a game in progress to set the board.$" "$dir/game8"
+grep -q "^There must be a game in progress to set a player on roll.$" "$dir/game8"
+grep -q "^You must specify a move (type \`help move' for instructions).$" "$dir/game8"
+grep -q "^Illegal or unparsable move.$" "$dir/game8"
+grep -q "^You must specify a position (see \`help set board').$" "$dir/game8"
+[ "$(grep -c "^Illegal position.$" "$dir/game8")" -eq 2 ]
+grep -q "^Which player do you want to set on roll?$" "$dir/game8"
+grep -q "^Unknown player \`nobody'$" "$dir/game8"
+grep -q "^you is on move.$" "$dir/game8"
+[ "$(grep -c "^usage: hint \[count\]$" "$dir/game8")" -eq 2 ]
+[ "$(grep -c "^The cube is not in use (see \`set cube use').$" "$dir/game8")" -eq 2 ]
+grep -q "^The cube is not in use.$" "$dir/game8"
+
+# selfplay and bench report what they ran; bad counts are refused.
+printf 'set seed 3\nselfplay 10\nset cube use on\nselfplay 10\nset hidden 16\nbench 1 5\n' | $fern > "$dir/self"
+grep -q "^${ts}cubeless, seed 3, 10 games in " "$dir/self"
+grep -q "^${ts}cubeful, seed 3, 10 games in " "$dir/self"
+grep -q "^dropped  *[0-9.]*%$" "$dir/self"
+grep -q "^plies/game  *[0-9.]*$" "$dir/self"
+grep -q "^${ts}cubeful, .*1 threads: [0-9.]* us/ply" "$dir/self"
+if printf 'selfplay 0\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: selfplay <games>" "$dir/err30"
+if printf 'bench 0\n' | $fern 2> "$dir/err31"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: bench <threads> \[plies\]" "$dir/err31"
+
 # A whole game, X's plays from a file. Borne-off checkers sit in a tray
 # right of the board, in rows of 3 filled from the border outwards.
 (printf 'set seed 7\nset player 1 name you\nnew game\n'; cat test/data/game-seed7.plays) | $fern > "$dir/game3"
