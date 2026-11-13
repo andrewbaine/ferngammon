@@ -706,12 +706,15 @@ new format, and comment lines that say what the records mean.
 A sample file's record comment:
 
 ```
+#
 # Records, one decision a line, from the side of the player on roll (the
-# mover); cube is the cube's location: c centred, m mover's, o opponent's.
+# mover); cube is the cube's location: c centred, m mover's, o
+# opponent's.
 # c <id> <cube> <weight> <action>
 #   a cube decision; action is what the sampler did: nd, dt or dp.
 # m <id> <cube> <dice> <weight> <legal> <cand>...
-#   a move decision; candidates are positions' IDs, in the net's order.
+#   a move decision; candidates are positions' IDs, in the net's
+#   order.
 end
 ```
 
@@ -719,15 +722,16 @@ A benchmark's header, in full:
 
 ```
 fernbm 1
-# A fern rollout benchmark: hard decisions from self-play by one net, each
-# rolled out. docs/rollouts.md in ferngammon describes the format.
+# A fern rollout benchmark, or the sample of decisions it is made from:
+# hard decisions from self-play by one net. docs/rollouts.md in
+# ferngammon describes the format.
 #
 # The net. Rollouts play under its rules, and equities are in its units.
 net.file                 ../runs/jacoby128/2000000.net
 net.hash                 9f3c0a1be4d27755
 net.games                2000000
 net.rules                jacoby
-net.encoding             tpd
+net.encoding             tesauro+derived
 net.hidden               128,64
 net.activation           relu
 #

@@ -1,5 +1,6 @@
 /* Self-contained tests. The golden constants below were captured from a build
  * whose move generator had just been checked against gnubg's GenerateMoves. */
+#define _POSIX_C_SOURCE 200809L
 #include <stddef.h>
 #include <errno.h>
 #include <math.h>
@@ -8,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "bench.h"
 #include "expand.h"
 #include "net.h"
 #include "game.h"
@@ -1695,6 +1697,432 @@ static void test_net_player(void) {
     expansion_free(scratch);
 }
 
+/* ---- rollout benchmark files ---- */
+
+/* A sample header, as a sampler would fill it in. */
+static BenchHeader bench_header(Rules rules) {
+    BenchHeader h = {0};
+    strcpy(h.net_file, "../runs/x/1000.net");
+    h.net_hash = 0x9f3c0a1be4d27755ULL;
+    h.net_games = 1000;
+    h.rules = rules;
+    h.shape = (NetShape){2, {128, 64}, {ACT_RELU, ACT_TANH}, ENC_TPD};
+    h.ply = 2;
+    h.play_candidates = 8;
+    h.play_delta = 0.16;
+    h.candidates = 8;
+    h.delta = 0.16;
+    h.cube_delta = 0.16;
+    h.sample_seed = 7;
+    h.games = 3;
+    h.plies = 150;
+    return h;
+}
+
+/* Adds the rollout part. */
+static void bench_roll(BenchHeader *h) {
+    h->rolled = true;
+    h->sample_hash = 0x51c2e07d9a83f610ULL;
+    h->rollout_games = 2 * BENCH_BLOCK;
+    h->vr = true;
+    h->truncate = 11;
+    h->rollout_seed = 8;
+    h->build_lanes = 16;
+    strcpy(h->build_cc, "gcc 13.2.0");
+    strcpy(h->build_cpu, "Intel(R) Xeon(R) Platinum 8488C");
+    h->build = bench_build_hash(16, h->build_cc, h->build_cpu);
+}
+
+/* Writes a file to a string: the header, then n records. */
+static char *bench_text(const BenchHeader *h, BenchRecord *const *recs,
+                        int n) {
+    char *buf = NULL;
+    size_t len = 0;
+    FILE *f = open_memstream(&buf, &len);
+    bench_write_header(f, h);
+    for (int i = 0; i < n; i++)
+        bench_write_record(f, recs[i]);
+    fclose(f);
+    return buf;
+}
+
+/* Reads a whole file from a string. Returns true if it is good, else puts
+ * the error in err. Each record is checked against want, when given. */
+static bool bench_parse(const char *text, BenchHeader *h, char *err,
+                        BenchRecord *const *want, int nwant) {
+    /* fmemopen refuses an empty buffer on some systems. */
+    FILE *f = tmpfile();
+    fputs(text, f);
+    rewind(f);
+    BenchReader r;
+    bench_reader_init(&r, f);
+    BenchRecord *rec = bench_record_new();
+    bool ok = bench_read_header(&r, h, err, 256);
+    int got = 0;
+    while (ok) {
+        int k = bench_read_record(&r, h, rec, err, 256);
+        if (k < 0)
+            ok = false;
+        if (k <= 0)
+            break;
+        if (want != NULL && got < nwant) {
+            const BenchRecord *w = want[got];
+            CHECK(rec->type == w->type && state_equal(&rec->state, &w->state));
+            CHECK(rec->weight == w->weight && rec->ncand == w->ncand);
+            for (int i = 0; i < rec->ncand && i < w->ncand; i++) {
+                CHECK(state_equal(&rec->cand[i], &w->cand[i]));
+                if (w->rolled)
+                    CHECK(fabs(rec->value[i] - w->value[i]) < 5e-7 &&
+                          fabs(rec->se[i] - w->se[i]) < 5e-7);
+            }
+            if (w->type == BENCH_CUBE && w->rolled)
+                CHECK(fabs(rec->nd - w->nd) < 5e-7 &&
+                      fabs(rec->dt - w->dt) < 5e-7 &&
+                      fabs(rec->diff_se - w->diff_se) < 5e-7);
+        }
+        got++;
+    }
+    if (ok)
+        ok = bench_reader_finish(&r, h, err, 256);
+    bench_record_free(rec);
+    bench_reader_free(&r);
+    fclose(f);
+    return ok;
+}
+
+/* text with the first occurrence of from replaced by to. */
+static char *bench_edit(const char *text, const char *from, const char *to) {
+    const char *at = strstr(text, from);
+    if (at == NULL) {
+        printf("bench_edit: no \"%s\"\n", from);
+        failures++;
+        return strdup(text);
+    }
+    size_t n = strlen(text) - strlen(from) + strlen(to) + 1;
+    char *out = malloc(n);
+    size_t pre = (size_t)(at - text);
+    memcpy(out, text, pre);
+    strcpy(out + pre, to);
+    strcat(out, at + strlen(from));
+    return out;
+}
+
+/* The edited text must be refused with an error containing want. */
+static void bench_refuses(int line, const char *text, const char *from,
+                          const char *to, const char *want) {
+    char *bad = bench_edit(text, from, to);
+    BenchHeader h;
+    char err[256] = "";
+    bool ok = bench_parse(bad, &h, err, NULL, 0);
+    bench_header_free(&h);
+    checks++;
+    if (ok || strstr(err, want) == NULL) {
+        failures++;
+        printf("%s:%d: replacing \"%s\" with \"%s\": want an error with "
+               "\"%s\", got %s\"%s\"\n", __FILE__, line, from, to, want,
+               ok ? "success " : "", err);
+    }
+    free(bad);
+}
+#define REFUSES(text, from, to, want) bench_refuses(__LINE__, text, from, to, want)
+
+static void test_bench_hashes(void) {
+    /* FNV-1a 64's published test vectors. */
+    CHECK(bench_fnv1a(BENCH_FNV_OFFSET, "", 0) == 0xcbf29ce484222325ULL);
+    CHECK(bench_fnv1a(BENCH_FNV_OFFSET, "a", 1) == 0xaf63dc4c8601ec8cULL);
+    CHECK(bench_fnv1a(BENCH_FNV_OFFSET, "foobar", 6) == 0x85944171f73967e8ULL);
+    CHECK(bench_build_hash(16, "gcc 13.2.0", "Intel(R) Xeon(R) Platinum 8488C")
+          == 0x8ae7d61b1b5d2746ULL);
+
+    char path[] = "/tmp/fern-test-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0 && write(fd, "foobar", 6) == 6);
+    close(fd);
+    uint64_t hash = 0;
+    CHECK(bench_file_hash(path, &hash) && hash == 0x85944171f73967e8ULL);
+    unlink(path);
+    CHECK(!bench_file_hash(path, &hash));
+
+    /* A decision's key is the hash of its leading fields as written. */
+    BenchRecord *r = bench_record_new();
+    r->type = BENCH_MOVE;
+    r->state = state_start(P1);
+    r->dice[0] = 3;
+    r->dice[1] = 1;
+    const char *text = "m 4HPwATDgc/ABMA c 31";
+    CHECK(bench_decision_key(r) ==
+          bench_fnv1a(BENCH_FNV_OFFSET, text, strlen(text)));
+    uint64_t move = bench_decision_key(r);
+    r->type = BENCH_CUBE;
+    CHECK(bench_decision_key(r) != move);
+    bench_record_free(r);
+}
+
+/* A move decision of the opening 31 with candidates i of plays, and a cube
+ * decision of a position after it. */
+static void bench_records(BenchRecord *move, BenchRecord *cube, bool rolled,
+                          Rules rules) {
+    GameState s = state_start(P1);
+    s.can_double = false;
+    int roll = roll_index(3, 1);
+    expand_roll(&s, roll, single);
+    move->type = BENCH_MOVE;
+    move->state = s;
+    move->dice[0] = 3;
+    move->dice[1] = 1;
+    move->weight = 2;
+    move->legal = roll_plays(single, roll);
+    move->ncand = 3;
+    for (int i = 0; i < 3; i++) {
+        move->cand[i] = *roll_state(single, roll, 10 - 4 * i);
+        move->value[i] = i == 0 ? 0.1523 : 0.03 * i;
+        move->se[i] = 0.001 * (i + 1);
+    }
+    move->rolled = rolled;
+
+    /* Rebuilt as a reader rebuilds it: the mover is P1. */
+    char id[STATE_ID_LEN + 1];
+    GameState after;
+    state_to_id(roll_state(single, roll, 10), id);
+    CHECK(state_from_id(id, &after));
+    if (rules_has_cube(rules))
+        after.cube = after.turn; /* the mover's */
+    cube->type = BENCH_CUBE;
+    cube->state = after;
+    cube->weight = 1;
+    cube->action = BENCH_DT;
+    cube->rolled = rolled;
+    cube->nd = 0.4123;
+    cube->nd_se = 0.0021;
+    cube->dt = 0.3815;
+    cube->dt_se = 0.0037;
+    cube->diff_se = 0.0019;
+}
+
+static void test_bench_round_trip(void) {
+    BenchRecord *move = bench_record_new(), *cube = bench_record_new();
+    char err[256] = "";
+
+    /* A dmp sample file: move decisions only. */
+    BenchHeader h = bench_header(DMP), back;
+    bench_records(move, cube, false, DMP);
+    h.move_met = 40;
+    h.move_kept = 2;
+    h.records = 1;
+    BenchRecord *recs[] = {move, cube};
+    char *text = bench_text(&h, recs, 1);
+    CHECK(strncmp(text, "fernbm 1\n#", 10) == 0);
+    CHECK(strstr(text, "\nsample.cube-delta        0.160000\n") != NULL);
+    CHECK(strstr(text, "rollout.") == NULL);
+    CHECK(strstr(text, "action is what the sampler did") != NULL);
+    CHECK(bench_parse(text, &back, err, recs, 1));
+    CHECK(!back.rolled && back.rules == DMP && back.net_hash == h.net_hash);
+    CHECK(back.shape.layers == 2 && back.shape.width[1] == 64 &&
+          back.shape.act[1] == ACT_TANH && back.shape.encoding == ENC_TPD);
+    CHECK(strcmp(back.net_file, h.net_file) == 0 && back.games == 3);
+    /* Written again from what was read, the file is the same. */
+    char *again = bench_text(&back, recs, 1);
+    CHECK(strcmp(again, text) == 0);
+    bench_header_free(&back);
+    free(again);
+    free(text);
+
+    /* A jacoby benchmark with both kinds, as a shard. */
+    h = bench_header(JACOBY);
+    bench_records(move, cube, true, JACOBY);
+    h.cube_met = 30;
+    h.cube_kept = 1;
+    h.move_met = 40;
+    h.move_kept = 2;
+    h.records = 3; /* shard 1/2 holds record 1 only */
+    bench_roll(&h);
+    h.shard = 1;
+    h.shards = 2;
+    text = bench_text(&h, recs, 1);
+    CHECK(strstr(text, "\nrollout.truncate         11\n") != NULL);
+    CHECK(strstr(text, "\nrollout.shard            1/2\n") != NULL);
+    CHECK(strstr(text, "double when min(dt, 1) > nd") != NULL);
+    CHECK(strstr(text, "action is what the sampler did") == NULL);
+    CHECK(bench_parse(text, &back, err, recs, 1));
+    CHECK(back.rolled && back.truncate == 11 && back.vr &&
+          back.rollout_games == 2592 && back.shard == 1 && back.shards == 2);
+    CHECK(strcmp(back.build_cpu, h.build_cpu) == 0);
+    bench_header_free(&back);
+    free(text);
+
+    /* The whole file, both records, unsharded and not truncated. */
+    h.shards = 0;
+    h.records = 2;
+    h.cube_kept = 1;
+    h.truncate = 0;
+    text = bench_text(&h, recs, 2);
+    CHECK(strstr(text, "\nrollout.truncate         off\n") != NULL);
+    CHECK(strstr(text, "rollout.shard") == NULL);
+    CHECK(bench_parse(text, &back, err, recs, 2));
+    if (err[0] != '\0')
+        printf("  %s\n", err);
+    CHECK(back.truncate == 0 && back.shards == 0);
+
+    /* The benchmark copies its sample's part byte for byte, comments and
+     * padding included, and its own records' comment follows. */
+    char *sample = bench_edit(text, "fernbm 1\n#", "fernbm 1\n# extra\n#");
+    sample = bench_edit(sample, "sample.seed              7",
+                        "sample.seed     7");
+    BenchHeader s;
+    CHECK(bench_parse(sample, &s, err, NULL, 0));
+    CHECK(strstr(s.sample_part, "# extra\n") != NULL &&
+          strstr(s.sample_part, "sample.seed     7\n") != NULL &&
+          strstr(s.sample_part, "rollout.") == NULL);
+    s.rolled = true;
+    char *copy = bench_text(&s, recs, 0);
+    CHECK(strstr(copy, "# extra\n") != NULL);
+    CHECK(strstr(copy, "sample.seed     7\nsample.games") != NULL);
+    CHECK(strstr(copy, "\nrollout.vr               on\n") != NULL);
+    bench_header_free(&s);
+    free(copy);
+    free(sample);
+    bench_header_free(&back);
+    free(text);
+
+    bench_record_free(move);
+    bench_record_free(cube);
+}
+
+static void test_bench_refusals(void) {
+    BenchRecord *move = bench_record_new(), *cube = bench_record_new();
+    BenchHeader h = bench_header(JACOBY);
+    bench_records(move, cube, true, JACOBY);
+    h.cube_met = 30;
+    h.cube_kept = 1;
+    h.move_met = 40;
+    h.move_kept = 2;
+    h.records = 2;
+    bench_roll(&h);
+    BenchRecord *recs[] = {move, cube};
+    char *t = bench_text(&h, recs, 2);
+    char err[256] = "";
+    BenchHeader back;
+    CHECK(bench_parse(t, &back, err, recs, 2));
+    bench_header_free(&back);
+
+    char id[STATE_ID_LEN + 1], c0[STATE_ID_LEN + 1], c1[STATE_ID_LEN + 1];
+    state_to_id(&move->state, id);
+    state_to_id(&move->cand[0], c0);
+    state_to_id(&move->cand[1], c1);
+    char line[256], to[256];
+
+    /* The header. */
+    REFUSES(t, "fernbm 1", "fernbm 2", "line 1: not a fernbm 1 file");
+    REFUSES(t, "net.games ", "net.gamez ", "unknown key net.gamez");
+    REFUSES(t, "net.hash", "#net.hash", "missing key net.hash");
+    REFUSES(t, "sample.seed              7\n",
+            "sample.seed              7\nsample.seed              7\n",
+            "sample.seed is repeated or out of order");
+    {
+        char *cut = strdup(t);
+        strstr(cut, "\nend\n")[1] = '\0';
+        char err2[256] = "";
+        CHECK(!bench_parse(cut, &back, err2, NULL, 0));
+        CHECK(strstr(err2, "the header has no end") != NULL);
+        free(cut);
+    }
+    REFUSES(t, "rollout.seed             8\n", "", "missing key rollout.seed");
+    REFUSES(t, "net.hash                 9f3c0a1be4d27755",
+            "net.hash                 9F3C0A1BE4D27755", "16 lowercase hex");
+    REFUSES(t, "net.rules                jacoby", "net.rules                money",
+            "dmp, cubeless, cubeful or jacoby");
+    REFUSES(t, "net.hidden               128,64", "net.hidden               100",
+            "multiple of 16");
+    REFUSES(t, "net.activation           relu,tanh",
+            "net.activation           relu", "one for each hidden layer");
+    REFUSES(t, "sample.candidates        8", "sample.candidates        1",
+            "at least 2");
+    REFUSES(t, "sample.delta             0.160000",
+            "sample.delta             -0.1", "a number of at least 0");
+    REFUSES(t, "sample.candidate-ply     0", "sample.candidate-ply     1",
+            "0 in version 1");
+    REFUSES(t, "rollout.cube-ply         1", "rollout.cube-ply         2",
+            "1 in version 1");
+    REFUSES(t, "rollout.games            2592",
+            "rollout.games            2000", "a multiple of 1296");
+    REFUSES(t, "rollout.truncate         11", "rollout.truncate         1",
+            "off, or a number of plies of at least 2");
+    REFUSES(t, "rollout.truncate         11", "rollout.truncate         0",
+            "off, or a number of plies of at least 2");
+    REFUSES(t, "rollout.build-lanes      16", "rollout.build-lanes      8",
+            "rollout.build is not the hash");
+    REFUSES(t, "rollout.vr               on", "rollout.vr               yes",
+            "on or off");
+    REFUSES(t, "sample.cube-kept         1", "sample.cube-kept         31",
+            "more than sample.cube-met");
+    REFUSES(t, "\nend\n", "\nrollout.shard            2/2\nend\n",
+            "0 <= i < k");
+
+    /* The counts against the records. */
+    REFUSES(t, "sample.records           2", "sample.records           3",
+            "2 records, not the 3");
+    REFUSES(t, "sample.move-kept         2", "sample.move-kept         3",
+            "weights sum to");
+
+    /* Records. */
+    snprintf(line, sizeof line, "m %s c 31 2 16 %s", id, c0);
+    snprintf(to, sizeof to, "m %s c 13 2 16 %s", id, c0);
+    REFUSES(t, line, to, "high die first");
+    snprintf(to, sizeof to, "m %s c 31 2 15 %s", id, c0);
+    REFUSES(t, line, to, "the roll has 16 legal plays");
+    snprintf(to, sizeof to, "m %s x 31 2 16 %s", id, c0);
+    REFUSES(t, line, to, "the cube is c, m or o");
+    snprintf(to, sizeof to, "m %s c 31 0 16 %s", id, c0);
+    REFUSES(t, line, to, "at least 1");
+    snprintf(to, sizeof to, "m %s c 31 2 16 4HPwATDgc/ABMA", id);
+    REFUSES(t, line, to, "is not a legal play");
+    snprintf(to, sizeof to, "m %s c 31 2 16 %s", id, c1);
+    REFUSES(t, line, to, "is repeated");
+    snprintf(to, sizeof to, "m  %s c 31 2 16 %s", id, c0);
+    REFUSES(t, line, to, "single spaces");
+    REFUSES(t, "m 4HPwATDgc/ABMA", "m AAAAfj8BAAAAAA", "not a position of a "
+            "game in play");
+    REFUSES(t, " 0.060000 0.003000\n", " 0.020000 0.003000\n",
+            "less than the one before");
+    REFUSES(t, " 0.030000 0.002000", " -0.030000 0.002000", "is negative");
+    REFUSES(t, " 0.030000 0.002000", " 0.030000 -0.002000",
+            "standard error of at least 0");
+    REFUSES(t, " 0.030000 0.002000", " 0.030000", "then 3 for each");
+    REFUSES(t, "\nc ", "\nx ", "a record starts c or m");
+    REFUSES(t, " m 1 dt ", " o 1 dt ", "the mover may double");
+    REFUSES(t, " m 1 dt ", " m 1 dd ", "nd, dt or dp");
+    REFUSES(t, " 0.001900\n", "\n", "10 fields, not 9");
+    REFUSES(t, " 0.001900\n", " -0.001900\n", "a standard error");
+    REFUSES(t, " 0.001900\n", " 0.001900", "the line is incomplete");
+    free(t);
+
+    /* Under rules without a cube: no cube decisions, and the cube is c. */
+    h = bench_header(CUBELESS);
+    bench_records(move, cube, false, CUBELESS);
+    h.move_met = 40;
+    h.move_kept = 2;
+    h.records = 1;
+    t = bench_text(&h, recs, 1);
+    CHECK(bench_parse(t, &back, err, recs, 1));
+    bench_header_free(&back);
+    snprintf(line, sizeof line, "m %s c 31", id);
+    snprintf(to, sizeof to, "m %s o 31", id);
+    REFUSES(t, line, to, "the cube is c under cubeless");
+    REFUSES(t, "sample.cube-met          0", "sample.cube-met          5",
+            "sample.cube-met is 0 under cubeless");
+    REFUSES(t, "\nend\n", "\n#\nend\nc 4HPwATDgc/ABMA c 1 nd\n",
+            "under cubeless, which has no cube");
+    /* More candidates than the header allows. */
+    REFUSES(t, "sample.candidates        8", "sample.candidates        2",
+            "more than sample.candidates (2)");
+    free(t);
+
+    /* An empty file, and a sample file's records in a benchmark's place. */
+    REFUSES("", "", "", "line 1: the file is empty");
+    bench_record_free(move);
+    bench_record_free(cube);
+}
+
 int main(void) {
     e = expansion_new();
     single = expansion_new();
@@ -1730,6 +2158,9 @@ int main(void) {
     test_net_set_rules();
     test_tpd();
     test_net_tpd();
+    test_bench_hashes();
+    test_bench_round_trip();
+    test_bench_refusals();
 
     expansion_free(e);
     expansion_free(single);

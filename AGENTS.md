@@ -120,6 +120,7 @@ one cubeful training job.
 | `src/tpd.*`        | Speedy's tesauro and tesauro+derived encodings        |
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
 | `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
+| `src/bench.*`      | Rollout benchmark files, fernbm 1 (`docs/rollouts.md`) |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, the game)   |

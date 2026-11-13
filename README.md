@@ -111,6 +111,7 @@ Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 | `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
 | `src/table.*`   | The game at the prompt, as in gnubg                 |
 | `src/match.*`   | Two nets head to head on paired dice, over threads  |
+| `src/bench.*`   | Rollout benchmark files (`docs/rollouts.md`)        |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 
