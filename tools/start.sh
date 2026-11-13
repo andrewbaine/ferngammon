@@ -9,6 +9,7 @@
 # is refused. When the agent exits, the window stays open at a shell in the
 # worktree, for make test and landing the branch. If the branch already has
 # a window, start.sh switches to it rather than start a second agent.
+# tools/land.sh lands the branch's work on main as it goes;
 # tools/finish.sh <name> lands the branch and undoes all of this.
 #
 #   tools/start.sh <name> [pi arguments...]

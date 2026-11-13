@@ -47,11 +47,17 @@ with one worktree per branch:
   If the merge fails, main has moved on: rebase again and retry. Never
   use `--no-ff` or a plain merge that would make a merge commit.
 
-  `tools/finish.sh <name>`, run from `main/`, does all of this and ends
-  the agent: it refuses a dirty worktree, rebases (running `make test`
-  again if that moved the branch), fast-forwards main, closes the
-  branch's tmux window, which stops its pi, then removes the worktree
-  and branch. It stops at the first failure, before main moves.
+  You need not wait for the branch to be done to land work from it.
+  `tools/land.sh [name]` lands a branch and leaves it in place: it
+  refuses a dirty worktree, rebases onto main, always runs `make test`,
+  then fast-forwards main. The branch then equals main, so keep
+  committing on it and land again later. With no name it lands the
+  branch checked out here, so an agent can land its own work from its
+  worktree. It stops at the first failure, before main moves.
+
+  `tools/finish.sh <name>`, run from `main/`, lands the branch with
+  `land.sh` and then ends the agent: it closes the branch's tmux window,
+  which stops its pi, then removes the worktree and branch.
   Don't remove a worktree from inside it: the agent there loses its
   working directory.
 - Once per clone, from any worktree, set up what enforces this. Both live
@@ -122,6 +128,7 @@ one cubeful training job.
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
 | `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
 | `tools/start.sh`   | A worktree for a branch, with pi started inside it    |
+| `tools/land.sh`    | Lands a branch on main and keeps it, after `make test` |
 | `tools/finish.sh`  | Lands a branch, then removes its worktree and window  |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
