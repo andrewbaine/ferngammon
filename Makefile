@@ -27,6 +27,9 @@ REF  := test/reference.c
 LIBEDIT ?= $(shell printf '\043include <stdio.h>\n\043include <histedit.h>\nint main(void) { return history_init() == 0; }\n' | \
     $(CC) -x c - -ledit -o /dev/null 2>/dev/null && echo -ledit)
 FERN_LIBS := $(LIBEDIT)
+
+# libm is part of libc on macOS but a library of its own on Linux.
+LIBM := -lm
 FERN_DEFS := $(if $(LIBEDIT),-DFERN_LIBEDIT)
 
 # The objects of a flavour live in their own tree, so its flags never mix
@@ -46,19 +49,19 @@ TSAN_FLAGS := -O1 -fsanitize=thread
 all: build/fern
 
 build/fern: $(FERN_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(FERN_LIBS)
+	$(CC) $(CFLAGS) -o $@ $^ $(FERN_LIBS) $(LIBM)
 
 build/test: $(TEST_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
 
 build/test-successors: $(SUCC_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
 
 build/test-asan: $(ASAN_OBJ)
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^ $(LIBM)
 
 build/test-tsan: $(TSAN_OBJ)
-	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^
+	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(LIBM)
 
 # Only main.c sees the libedit switch.
 build/obj/src/main.o: CFLAGS += $(FERN_DEFS)

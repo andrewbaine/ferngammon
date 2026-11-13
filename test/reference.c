@@ -130,7 +130,7 @@ void move_format(const Move *m, char *buf, size_t size) {
     buf[0] = '\0';
     for (int i = 0; i < m->nsteps && used < size; i++) {
         const Step *st = &m->steps[i];
-        char src[4], dst[4];
+        char src[12], dst[12]; /* room for any int, which gcc checks */
 
         if (st->src == BAR)
             snprintf(src, sizeof src, "bar");
