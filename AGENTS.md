@@ -121,6 +121,7 @@ one cubeful training job.
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
 | `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
 | `src/bench.*`      | Rollout benchmark files, fernbm 1 (`docs/rollouts.md`) |
+| `src/search.*`     | The n-ply search, cube decided at every node          |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, the game)   |

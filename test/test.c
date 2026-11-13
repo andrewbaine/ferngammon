@@ -16,6 +16,7 @@
 #include "match.h"
 #include "reference.h"
 #include "rng.h"
+#include "search.h"
 #include "state.h"
 #include "tpd.h"
 
@@ -2123,6 +2124,207 @@ static void test_bench_refusals(void) {
     bench_record_free(cube);
 }
 
+/* ---- the n-ply search ---- */
+
+/* The search written plainly, with nothing shared but expand and the net:
+ * a fresh expansion at every node and no memory of earlier nodes. */
+static float plain_value(const Net *n, const GameState *t, int ply);
+
+static float plain_hold(const Net *n, const GameState *t, int ply) {
+    Expansion *x = expansion_new();
+    expand(t, x);
+    float top[ROLLS];
+    for (int roll = 0; roll < ROLLS; roll++) {
+        const GameState *best = roll_state(x, roll, 0);
+        float best0 = -net_value(n, best);
+        for (int i = 1; i < roll_plays(x, roll); i++) {
+            float v = -net_value(n, roll_state(x, roll, i));
+            if (v > best0) {
+                best0 = v;
+                best = roll_state(x, roll, i);
+            }
+        }
+        top[roll] = ply == 1 ? best0 : -plain_value(n, best, ply - 1);
+    }
+    expansion_free(x);
+    float sum = 0;
+    for (int hi = 1; hi <= 6; hi++)
+        for (int lo = 1; lo <= hi; lo++)
+            sum += hi == lo ? top[roll_index(hi, lo)]
+                            : 2 * top[roll_index(hi, lo)];
+    return sum / 36;
+}
+
+static float plain_value(const Net *n, const GameState *t, int ply) {
+    int points = rules_points(n->rules, t);
+    if (points > 0)
+        return (float)-points;
+    if (ply == 0)
+        return net_value(n, t);
+    float nd = plain_hold(n, t, ply);
+    if (!rules_has_cube(n->rules) || !t->can_double)
+        return nd;
+    GameState doubled = state_double(t);
+    float dt = 2 * plain_hold(n, &doubled, ply), value;
+    cube_action(nd, dt, &value);
+    return value;
+}
+
+static void test_search_exact(void) {
+    /* The mover has one checker on their 6 point and the opponent one on
+     * their ace. The mover bears off with any roll but 11, 21, 31, 41 and
+     * 32, 9 chances in 36; if they miss, the opponent bears off. So from
+     * 2-ply on every value is exact, whatever the net. */
+    NetShape shape = {1, {32}, {ACT_RELU}, ENC_TESAURO};
+    for (int r = 0; r < 4; r++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[r];
+        Net *n = net_new(11, rules, &shape);
+        Search *s = search_new(n);
+        GameState t = STATE([6] = 1, [24] = -1);
+        t.can_double = rules_has_cube(rules);
+        for (int ply = 2; ply <= 3; ply++) {
+            float hold = search_hold(s, &t, ply);
+            CHECK(fabsf(hold - 0.5f) < 1e-6f);
+            if (!rules_has_cube(rules)) {
+                CHECK(search_value(s, &t, ply) == hold);
+                continue;
+            }
+            /* Doubled, the same: the opponent's redouble when they are sure
+             * to win changes nothing. So DT is 1, a drop, which beats ND. */
+            float nd, dt;
+            search_cube(s, &t, ply, &nd, &dt);
+            CHECK(nd == hold && fabsf(dt - 1) < 2e-6f);
+            CHECK(fabsf(search_value(s, &t, ply) - 1) < 2e-6f);
+        }
+        /* A finished game is worth what the rules score it at every depth:
+         * the opponent is off, and the player on turn, with 14 off, has lost
+         * a single game. */
+        GameState over = STATE([1] = 1);
+        for (int ply = 0; ply <= 2; ply++)
+            CHECK(search_value(s, &over, ply) == -1);
+        search_free(s);
+        net_free(n);
+    }
+}
+
+static void test_search_plain(void) {
+    /* The search agrees with the plain one to the bit, in contact under
+     * every rules, with the cube in each of its places. */
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TPD};
+    Rng r = rng_seed(5);
+    GameState t = state_start(P1);
+    for (int i = 0; i < 6; i++) {
+        expand(&t, e);
+        int roll = (int)rng_below(&r, ROLLS);
+        t = *roll_state(e, roll, (int)rng_below(&r, (uint32_t)roll_plays(e, roll)));
+    }
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Net *n = net_new(13 + (uint64_t)k, rules, &shape);
+        Search *s = search_new(n);
+        for (int cube = 0; cube < 3; cube++) {
+            GameState u = t;
+            if (rules_has_cube(rules)) {
+                u.cube = cube == 0 ? CUBE_CENTERED : cube == 1 ? u.turn : !u.turn;
+                u.can_double = cube != 2;
+            } else if (cube > 0) {
+                continue;
+            }
+            for (int ply = 0; ply <= 2; ply++)
+                CHECK(search_value(s, &u, ply) == plain_value(n, &u, ply));
+        }
+        search_free(s);
+        net_free(n);
+    }
+}
+
+static void test_search_one_ply(void) {
+    /* At 1-ply the cube decision is net_cube_equities's, and E1 is the
+     * target training moves E0 toward. */
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_RELU}, ENC_TPD};
+    Net *n = net_new(17, JACOBY, &shape);
+    Search *s = search_new(n);
+    NetPlayer *p = net_player_new(n);
+    GameState t = state_start(P1);
+    expand(&t, e);
+    t = *roll_state(e, roll_index(5, 2), 3);
+    CHECK(t.can_double && t.cube == CUBE_CENTERED);
+    float hold, owned, nd, dt, value;
+    net_cube_equities(p, &t, &hold, &owned);
+    search_cube(s, &t, 1, &nd, &dt);
+    CHECK(nd == hold && dt == 2 * owned);
+    CHECK(search_hold(s, &t, 1) == hold);
+    cube_action(hold, 2 * owned, &value);
+    CHECK(search_value(s, &t, 1) == value);
+    /* As trainer_ply computes its target: the update toward it moves V(t)
+     * to exactly what the 1-ply search says. */
+    Net *m = net_new(17, JACOBY, &shape);
+    Trainer *tr = trainer_new(m, 1, &(NetRates){{0}});
+    Game g = {.rules = JACOBY, .state = t, .dice = {6, 6}, .winner = -1};
+    Rng r = rng_seed(1);
+    float before = net_value(m, &t);
+    trainer_ply(tr, &g, &r);
+    CHECK(tr->updates == 2);
+    CHECK(tr->recent_td[(tr->recent_at + TRAINER_RECENT - 1) % TRAINER_RECENT]
+          == value - before);
+    trainer_free(tr);
+    net_free(m);
+    net_player_free(p);
+    search_free(s);
+    net_free(n);
+}
+
+static void test_search_rank(void) {
+    NetShape shape = {1, {32}, {ACT_RELU}, ENC_TESAURO};
+    Net *n = net_new(19, CUBELESS, &shape);
+    Search *s = search_new(n);
+    GameState t = state_start(P1), plays[ROLL_PLAYS_MAX];
+    float values[ROLL_PLAYS_MAX];
+    int roll = roll_index(3, 1);
+    int count = search_rank(s, &t, roll, plays, values);
+    CHECK(count == 16);
+    expand_roll(&t, roll, e);
+    for (int i = 0; i < count; i++) {
+        CHECK(i == 0 || values[i] <= values[i - 1]);
+        CHECK(values[i] == -net_value(n, &plays[i]));
+        int found = 0;
+        for (int j = 0; j < count; j++)
+            found += state_equal(&plays[i], roll_state(e, roll, j));
+        CHECK(found == 1);
+    }
+    /* A roll with no legal play has one play, the pass. */
+    GameState stuck = STATE([25] = 1, [24] = -2, [23] = -2, [22] = -2,
+                            [21] = -2, [20] = -2, [19] = -2);
+    CHECK(search_rank(s, &stuck, roll_index(6, 6), plays, values) == 1);
+
+    /* The filter keeps a prefix that only grows with max and delta. */
+    float v[] = {0.5f, 0.45f, 0.40f, 0.30f, 0.10f};
+    CHECK(search_filter(v, 5, 8, 0.0) == 1);
+    CHECK(search_filter(v, 5, 8, 0.1) == 3);
+    CHECK(search_filter(v, 5, 2, 0.1) == 2);
+    CHECK(search_filter(v, 5, 8, 0.2) == 4);
+    CHECK(search_filter(v, 5, 8, 1.0) == 5);
+    CHECK(search_filter(v, 1, 8, 1.0) == 1);
+    for (int max = 1; max < 7; max++)
+        for (double d = 0; d < 0.5; d += 0.05)
+            CHECK(search_filter(v, 5, max, d) <= search_filter(v, 5, max + 1, d) &&
+                  search_filter(v, 5, max, d) <= search_filter(v, 5, max, d + 0.05));
+
+    /* The best at n-ply is the play whose n-ply value is highest. */
+    for (int ply = 0; ply <= 1; ply++) {
+        float best;
+        int k = search_best(s, plays, search_rank(s, &t, roll, plays, values),
+                            ply, &best);
+        for (int i = 0; i < count; i++)
+            CHECK(-search_value(s, &plays[i], ply) <= best);
+        CHECK(best == -search_value(s, &plays[k], ply));
+        if (ply == 0)
+            CHECK(k == 0 && best == values[0]);
+    }
+    search_free(s);
+    net_free(n);
+}
+
 int main(void) {
     e = expansion_new();
     single = expansion_new();
@@ -2161,6 +2363,10 @@ int main(void) {
     test_bench_hashes();
     test_bench_round_trip();
     test_bench_refusals();
+    test_search_exact();
+    test_search_plain();
+    test_search_one_ply();
+    test_search_rank();
 
     expansion_free(e);
     expansion_free(single);
