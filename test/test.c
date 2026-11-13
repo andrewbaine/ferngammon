@@ -16,6 +16,7 @@
 #include "match.h"
 #include "reference.h"
 #include "rng.h"
+#include "sample.h"
 #include "search.h"
 #include "state.h"
 #include "tpd.h"
@@ -2325,6 +2326,182 @@ static void test_search_rank(void) {
     net_free(n);
 }
 
+/* ---- the sampler ---- */
+
+typedef struct {
+    char *file, *games;
+    size_t file_len, games_len;
+    BenchHeader h;
+} SampleOut;
+
+static bool sample_to(const SampleSettings *set, const Net *n, SampleOut *o) {
+    memset(o, 0, sizeof *o);
+    strcpy(o->h.net_file, "test.net");
+    o->h.net_hash = 1;
+    o->h.rules = n->rules;
+    o->h.shape = n->shape;
+    FILE *f = open_memstream(&o->file, &o->file_len);
+    FILE *g = open_memstream(&o->games, &o->games_len);
+    char err[256];
+    bool ok = sample_run(set, &o->h, f, g, err, sizeof err);
+    fclose(f);
+    fclose(g);
+    return ok;
+}
+
+static void sample_out_free(SampleOut *o) {
+    free(o->file);
+    free(o->games);
+}
+
+/* The records: the lines after "end". */
+static const char *sample_records(const char *file) {
+    const char *at = strstr(file, "\nend\n");
+    return at ? at + 5 : "";
+}
+
+/* A record's line split into its key ("m <id> <cube> <dice>" or
+ * "c <id> <cube>"), its weight and the rest. */
+static void sample_split(const char *line, char *key, long *weight,
+                         const char **rest) {
+    int fields = line[0] == 'm' ? 4 : 3;
+    const char *p = line;
+    for (int i = 0; i < fields; i++)
+        p = strchr(p, ' ') + 1;
+    size_t len = (size_t)(p - line - 1);
+    memcpy(key, line, len);
+    key[len] = '\0';
+    *weight = strtol(p, (char **)&p, 10);
+    *rest = p;
+}
+
+/* Every record of small is in big, with its candidates a prefix of big's
+ * and, when same_games, the same weight; when ordered, small's records are
+ * also the first of big's, in order. */
+static void sample_subset(const char *small, const char *big, bool same_games,
+                          bool ordered) {
+    char *bigs = strdup(sample_records(big));
+    int nbig = 0;
+    char *lines[20000];
+    for (char *l = strtok(bigs, "\n"); l != NULL && nbig < 20000;
+         l = strtok(NULL, "\n"))
+        lines[nbig++] = l;
+    char *smalls = strdup(sample_records(small));
+    int i = 0, missing = 0, bad = 0;
+    for (char *l = strtok(smalls, "\n"); l != NULL; l = strtok(NULL, "\n")) {
+        char key[64], bkey[64];
+        long w, bw;
+        const char *rest, *brest;
+        sample_split(l, key, &w, &rest);
+        int j = ordered ? i : 0;
+        for (; j < nbig; j++) {
+            sample_split(lines[j], bkey, &bw, &brest);
+            if (strcmp(key, bkey) == 0)
+                break;
+            if (ordered)
+                j = nbig;
+        }
+        if (j >= nbig) {
+            missing++;
+        } else {
+            /* rest is " <legal> <cand>..." or " <action>". */
+            if (strncmp(rest, brest, strlen(rest)) != 0 ||
+                (brest[strlen(rest)] != '\0' && brest[strlen(rest)] != ' '))
+                bad++;
+            if (same_games ? bw != w : bw < w)
+                bad++;
+        }
+        i++;
+    }
+    CHECK(missing == 0 && bad == 0);
+    free(bigs);
+    free(smalls);
+}
+
+static void test_sample(void) {
+    NetShape shape = {1, {32}, {ACT_RELU}, ENC_TESAURO};
+    for (int k = 0; k < 2; k++) {
+        Rules rules = k == 0 ? CUBELESS : JACOBY;
+        Net *n = net_new(23 + (uint64_t)k, rules, &shape);
+        SampleSettings set = {.net = n, .ply = 0, .play_candidates = 8,
+                              .play_delta = 0.16, .candidates = 3,
+                              .delta = 0.05, .cube_delta = 0.1, .seed = 3,
+                              .games = 6, .threads = 1};
+        SampleOut a, b, c, d;
+        CHECK(sample_to(&set, n, &a));
+
+        /* The file reads back, and its provenance agrees with it. */
+        char err[256] = "";
+        BenchHeader back;
+        CHECK(bench_parse(a.file, &back, err, NULL, 0));
+        if (err[0])
+            printf("  %s\n", err);
+        CHECK(back.games == 6 && back.records > 0 && back.ply == 0);
+        CHECK(rules == JACOBY ? back.cube_met > 0 : back.cube_met == 0);
+        long lines = 0, last_game = 0, top = -1;
+        bool in_order = true;
+        for (const char *p = a.games; *p; p = strchr(p, '\n') + 1) {
+            long rec = strtol(p, (char **)&p, 10), game = strtol(p, NULL, 10);
+            in_order = in_order && game >= last_game && rec <= top + 1;
+            if (rec > top)
+                top = rec;
+            last_game = game;
+            lines++;
+        }
+        CHECK(in_order && top + 1 == back.records &&
+              lines == back.cube_kept + back.move_kept);
+        bench_header_free(&back);
+
+        /* The thread count changes nothing. */
+        set.threads = 3;
+        CHECK(sample_to(&set, n, &b));
+        CHECK(strcmp(a.file, b.file) == 0 && strcmp(a.games, b.games) == 0);
+
+        /* More games: the same games and more, so a superset, in order. */
+        set.games = 9;
+        CHECK(sample_to(&set, n, &c));
+        sample_subset(a.file, c.file, false, true);
+        CHECK(strncmp(a.games, c.games, a.games_len) == 0);
+
+        /* Wider recording filters: the same games, so the same plies, and a
+         * superset with the same weights. */
+        set.games = 6;
+        set.candidates = 6;
+        set.delta = 0.2;
+        set.cube_delta = 0.3;
+        CHECK(sample_to(&set, n, &d));
+        sample_subset(a.file, d.file, true, false);
+        CHECK(d.h.plies == a.h.plies && d.h.move_met == a.h.move_met &&
+              d.h.cube_met == a.h.cube_met);
+        CHECK(d.h.move_kept >= a.h.move_kept && d.h.records > a.h.records);
+        if (rules == JACOBY)
+            CHECK(d.h.cube_kept >= a.h.cube_kept);
+
+        sample_out_free(&a);
+        sample_out_free(&b);
+        sample_out_free(&c);
+        sample_out_free(&d);
+
+        /* At 1-ply too, the thread count changes nothing. */
+        set.ply = 1;
+        set.games = 2;
+        set.threads = 1;
+        CHECK(sample_to(&set, n, &a));
+        set.threads = 2;
+        CHECK(sample_to(&set, n, &b));
+        CHECK(strcmp(a.file, b.file) == 0);
+        sample_out_free(&a);
+        sample_out_free(&b);
+
+        /* Nothing kept is refused, not written as an empty file. */
+        set.delta = 0;
+        set.cube_delta = 0;
+        CHECK(!sample_to(&set, n, &a) && a.file_len == 0);
+        sample_out_free(&a);
+        net_free(n);
+    }
+}
+
 int main(void) {
     e = expansion_new();
     single = expansion_new();
@@ -2367,6 +2544,7 @@ int main(void) {
     test_search_plain();
     test_search_one_ply();
     test_search_rank();
+    test_sample();
 
     expansion_free(e);
     expansion_free(single);

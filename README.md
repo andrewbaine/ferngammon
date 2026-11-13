@@ -99,6 +99,15 @@ one-ply values, so they are labelled 0-ply, as gnubg labels the same thing.
 
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
+`sample <games> <out>` starts a rollout benchmark of the loaded net
+(`docs/rollouts.md`): self-play at `set sample ply` (default 2) that writes
+every hard decision it meets to `out`, a fernbm 1 sample file, and the games
+that met each one to `out.games`. A move decision is hard when another play
+is within `set sample delta` of the best at 0-ply, and a cube decision when
+its 1-ply equities are within `set sample cube-delta` of a different action.
+The file is the same at any thread count, and more games or wider deltas
+only add to it. `rollout`, which rolls the decisions out, comes next.
+
 ## Layout
 
 | File            | What it does                                        |
@@ -113,6 +122,7 @@ Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 | `src/match.*`   | Two nets head to head on paired dice, over threads  |
 | `src/bench.*`   | Rollout benchmark files (`docs/rollouts.md`)        |
 | `src/search.*`  | The n-ply search, with the cube at every node       |
+| `src/sample.*`  | Self-play that writes hard decisions (`sample`)     |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 

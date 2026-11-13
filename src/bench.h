@@ -158,9 +158,22 @@ uint64_t bench_fnv1a(uint64_t hash, const void *data, size_t n);
 /* FNV-1a 64 of a file's bytes. False if it cannot be read. */
 bool bench_file_hash(const char *path, uint64_t *hash);
 
-/* The key a decision's rollout dice are seeded by: FNV-1a 64 of the record's
- * leading fields as written, "c <id> <cube>" or "m <id> <cube> <dice>". */
+/* A decision's leading fields as a record writes them, what identifies it:
+ * "c <id> <cube>", or "m <id> <cube> <dice>" with dice high die first. s is
+ * from the mover's side, as the game has it; dice is NULL for a cube
+ * decision. Returns the length. */
+int bench_decision_text(BenchType type, const GameState *s, const int *dice,
+                        char *buf, size_t size);
+
+/* The key a decision's rollout dice are seeded by: FNV-1a 64 of its
+ * leading fields, bench_decision_text. */
 uint64_t bench_decision_key(const BenchRecord *r);
+
+/* splitmix64's finalizer over a + b times the golden ratio: a well mixed
+ * seed for stream b of seed a. The sampler's game g is seeded by
+ * bench_mix(seed, g), and a rollout's game g of a decision by
+ * bench_mix(bench_mix(seed, key), g). */
+uint64_t bench_mix(uint64_t a, uint64_t b);
 
 /* FNV-1a 64 of "<lanes>\n<cc>\n<cpu>", the header's rollout.build. */
 uint64_t bench_build_hash(int lanes, const char *cc, const char *cpu);

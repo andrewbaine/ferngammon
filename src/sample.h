@@ -1,0 +1,45 @@
+/* The sampler of docs/rollouts.md: self-play by one net at n-ply that
+ * writes down the hard decisions it meets, as a fernbm 1 sample file.
+ *
+ * Every ply is examined. A cube decision is kept when its 1-ply equities
+ * are close, a move decision when it has at least two candidates: plays
+ * within delta of the best by 0-ply, at most N of them. What is kept is
+ * judged on the decision's state as a record rebuilds it, so a decision
+ * met twice always makes the same record. The sampler plays with its own
+ * filter, so the recording settings never change the games.
+ *
+ * Game g's dice come from the seed and g alone, and the games are merged in
+ * order, so the file does not depend on the thread count, and a run of more
+ * games writes every decision of a shorter one. */
+#ifndef FERN_SAMPLE_H
+#define FERN_SAMPLE_H
+
+#include <stdbool.h>
+#include <stdio.h>
+
+#include "bench.h"
+#include "net.h"
+
+typedef struct {
+    const Net *net;
+    int ply;             /* the sampler's search depth */
+    int play_candidates; /* its play filter */
+    double play_delta;
+    int candidates; /* the recording filters, N and delta */
+    double delta;
+    double cube_delta;
+    uint64_t seed;
+    long games;
+    int threads;
+    bool progress; /* log a line now and then */
+} SampleSettings;
+
+/* Plays the games and writes the sample file to out and its provenance,
+ * a line "<record> <game>" each time a decision is met and kept, to games.
+ * h has the net's part filled in; the rest is filled in here. Returns false
+ * with err set if nothing was kept, since a file with no records says
+ * nothing. */
+bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
+                FILE *games, char *err, size_t size);
+
+#endif

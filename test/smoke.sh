@@ -319,4 +319,31 @@ grep -q "^ |                  |   |             X  X | XXX 0 points$" "$dir/game
 grep -q "^ |                  |   |                7 |$" "$dir/game3" # 7 on a point
 grep -q "^ |                  |   |                O | OO$" "$dir/game3" # 3, then 2
 grep -q "^fern rolls 6, you rolls 3.$" "$dir/game3" # the next game starts
+# A sample of hard decisions (docs/rollouts.md): a file the reader accepts,
+# its provenance, the same at any thread count, and its errors.
+printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 1\nset sample ply 1\nsample 3 %s/s1.bm\n' "$dir" "$dir" | $fern > "$dir/sample1"
+grep -q "^${ts}sample $dir/s1.bm: cubeful, ply 1, seed 3, 3 games, [0-9]* plies; cube [0-9]* of [0-9]* kept, move [0-9]* of [0-9]*; [0-9]* records  [0-9.]*s$" "$dir/sample1"
+head -1 "$dir/s1.bm" | grep -q '^fernbm 1$'
+grep -q '^net.rules                cubeful$' "$dir/s1.bm"
+grep -q '^sample.ply               1$' "$dir/s1.bm"
+grep -q '^sample.games             3$' "$dir/s1.bm"
+grep -q "^net.file                 $dir/cubeful/latest.net$" "$dir/s1.bm"
+test -s "$dir/s1.bm.games" && ! test -e "$dir/s1.bm.tmp"
+printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 3\nset sample ply 1\nsample 3 %s/s3.bm\n' "$dir" "$dir" | $fern > /dev/null
+cmp -s "$dir/s1.bm" "$dir/s3.bm" && cmp -s "$dir/s1.bm.games" "$dir/s3.bm.games"
+if printf 'sample 3 %s/x.bm\n' "$dir" | $fern 2> "$dir/err22"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: sample needs a net: load weights <file>$" "$dir/err22"
+if printf 'load weights %s/cubeful/latest.net\nwiden 32\nsample 3 %s/x.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err23"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 3: sample needs a net as loaded from a checkpoint" "$dir/err23"
+if printf 'sample 0 %s/x.bm\n' "$dir" | $fern 2> "$dir/err24"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: sample <games> <out>$" "$dir/err24"
+if printf 'set sample ply 5\n' | $fern 2> "$dir/err25"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: sample ply is 0..4$" "$dir/err25"
+if printf 'set sample candidates 1\n' | $fern 2> "$dir/err26"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: sample candidates is 2 or more$" "$dir/err26"
+if printf 'set sample delta -1\n' | $fern 2> "$dir/err27"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: sample delta is an equity of at least 0$" "$dir/err27"
+if printf 'load weights %s/cubeful/latest.net\nset seed 3\nset sample delta 0\nset sample cube-delta 0\nset sample ply 0\nsample 1 %s/x.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err28"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 6: no decision was close enough to keep in 1 games" "$dir/err28"
+! test -e "$dir/x.bm" && ! test -e "$dir/x.bm.tmp"
 echo "smoke ok"

@@ -28,6 +28,8 @@
 #include "state.h"
 #include "table.h"
 #include "log.h"
+#include "sample.h"
+#include "search.h"
 
 static const char HELP[] =
     "fern                           commands from stdin, one per line\n"
@@ -101,6 +103,19 @@ static const char HELP_NET[] =
     "                               pairs with the same dice and the sides\n"
     "                               swapped; uses seed and threads\n"
     "moves <id> <d1> <d2>           the legal plays of a roll\n"
+    "\n"
+    "Rollout benchmarks (docs/rollouts.md), of the loaded net.\n"
+    "sample <games> <out>           self-play that writes the hard decisions\n"
+    "                               it meets to out, and the games that met\n"
+    "                               them to out.games; uses seed and threads\n"
+    "set sample ply <n>             the sampler's search depth, 0..4 (default 2)\n"
+    "set sample play-candidates <n> plays its search considers (default 8)\n"
+    "set sample play-delta <eq>     ... within this of the best (default 0.16)\n"
+    "set sample candidates <n>      most candidates recorded, 2 or more\n"
+    "                               (default 8)\n"
+    "set sample delta <eq>          ... within this of the best (default 0.16)\n"
+    "set sample cube-delta <eq>     how close a cube decision is kept\n"
+    "                               (default 0.16)\n"
     "quit | exit\n";
 
 typedef struct {
@@ -124,7 +139,11 @@ typedef struct {
     uint64_t games; /* that trained net */
     char from[1024];    /* the checkpoint a new run started from, if any */
     uint64_t from_games; /* that trained it */
+    uint64_t net_hash;  /* of the loaded checkpoint's bytes */
+    bool net_hashed;    /* the loaded net is a checkpoint, not trained here */
     Table *table;       /* the game at the prompt */
+    int sample_ply, sample_play_candidates, sample_candidates;
+    double sample_play_delta, sample_delta, sample_cube_delta;
 } Session;
 
 static volatile sig_atomic_t stopping;
@@ -739,6 +758,7 @@ static const char *cmd_train(Session *s) {
     }
     if (s->net == NULL) {
         s->net = net_new(s->seed, rules, &shape);
+        s->net_hashed = false;
         s->games = 0;
         s->from[0] = '\0';
     } else if (s->net->rules != rules) {
@@ -872,6 +892,7 @@ static const char *cmd_load(Session *s, const char *path) {
         net_free(s->net);
     s->net = n;
     s->games = games;
+    s->net_hashed = bench_file_hash(path, &s->net_hash);
     snprintf(s->from, sizeof s->from, "%s", path);
     s->from_games = games;
     s->cube = rules_has_cube(n->rules);
@@ -894,6 +915,7 @@ static void grown(Session *s, Net *m, const char *how) {
     table_use_net(s->table, NULL);
     net_free(s->net);
     s->net = m;
+    s->net_hashed = false;
     table_use_net(s->table, s->net);
     s->layers = m->shape.layers;
     s->nact = m->shape.layers;
@@ -1057,6 +1079,34 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     } else if (strcmp(key, "checkpoint-every") == 0) {
         if (!parse_long(value, 1, &s->checkpoint_every))
             return "checkpoint-every is a positive number of games";
+    } else if (strcmp(key, "sample ply") == 0) {
+        if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
+            return "sample ply is 0..4";
+        s->sample_ply = (int)n;
+    } else if (strcmp(key, "sample play-candidates") == 0) {
+        if (!parse_long(value, 1, &n) || n > ROLL_PLAYS_MAX)
+            return "sample play-candidates is a positive number";
+        s->sample_play_candidates = (int)n;
+    } else if (strcmp(key, "sample candidates") == 0) {
+        if (!parse_long(value, 2, &n) || n > ROLL_PLAYS_MAX)
+            return "sample candidates is 2 or more";
+        s->sample_candidates = (int)n;
+    } else if (strcmp(key, "sample play-delta") == 0 ||
+               strcmp(key, "sample delta") == 0 ||
+               strcmp(key, "sample cube-delta") == 0) {
+        static char msg[64];
+        char *end;
+        errno = 0;
+        double d = strtod(value, &end);
+        if (errno != 0 || end == value || *end != '\0' || !(d >= 0) ||
+            d > 1000) {
+            snprintf(msg, sizeof msg, "%s is an equity of at least 0", key);
+            return msg;
+        }
+        double *to = strcmp(key, "sample play-delta") == 0 ? &s->sample_play_delta
+                     : strcmp(key, "sample delta") == 0    ? &s->sample_delta
+                                                           : &s->sample_cube_delta;
+        *to = d;
     } else {
         return "unknown setting";
     }
@@ -1073,6 +1123,82 @@ static const char *cmd_new(Session *s, bool session) {
         return "the loaded net was trained under other rules";
     table_use_net(s->table, s->net);
     table_new_game(s->table, rules, session);
+    return NULL;
+}
+
+/* Self-play by the loaded net that writes the hard decisions it meets
+ * (sample.h), to out and their provenance to out.games, each written to a
+ * temporary file and renamed into place. The net must be a checkpoint as
+ * loaded, since a benchmark names its net by the hash of the file. */
+static const char *cmd_sample(Session *s, long games, const char *out) {
+    static char msg[1200];
+    if (s->net == NULL)
+        return "sample needs a net: load weights <file>";
+    if (!s->net_hashed)
+        return "sample needs a net as loaded from a checkpoint, unchanged, "
+               "since the file names it by its hash; save weights, then load "
+               "them";
+    char games_path[1100], tmp[1100], games_tmp[1100];
+    snprintf(games_path, sizeof games_path, "%s.games", out);
+    snprintf(tmp, sizeof tmp, "%s.tmp", out);
+    snprintf(games_tmp, sizeof games_tmp, "%s.tmp", games_path);
+    if (strlen(out) > 1000)
+        return "sample: the output path is too long";
+    FILE *f = fopen(tmp, "w"), *g = f ? fopen(games_tmp, "w") : NULL;
+    if (f == NULL || g == NULL) {
+        snprintf(msg, sizeof msg, "cannot write %s: %s", f ? games_tmp : tmp,
+                 strerror(errno));
+        if (f != NULL) {
+            fclose(f);
+            remove(tmp);
+        }
+        return msg;
+    }
+
+    BenchHeader h = {0};
+    snprintf(h.net_file, sizeof h.net_file, "%s", s->from);
+    h.net_hash = s->net_hash;
+    h.net_games = s->games;
+    h.rules = s->net->rules;
+    h.shape = s->net->shape;
+    SampleSettings set = {
+        .net = s->net,
+        .ply = s->sample_ply,
+        .play_candidates = s->sample_play_candidates,
+        .play_delta = s->sample_play_delta,
+        .candidates = s->sample_candidates,
+        .delta = s->sample_delta,
+        .cube_delta = s->sample_cube_delta,
+        .seed = s->seed,
+        .games = games,
+        .threads = s->threads,
+        .progress = true,
+    };
+    double start = now();
+    char err[256];
+    bool ok = sample_run(&set, &h, f, g, err, sizeof err);
+    bool written = fflush(f) == 0 && !ferror(f) && fflush(g) == 0 && !ferror(g);
+    written = (fclose(f) == 0) & written;
+    written = (fclose(g) == 0) & written;
+    if (!ok || !written) {
+        remove(tmp);
+        remove(games_tmp);
+        if (ok)
+            snprintf(msg, sizeof msg, "cannot write %s: %s", out,
+                     strerror(errno));
+        else
+            snprintf(msg, sizeof msg, "%s", err);
+        return msg;
+    }
+    if (rename(tmp, out) != 0 || rename(games_tmp, games_path) != 0) {
+        snprintf(msg, sizeof msg, "cannot write %s: %s", out, strerror(errno));
+        return msg;
+    }
+    log_line(stdout, "sample %s: %s, ply %d, seed %llu, %ld games, %ld plies; "
+             "cube %ld of %ld kept, move %ld of %ld; %ld records  %.1fs",
+             out, rules_name(h.rules), h.ply, (unsigned long long)h.sample_seed,
+             h.games, h.plies, h.cube_kept, h.cube_met, h.move_kept,
+             h.move_met, h.records, now() - start);
     return NULL;
 }
 
@@ -1163,6 +1289,10 @@ static const char *run(Session *s, char *line) {
         return n == 4 && parse_long(words[3], 1, &a)
                    ? cmd_match(s, words[1], words[2], a)
                    : "usage: match <a.net> <b.net> <games>";
+    if (strcmp(cmd, "sample") == 0)
+        return n == 3 && parse_long(words[1], 1, &a)
+                   ? cmd_sample(s, a, words[2])
+                   : "usage: sample <games> <out>";
     if (strcmp(cmd, "moves") == 0)
         return n == 4 ? cmd_moves(words[1], atoi(words[2]), atoi(words[3]))
                       : "usage: moves <id> <d1> <d2>";
@@ -1290,7 +1420,13 @@ int main(int argc, char **argv) {
                  .alpha = {0.003f},
                  .threads = default_threads(),
                  .seed = (uint64_t)time(NULL),
-                 .checkpoint_every = 10000};
+                 .checkpoint_every = 10000,
+                 .sample_ply = 2,
+                 .sample_play_candidates = 8,
+                 .sample_play_delta = 0.16,
+                 .sample_candidates = 8,
+                 .sample_delta = 0.16,
+                 .sample_cube_delta = 0.16};
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     const char *user = getenv("USER");

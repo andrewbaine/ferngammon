@@ -87,14 +87,26 @@ static char cube_letter(const GameState *s) {
 
 static const char *const ACTIONS[] = {"nd", "dt", "dp"};
 
-/* "c <id> <cube>" or "m <id> <cube> <dice>": what identifies a decision. */
-static int decision_text(const BenchRecord *r, char *buf, size_t size) {
+int bench_decision_text(BenchType type, const GameState *s, const int *dice,
+                        char *buf, size_t size) {
     char id[STATE_ID_LEN + 1];
-    state_to_id(&r->state, id);
-    if (r->type == BENCH_CUBE)
-        return snprintf(buf, size, "c %s %c", id, cube_letter(&r->state));
-    return snprintf(buf, size, "m %s %c %d%d", id, cube_letter(&r->state),
-                    r->dice[0], r->dice[1]);
+    state_to_id(s, id);
+    if (type == BENCH_CUBE)
+        return snprintf(buf, size, "c %s %c", id, cube_letter(s));
+    int hi = dice[0] > dice[1] ? dice[0] : dice[1];
+    int lo = dice[0] > dice[1] ? dice[1] : dice[0];
+    return snprintf(buf, size, "m %s %c %d%d", id, cube_letter(s), hi, lo);
+}
+
+static int decision_text(const BenchRecord *r, char *buf, size_t size) {
+    return bench_decision_text(r->type, &r->state, r->dice, buf, size);
+}
+
+uint64_t bench_mix(uint64_t a, uint64_t b) {
+    uint64_t x = a + 0x9e3779b97f4a7c15ULL * b;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
 }
 
 uint64_t bench_decision_key(const BenchRecord *r) {
