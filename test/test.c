@@ -882,6 +882,154 @@ static void test_net_grow(void) {
     net_free(n);
 }
 
+/* Every order of the six faces, by Heap's algorithm. */
+static int permutations(int out[720][6]) {
+    int a[6] = {1, 2, 3, 4, 5, 6}, c[6] = {0}, n = 0;
+    memcpy(out[n++], a, sizeof a);
+    for (int i = 1; i < 6;) {
+        if (c[i] < i) {
+            int j = i % 2 == 0 ? 0 : c[i];
+            int t = a[j];
+            a[j] = a[i];
+            a[i] = t;
+            memcpy(out[n++], a, sizeof a);
+            c[i]++;
+            i = 1;
+        } else {
+            c[i++] = 0;
+        }
+    }
+    return n;
+}
+
+/* The sextet: each face on two of its twelve dice and one double in every
+ * draw; over all 720 orders, exactly the 21-roll backup; and expand_rolls
+ * gives the rolls asked for as expand does. */
+static void test_sextet(void) {
+    static int orders[720][6];
+    CHECK(permutations(orders) == 720);
+    double weight[ROLLS] = {0};
+    for (int p = 0; p < 720; p++) {
+        int rolls[6], dice[7] = {0}, doubles = 0;
+        net_sextet_rolls(orders[p], rolls);
+        for (int i = 0; i < 6; i++) {
+            weight[rolls[i]] += 1.0 / (720 * 6);
+            for (int d1 = 1; d1 <= 6; d1++)
+                for (int d2 = 1; d2 <= d1; d2++)
+                    if (roll_index(d1, d2) == rolls[i]) {
+                        dice[d1]++;
+                        dice[d2]++;
+                        doubles += d1 == d2;
+                    }
+        }
+        bool balanced = doubles == 1;
+        for (int f = 1; f <= 6; f++)
+            balanced &= dice[f] == 2;
+        CHECK(balanced);
+    }
+    for (int d1 = 1; d1 <= 6; d1++)
+        for (int d2 = 1; d2 <= d1; d2++)
+            CHECK(fabs(weight[roll_index(d1, d2)] -
+                       (d1 == d2 ? 1.0 : 2.0) / 36) < 1e-12);
+
+    /* On a real position with a net's values, the mean of the sextet over
+     * the orders is the backup, to rounding. */
+    NetShape shape = {1, {16}, {ACT_TANH}, ENC_TESAURO};
+    Net *n = net_new(41, CUBELESS, &shape);
+    GameState s;
+    CHECK(state_from_id("4HPwATDgc/ABMA", &s));
+    expand(&s, e);
+    float *values = malloc(PLAYS_MAX * sizeof *values);
+    net_values(n, e->states, e->nstates, values);
+    double mean = 0;
+    for (int p = 0; p < 720; p++) {
+        int rolls[6];
+        net_sextet_rolls(orders[p], rolls);
+        mean += net_backup_rolls(e, values, rolls, 6) / 720.0;
+    }
+    CHECK(fabs(mean - net_backup(e, values)) < 1e-6);
+
+    /* expand_rolls of some rolls: those rolls' plays as expand has them,
+     * the others empty. */
+    Expansion *some = expansion_new();
+    uint32_t mask = 1u << roll_index(6, 6) | 1u << roll_index(3, 1) |
+                    1u << roll_index(5, 2);
+    expand_rolls(&s, mask, some);
+    bool same = true;
+    for (int r = 0; r < ROLLS; r++) {
+        if (!(mask >> r & 1)) {
+            same &= roll_plays(some, r) == 0;
+            continue;
+        }
+        same &= roll_plays(some, r) == roll_plays(e, r);
+        for (int i = 0; same && i < roll_plays(e, r); i++)
+            same &= memcmp(roll_state(some, r, i), roll_state(e, r, i),
+                           sizeof(GameState)) == 0;
+    }
+    CHECK(same);
+    expand_rolls(&s, (1u << ROLLS) - 1, some);
+    CHECK(some->nstates == e->nstates &&
+          memcmp(some->states, e->states,
+                 (size_t)e->nstates * sizeof(GameState)) == 0);
+    expansion_free(some);
+    free(values);
+    net_free(n);
+
+    CHECK(strcmp(backup_name(BACKUP_SEXTET), "sextet") == 0);
+    Backup b;
+    CHECK(backup_parse("sampled", &b) && b == BACKUP_SAMPLED);
+    CHECK(!backup_parse("coin", &b));
+}
+
+/* Each backup trains, under every rule, the same at any thread count; and
+ * the move played does not depend on the backup, only the target does, so
+ * from the same weights and dice, the first ply's play agrees. */
+static void test_backups(void) {
+    for (Backup b = BACKUP_BELLMAN; b <= BACKUP_SAMPLED; b++)
+        for (Rules rules = CUBELESS; rules <= CUBEFUL; rules++) {
+            Net *nets[2];
+            int threads[2] = {1, 3};
+            for (int i = 0; i < 2; i++) {
+                Rng r = rng_seed(13);
+                Game g;
+                nets[i] = net_new(6, rules, &NET_DEFAULT_SHAPE);
+                NetRates rates = net_rates(0.01f);
+                Trainer *t = trainer_new(nets[i], threads[i], &rates);
+                t->backup = b;
+                game_new(&g, &r, rules);
+                for (int ply = 0; ply < 400; ply++)
+                    if (trainer_ply(t, &g, &r) > 0)
+                        game_new(&g, &r, rules);
+                CHECK(t->updates > 0);
+                trainer_free(t);
+            }
+            CHECK(net_equal(nets[0], nets[1]));
+            net_free(nets[0]);
+            net_free(nets[1]);
+        }
+
+    Rng r = rng_seed(14);
+    for (int trial = 0; trial < 40; trial++) {
+        Game start;
+        game_new(&start, &r, CUBELESS);
+        GameState after[3];
+        for (Backup b = BACKUP_BELLMAN; b <= BACKUP_SAMPLED; b++) {
+            Net *n = net_new(8, CUBELESS, &NET_DEFAULT_SHAPE);
+            NetRates rates = net_rates(0.01f);
+            Trainer *t = trainer_new(n, 1, &rates);
+            t->backup = b;
+            Game g = start;
+            Rng dice = rng_seed(100 + (uint64_t)trial);
+            trainer_ply(t, &g, &dice);
+            after[b] = g.state;
+            trainer_free(t);
+            net_free(n);
+        }
+        CHECK(memcmp(&after[0], &after[1], sizeof after[0]) == 0);
+        CHECK(memcmp(&after[0], &after[2], sizeof after[0]) == 0);
+    }
+}
+
 static void test_net_backup(void) {
     GameState s = state_start(P1);
     float *values = malloc(PLAYS_MAX * sizeof *values);
@@ -1570,6 +1718,8 @@ int main(void) {
     test_net_rates();
     test_net_values();
     test_net_grow();
+    test_sextet();
+    test_backups();
     test_net_backup();
     test_net_threads();
     test_cube();

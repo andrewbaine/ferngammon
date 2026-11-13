@@ -221,9 +221,31 @@ weights at any thread count. Threads divide the states; vector code handles
 one state's neurons at a time. Set the vector width with `-DNET_LANES=16` for
 AVX-512.
 
-The update is TD(0) with no eligibility trace: the target is already the
-expectation over all 21 rolls, so there is little dice noise for a trace to
-smooth. `set alpha` is the learning rate, one for every layer, or a list with
+The update is TD(0) with no eligibility trace. By default the target is
+the expectation over all 21 rolls, so there is little dice noise for a
+trace to smooth.
+
+`set backup` chooses how the target is estimated from the rolls. All three
+are unbiased; they trade variance for cost.
+
+- `bellman`, the default: all 21 rolls, exact, about 350 evaluations a ply.
+- `sextet`: six rolls, speedy's balanced design. For a random order
+  ABCDEF of the faces it averages AA BC CD DE EF FB. Each double comes up
+  with weight 1/36 and each non-double 2/36, as they should, and every
+  face is on exactly two of the twelve dice with exactly one double, so
+  how good each face is, and the bonus of a double, cancel in every draw.
+  speedy measured it at a twentieth of a single roll's variance for about
+  a quarter of the full backup's cost.
+- `sampled`: the one roll thrown, as TD-Gammon did, or under the cube a
+  roll drawn for the purpose. The thrown roll is expanded to be played in
+  any case, so this costs little beyond that.
+
+The move played is the same under each, so only the target differs. On
+this laptop, one thread, tpd128 trains at 594 plies/s by Bellman, 2,083 by
+sextet and 12,649 sampled. speedy found volume first and exactness last
+worked best: sampled or sextet early, Bellman to finish. A run changes
+backup by editing `"backup"` in `config.json` and resuming; it is written
+there only when it is not `bellman`. `set alpha` is the learning rate, one for every layer, or a list with
 one per hidden layer and one for the output, input layer first: `set alpha
 0.004,0.002,0.001` for `set hidden 128,64`. The gradient flows back unscaled
 and each rate is applied only where its layer's weights move. `config.json`

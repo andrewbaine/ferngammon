@@ -50,6 +50,12 @@ int roll_index(int d1, int d2);
 
 void expand(const GameState *s, Expansion *e);
 
+/* Expands the rolls whose bit is set in mask (bit r for roll r), for a
+ * backup over some rolls only. The result reads as expand's does, except
+ * that the other rolls have no plays: roll_plays is 0 for them. With every
+ * bit set it is expand. */
+void expand_rolls(const GameState *s, uint32_t mask, Expansion *e);
+
 /* Expands one roll, for when no backup is wanted. The result reads as expand's
  * does, except that the other rolls have no plays. */
 void expand_roll(const GameState *s, int roll, Expansion *e);

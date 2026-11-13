@@ -353,6 +353,29 @@ void expand(const GameState *s, Expansion *e) {
     e->roll_start[ROLLS] = (uint16_t)nplays;
 }
 
+void expand_rolls(const GameState *s, uint32_t mask, Expansion *e) {
+    Search q;
+
+    begin(&q, s, e);
+    bool die_used[7] = {false};
+    for (int roll = 0; roll < ROLLS; roll++)
+        if (mask >> roll & 1)
+            die_used[ROLL_DICE[roll][0]] = die_used[ROLL_DICE[roll][1]] = true;
+    for (int die = 1; die <= 6; die++)
+        if (die_used[die])
+            prepare_die(&q, die);
+
+    GameState next = state_next(s);
+    int nplays = 0;
+
+    for (int roll = 0; roll < ROLLS; roll++) {
+        e->roll_start[roll] = (uint16_t)nplays;
+        if (mask >> roll & 1)
+            search_roll(&q, &next, roll, &nplays);
+    }
+    e->roll_start[ROLLS] = (uint16_t)nplays;
+}
+
 void expand_roll(const GameState *s, int roll, Expansion *e) {
     Search q;
 

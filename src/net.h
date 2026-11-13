@@ -183,6 +183,36 @@ int net_best_play(const Expansion *e, const float *values, int roll);
 /* The right side of the Bellman equation above. */
 float net_backup(const Expansion *e, const float *values);
 
+/* How a ply's target for V(s) is estimated, by its rolls. All three are
+ * unbiased estimates of net_backup's expectation; they differ in variance
+ * and cost.
+ *
+ * BACKUP_BELLMAN takes all 21 rolls: exact, about 350 evaluations a ply.
+ * BACKUP_SEXTET takes six: for a uniform order ABCDEF of the six faces,
+ * the rolls AA BC CD DE EF FB, each weighing 1/6. Each double is AA with
+ * chance 1/6, and each non-double is one of the five edges with chance
+ * 1/15, so a double weighs 1/36 and a non-double 2/36, as they should.
+ * Every face is on exactly two of the twelve dice and there is always one
+ * double, so how good each face is, and the bonus of a double, cancel in
+ * every draw rather than on average. The design was speedy's.
+ * BACKUP_SAMPLED takes one roll: the thrown one, as TD-Gammon did. When
+ * the player on turn may double it is another roll, drawn for the
+ * purpose, since the cube is decided before the dice are seen.
+ *
+ * The values are what config.json's "backup" names. */
+typedef enum { BACKUP_BELLMAN, BACKUP_SEXTET, BACKUP_SAMPLED } Backup;
+
+const char *backup_name(Backup b);
+bool backup_parse(const char *name, Backup *b);
+
+/* The sextet's rolls for faces, an order of 1 to 6, into rolls. */
+void net_sextet_rolls(const int faces[6], int rolls[6]);
+
+/* The mean over n rolls of the best play of each, the estimate a backup
+ * of those rolls gives. Each roll must have been expanded. */
+float net_backup_rolls(const Expansion *e, const float *values,
+                       const int *rolls, int n);
+
 /* What the player on turn does with the cube. hold is their equity if they do
  * not double, and doubled their equity if they double and are taken: twice
  * the equity with the cube in the opponent's hands. The opponent drops when
@@ -223,6 +253,7 @@ typedef struct {
     GameState *doubled; /* the states of e with the cube turned */
     float *doubled_values;
     NetRates alpha;
+    Backup backup; /* BACKUP_BELLMAN unless set after trainer_new */
     /* Since the last trainer_stats_reset: every update's delta and step
      * (see net_update), and the last few of them, oldest first from
      * recent_at, to show how a run diverged. */

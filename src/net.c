@@ -986,6 +986,37 @@ float net_backup(const Expansion *e, const float *values) {
     return sum / 36;
 }
 
+static const char *const BACKUP_NAMES[] = {"bellman", "sextet", "sampled"};
+
+const char *backup_name(Backup b) {
+    return BACKUP_NAMES[b];
+}
+
+bool backup_parse(const char *name, Backup *b) {
+    for (int i = 0; i < 3; i++)
+        if (strcmp(name, BACKUP_NAMES[i]) == 0) {
+            *b = (Backup)i;
+            return true;
+        }
+    return false;
+}
+
+void net_sextet_rolls(const int faces[6], int rolls[6]) {
+    rolls[0] = roll_index(faces[0], faces[0]);
+    for (int i = 1; i <= 5; i++)
+        rolls[i] = roll_index(faces[i], faces[i % 5 + 1]);
+}
+
+float net_backup_rolls(const Expansion *e, const float *values,
+                       const int *rolls, int n) {
+    float sum = 0;
+    for (int i = 0; i < n; i++) {
+        int best;
+        sum += best_of_roll(e, values, rolls[i], &best);
+    }
+    return sum / (float)n;
+}
+
 CubeAction cube_action(float hold, float doubled, float *value) {
     CubeAction action = doubled < 1 ? CUBE_TAKEN : CUBE_DROPPED;
     float offered = doubled < 1 ? doubled : 1;
@@ -1085,6 +1116,7 @@ Trainer *trainer_new(Net *n, int threads, const NetRates *alpha) {
     t->doubled = alloc_aligned(PLAYS_MAX * sizeof *t->doubled);
     t->doubled_values = alloc_aligned(PLAYS_MAX * sizeof *t->doubled_values);
     t->alpha = *alpha;
+    t->backup = BACKUP_BELLMAN;
     trainer_stats_reset(t);
     return t;
 }
@@ -1129,19 +1161,49 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
     const GameState *states = e->states;
     float *values = t->values;
 
-    expand(&g->state, e);
+    /* The rolls the target is estimated from, and every roll expanded:
+     * those and the thrown one, which is played. Bellman draws nothing, so
+     * its dice are those of every run before the other backups. */
+    int roll = roll_index(g->dice[0], g->dice[1]);
+    bool cube = rules_has_cube(g->rules) && g->state.can_double;
+    int rolls[6], nrolls = 0;
+    if (t->backup == BACKUP_SEXTET) {
+        int faces[6] = {1, 2, 3, 4, 5, 6};
+        for (int i = 5; i > 0; i--) {
+            int j = (int)rng_below(r, (uint32_t)(i + 1));
+            int f = faces[i];
+            faces[i] = faces[j];
+            faces[j] = f;
+        }
+        net_sextet_rolls(faces, rolls);
+        nrolls = 6;
+    } else if (t->backup == BACKUP_SAMPLED) {
+        rolls[0] = cube ? roll_index(rng_die(r), rng_die(r)) : roll;
+        nrolls = 1;
+    }
+    if (nrolls == 0) {
+        expand(&g->state, e);
+    } else {
+        uint32_t mask = 1u << roll;
+        for (int i = 0; i < nrolls; i++)
+            mask |= 1u << rolls[i];
+        expand_rolls(&g->state, mask, e);
+    }
     net_pool_eval(t->pool, states, e->nstates, values);
-    float target = net_backup(e, values);
+    float target = nrolls == 0 ? net_backup(e, values)
+                               : net_backup_rolls(e, values, rolls, nrolls);
 
     CubeAction action = CUBE_HOLD;
-    if (rules_has_cube(g->rules) && g->state.can_double) {
+    if (cube) {
         /* The same successors with the cube in the opponent's hands say what
          * a double is worth. That position is a real one, so it is trained
          * too; a net that knows it can decide the cube without a search. */
         GameState doubled = state_double(&g->state);
         turned_states(e, &g->state, t->doubled);
         net_pool_eval(t->pool, t->doubled, e->nstates, t->doubled_values);
-        float owned = net_backup(e, t->doubled_values);
+        float owned =
+            nrolls == 0 ? net_backup(e, t->doubled_values)
+                        : net_backup_rolls(e, t->doubled_values, rolls, nrolls);
         trainer_update(t, &doubled, owned);
 
         action = cube_action(target, 2 * owned, &target);
@@ -1176,7 +1238,6 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
     if (action == CUBE_TAKEN)
         game_double(g);
 
-    int roll = roll_index(g->dice[0], g->dice[1]);
     int best = net_best_play(e, values, roll);
     int points = game_play(g, &states[roll_state_index(e, roll, best)]);
     if (points == 0) {

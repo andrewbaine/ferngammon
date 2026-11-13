@@ -278,6 +278,22 @@ grep -q "^${ts}line 2: the net has hidden layers 1 to 1" "$dir/err28"
 if printf 'load weights %s/run/9.net\ndeepen 1\n' "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: layer 1 is sigmoid; a layer can be added exactly only after relu" "$dir/err29"
 
+# The backup: Bellman by default and not written; sextet and sampled are
+# recorded in config.json, read back by resume, and named in the log.
+grep -q "backup bellman," "$dir/out1"
+! grep -q '"backup"' "$run/config.json"
+printf 'set encoding tesauro\nset hidden 16\nset backup sextet\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/sextet\ntrain\n' "$dir" | $fern > "$dir/sextet.out"
+grep -q "training to 2 games from 0, alpha 0.003, backup sextet," "$dir/sextet.out"
+grep -q '"backup": "sextet"' "$dir/sextet/config.json"
+sed -i.bak 's/"episodes": 2,/"episodes": 3,/' "$dir/sextet/config.json"
+$fern --exec resume "$dir/sextet" > "$dir/sextet2.out"
+grep -q "training to 3 games from 2, alpha 0.003, backup sextet," "$dir/sextet2.out"
+printf 'set encoding tesauro\nset hidden 16\nset backup sampled\nset cube use on\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/sampled\ntrain\n' "$dir" | $fern > "$dir/sampled.out"
+grep -q "backup sampled," "$dir/sampled.out"
+grep -q '"backup": "sampled"' "$dir/sampled/config.json"
+if printf 'set backup coin\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: backup is bellman, sextet or sampled" "$dir/err30"
+
 # The encodings by name: tpd is short for tesauro+derived; tesauro trains
 # and records its name; the retired table is refused, as setting and as run.
 printf 'set encoding tpd\nset encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"

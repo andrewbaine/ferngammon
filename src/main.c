@@ -51,7 +51,11 @@ static const char HELP[] =
     "set cube value <n>             a power of 2\n"
     "set cube owner <player>|centre\n"
     "set player <player> human|fern|name <name>\n"
-    "\n"
+    "\n";
+
+/* The second half, as one literal would pass the length C requires
+ * compilers to take. */
+static const char HELP_NET[] =
     "The rules and the net.\n"
     "set cube use on|off            cube in play (default off)\n"
     "set gammons on|off             gammons count (default on)\n"
@@ -67,6 +71,9 @@ static const char HELP[] =
     "set alpha <rate>[,<rate>...]   learning rate (default 0.003): one for\n"
     "                               all layers, or one per hidden layer then\n"
     "                               the output, input layer first\n"
+    "set backup <how>               the target's rolls: bellman, all 21\n"
+    "                               (default); sextet, a balanced six; or\n"
+    "                               sampled, the one thrown\n"
     "set threads <n>                threads for training (default: physical\n"
     "                               cores on macOS, else online processors)\n"
     "set seed <n>                   dice and initial weights (default: time)\n"
@@ -107,6 +114,7 @@ typedef struct {
     Encoding encoding;
     long episodes;
     int nalpha; /* rates given: one for all layers, or one per weight layer */
+    Backup backup;
     float alpha[NET_MAX_LAYERS + 1];
     int threads;
     uint64_t seed;
@@ -278,6 +286,7 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     Rng rng = rng_seed(1);
     Net *net = net_new(1, rules, &shape);
     Trainer *t = trainer_new(net, threads, &rates);
+    t->backup = s->backup;
     Game g;
     long games = 0;
 
@@ -291,8 +300,9 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     }
     double secs = now() - start;
 
-    log_line(stdout, "%s, %d threads: %.1f us/ply, %.0f plies/s, %ld games",
-           rules_name(rules), threads, secs * 1e6 / (double)plies,
+    log_line(stdout, "%s, %s backup, %d threads: %.1f us/ply, %.0f plies/s, "
+             "%ld games",
+           rules_name(rules), backup_name(s->backup), threads, secs * 1e6 / (double)plies,
            (double)plies / secs, games);
     trainer_free(t);
     net_free(net);
@@ -541,11 +551,16 @@ static const char *write_config(const Session *s) {
     format_alpha(s, ", ", list, sizeof list);
     snprintf(alpha, sizeof alpha, s->nalpha == 1 ? "%s" : "[%s]", list);
     /* Where a run that went on from simpler rules started, for the record. */
-    char from[1400] = "";
+    char from[1500] = "";
     if (s->from[0] != '\0')
         snprintf(from, sizeof from, ",\n  \"from\": \"%s\",\n"
                  "  \"from games\": %llu", s->from,
                  (unsigned long long)s->from_games);
+    /* The backup only when it is not Bellman, so that runs from before it
+     * was a setting read back the same. */
+    if (s->backup != BACKUP_BELLMAN)
+        snprintf(from + strlen(from), sizeof from - strlen(from),
+                 ",\n  \"backup\": \"%s\"", backup_name(s->backup));
     for (int k = 0; k < sh->layers; k++) {
         snprintf(hidden + strlen(hidden), sizeof hidden - strlen(hidden),
                  "%s%d", k ? ", " : "", sh->width[k]);
@@ -670,6 +685,14 @@ static const char *read_config(Session *s, const char *dir) {
             return msg;
         }
     }
+    /* Absent in runs from before it was a setting, which were Bellman. */
+    if (!json_field(text, "backup", value, sizeof value))
+        strcpy(value, "bellman");
+    const char *err = cmd_set(s, "backup", value);
+    if (err != NULL) {
+        snprintf(msg, sizeof msg, "%s: backup: %s", path, err);
+        return msg;
+    }
     if (strlen(dir) >= sizeof s->checkpoints)
         return "checkpoints path is too long";
     strcpy(s->checkpoints, dir);
@@ -772,16 +795,18 @@ static const char *train_run(Session *s, Rules rules) {
     format_alpha(s, ",", alpha, sizeof alpha);
     Rng rng = rng_seed(s->seed ^ s->games);
     Trainer *t = trainer_new(s->net, s->threads, &rates);
+    t->backup = s->backup;
     Game g;
     long plies = 0, drops = 0, since = 0;
     double start = now();
 
     char shape[256];
     shape_format(&s->net->shape, shape, sizeof shape);
-    log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, %d "
-             "threads, seed %llu",
+    log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
+             "backup %s, %d threads, seed %llu",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
-             alpha, s->threads, (unsigned long long)s->seed);
+             alpha, backup_name(s->backup), s->threads,
+             (unsigned long long)s->seed);
 
     game_new(&g, &rng, rules);
     while ((long)s->games < s->episodes && !stopping) {
@@ -1009,6 +1034,9 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
             return "alpha needs at least one rate";
         memcpy(s->alpha, rates, sizeof rates);
         s->nalpha = count;
+    } else if (strcmp(key, "backup") == 0) {
+        if (!backup_parse(value, &s->backup))
+            return "backup is bellman, sextet or sampled";
     } else if (strcmp(key, "threads") == 0) {
         if (!parse_long(value, 1, &n) || n > 1024)
             return "threads is 1..1024";
@@ -1065,6 +1093,7 @@ static const char *run(Session *s, char *line) {
         return "quit";
     if (strcmp(cmd, "help") == 0) {
         fputs(HELP, stdout);
+        fputs(HELP_NET, stdout);
         return NULL;
     }
     if (strcmp(cmd, "new") == 0)
@@ -1273,6 +1302,7 @@ int main(int argc, char **argv) {
     const char *name = "line";
     if (argc > 1 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
         fputs(HELP, stdout);
+        fputs(HELP_NET, stdout);
         return 0;
     }
     if (argc > 2 && strcmp(argv[1], "--exec") == 0) {
