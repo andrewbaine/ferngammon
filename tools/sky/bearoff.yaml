@@ -1,0 +1,39 @@
+# One bearoff database as a SkyPilot managed job: tools/sky/bearoff.sh on a
+# spot VM, started again on another if the VM is taken away. The database
+# goes to s3://fern-runs/bearoff/. tools/sky/bearoff-launch.sh launches one
+# job per rules.
+#
+# The build holds the whole database in memory: (15,6) is 12 GB without
+# the cube and 35 GB with it. An r7i.8xlarge has 256 GB and 32 vCPUs, room
+# for either, and the solver uses every CPU.
+name: fern-bearoff
+
+resources:
+  infra: aws/us-east-2
+  instance_type: r7i.8xlarge
+  use_spot: true
+  disk_size: 256
+  job_recovery:
+    strategy: EAGER_NEXT_REGION
+    max_restarts_on_errors: 2
+
+workdir: .
+
+envs:
+  RULES: ""
+  C: ""
+  P: ""
+  THREADS: ""
+  COMMIT: ""
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  # Scripts lose their executable bit in the sync: run them by sh. An empty
+  # THREADS means every CPU.
+  [ -n "$THREADS" ] || unset THREADS
+  sh tools/sky/bearoff.sh

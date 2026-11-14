@@ -465,6 +465,18 @@ the game; the rollout's value is then that of the net until the race is
 covered and perfect play after. The benchmark's header names the database
 by `rollout.bearoff`, its checkers, points and hash.
 
+Big databases are built on SkyPilot spot VMs, one job per rules, into
+`s3://fern-runs/bearoff/<rules>-<C>-<P>.db`:
+
+    tools/sky/bearoff-launch.sh 15 6                  # all four rules
+    tools/sky/bearoff-launch.sh 15 6 cubeful jacoby   # or some
+    aws s3 cp s3://fern-runs/bearoff/cubeful-15-6.db ../runs/bearoff/
+
+A job runs `tools/sky/bearoff.sh` on an `r7i.8xlarge` (256 GB, 32 vCPUs),
+uploads the database with its log and the commit it was built at, and
+marks it done; launching again skips a database that is done. A build has
+no checkpoints, so a VM taken away starts it again.
+
 ## Checkpoints
 
 A checkpoint is a small header (rules, layer sizes, encoding, games trained) and the
