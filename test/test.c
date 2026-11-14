@@ -3257,6 +3257,17 @@ static void test_bearoff_rank(void) {
     int8_t zero[5] = {0};
     CHECK(bearoff_rank(b, zero) == 0);
     free(seen);
+    /* Sides of fewer checkers come first: those of at most k checkers
+     * are the ranks below C(k + P, P), for every k. */
+    for (c[0] = 0; c[0] <= 4; c[0]++)
+        for (c[1] = 0; c[0] + c[1] <= 4; c[1]++)
+            for (c[2] = 0; c[0] + c[1] + c[2] <= 4; c[2]++) {
+                int8_t d[5] = {c[0], c[1], c[2], 0, 0};
+                int k = c[0] + c[1] + c[2];
+                CHECK(bearoff_rank(b, d) < bearoff_positions(k, 5) &&
+                      (k == 0 || bearoff_rank(b, d) >=
+                                     bearoff_positions(k - 1, 5)));
+            }
     bearoff_free(b);
     CHECK(bearoff_positions(15, 6) == 54264); /* gnubg's one-sided count */
     CHECK(bearoff_check(0, 6) != NULL && bearoff_check(16, 6) != NULL);
@@ -3369,7 +3380,7 @@ static double bearoff_verify(Rules rules, int c, int p, int threads,
     CHECK((uint64_t)n == b->positions);
     Expansion *x = expansion_new();
     double worst = 0;
-    bool covered = true, edge = true;
+    bool covered = true, edge = true, exact = true;
     *gammon_seen = false;
     *pairs = 0;
     int places = rules_has_cube(rules) ? 3 : 1;
@@ -3402,6 +3413,11 @@ static double bearoff_verify(Rules rules, int c, int p, int threads,
                 cube_action((float)hold, (float)(2 * owned), &value);
                 covered &= bearoff_value(b, &s, &v);
                 covered &= bearoff_cube_equities(b, &s, &h, &o);
+                /* Lookup decides the cube from the stored values exactly
+                 * as cube_action does, to the bit. */
+                float decided;
+                cube_action(h, 2 * o, &decided);
+                exact &= decided == v;
                 double d = fabs(value - v);
                 d = fabs(h - hold) > d ? fabs(h - hold) : d;
                 d = fabs(o - owned) > d ? fabs(o - owned) : d;
@@ -3426,7 +3442,7 @@ static double bearoff_verify(Rules rules, int c, int p, int threads,
                 }
             }
         }
-    CHECK(covered && edge);
+    CHECK(covered && edge && exact);
     expansion_free(x);
     free(side);
     bearoff_free(b);
@@ -3512,6 +3528,30 @@ static void test_bearoff_known(void) {
         bearoff_free(db[k]);
 }
 
+static void test_bearoff_prefix(void) {
+    /* The database of k checkers is the start of the file of C, to the
+     * bit, for every k, under each rules: a smaller database, built on
+     * its own, is what warming that start reads. */
+    char err[256];
+    for (int r = 0; r < 4; r++) {
+        Bearoff *big = bearoff_build((Rules)r, 7, 5, 4, err, sizeof err);
+        for (int k = 1; k <= 7; k++) {
+            Bearoff *small = bearoff_build((Rules)r, k, 5, 2, err, sizeof err);
+            CHECK(small != NULL &&
+                  memcmp(small->values, big->values,
+                         bearoff_floats(small) * sizeof(float)) == 0);
+            /* So a position of k checkers a side has one index in both. */
+            GameState s = {.cube = CUBE_CENTERED, .can_double = true};
+            s.checkers[5] = (int8_t)k;
+            s.checkers[BAR - 1] = (int8_t)-k;
+            CHECK(bearoff_index(small, &s) == bearoff_index(big, &s) &&
+                  bearoff_index(big, &s) >= 0);
+            bearoff_free(small);
+        }
+        bearoff_free(big);
+    }
+}
+
 static void test_bearoff_file(void) {
     /* Any thread count builds the same database, and a file maps back to
      * the same values and hash. A damaged file is refused. */
@@ -3521,8 +3561,10 @@ static void test_bearoff_file(void) {
     close(fd);
     Bearoff *one = bearoff_build(JACOBY, 5, 5, 1, err, sizeof err);
     Bearoff *four = bearoff_build(JACOBY, 5, 5, 4, err, sizeof err);
-    size_t bytes = (size_t)(one->positions * one->positions) *
-                   BEAROFF_CUBE_VALUES * sizeof(float);
+    size_t bytes = bearoff_floats(one) * sizeof(float);
+    CHECK(bearoff_floats(one) ==
+          (size_t)(one->positions - 1) * (one->positions - 1) *
+              BEAROFF_CUBE_VALUES);
     CHECK(one->hash == four->hash &&
           memcmp(one->values, four->values, bytes) == 0);
     CHECK(bearoff_save(one, path));
@@ -3715,6 +3757,7 @@ int main(void) {
     test_bearoff_cover();
     test_bearoff_bellman();
     test_bearoff_known();
+    test_bearoff_prefix();
     test_bearoff_file();
     test_bearoff_play();
     test_bearoff_rollout();

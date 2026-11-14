@@ -511,6 +511,13 @@ void table_use_net(Table *t, const Net *net) {
         net_player_use_bearoff(t->np, t->bearoff);
 }
 
+bool table_game_rules(const Table *t, Rules *rules) {
+    if (t->phase == NO_GAME)
+        return false;
+    *rules = t->g.rules;
+    return true;
+}
+
 void table_use_bearoff(Table *t, const Bearoff *b) {
     t->bearoff = b;
     if (t->np != NULL)

@@ -552,7 +552,12 @@ test -s "$dir/bo.db" && ! test -e "$dir/bo.db.tmp"
 printf 'set threads 1\nbearoff build 3 4 %s/bo1.db\n' "$dir" | $fern > /dev/null
 cmp -s "$dir/bo.db" "$dir/bo1.db"
 printf 'load bearoff %s/bo.db\nunload bearoff\n' "$dir" | $fern > "$dir/bo2"
-grep -q "^${ts}loaded bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, hash [0-9a-f]\{16\}$" "$dir/bo2"
+grep -q "^${ts}loaded bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, hash [0-9a-f]\{16\}; warming 2 checkers, 0.0 MB$" "$dir/bo2"
+printf 'load bearoff %s/bo.db 3\n' "$dir" | $fern | grep -q "warming 3 checkers, 0.0 MB$"
+if printf 'load bearoff %s/bo.db 4\n' "$dir" | $fern 2> "$dir/err44"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: $dir/bo.db has 3 checkers, so it can warm at most 3$" "$dir/err44"
+if printf 'load bearoff %s/bo.db x\n' "$dir" | $fern 2> "$dir/err45"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: load bearoff <file> \[<warm checkers>\]$" "$dir/err45"
 hash=$(sed -n 's/.*hash \([0-9a-f]\{16\}\)  .*/\1/p' "$dir/bo1")
 printf "load weights %s/tpd/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/bb.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
 grep -q "^rollout.bearoff          3 4 $hash$" "$dir/bb.bm"
@@ -560,8 +565,17 @@ grep -q "^rollout.bearoff          3 4 $hash$" "$dir/bb.bm"
 if printf "load weights %s/tpd/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err37"
 printf 'set gammons off\nbearoff build 2 3 %s/dmp.db\n' "$dir" | $fern > /dev/null
-if printf "load weights %s/tpd/latest.net\nload bearoff %s/dmp.db\n$roll"'rollout %s/s0.bm %s/bd.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 7: the bearoff database is of other rules than the net's$" "$dir/err38"
+# One rules at a time: a database must agree with the loaded net, the game
+# in progress and a new game, whichever comes first.
+if printf 'load weights %s/tpd/latest.net\nload bearoff %s/dmp.db\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the bearoff database is of dmp, but the loaded net is of cubeless: unload bearoff, or load a database of cubeless$" "$dir/err38"
+if printf 'load bearoff %s/dmp.db\nload weights %s/tpd/latest.net\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err46"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the net $dir/tpd/latest.net is of cubeless, but the bearoff database is of dmp: unload bearoff first$" "$dir/err46"
+if printf 'load bearoff %s/dmp.db\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err47"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the bearoff database is of dmp, but the new game is of cubeless: unload bearoff, or load a database of cubeless$" "$dir/err47"
+if printf 'new game\nload bearoff %s/dmp.db\n' "$dir" | $fern > /dev/null 2> "$dir/err48"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the bearoff database is of dmp, but the game in progress is of cubeless: unload bearoff, or load a database of cubeless$" "$dir/err48"
+printf 'set gammons off\nload bearoff %s/dmp.db\nnew game\nunload bearoff\nset gammons on\nnew game\n' "$dir" | $fern > /dev/null
 if printf 'bearoff build 3 13 %s/x.db\n' "$dir" | $fern 2> "$dir/err39"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: bearoff points is 1..12$" "$dir/err39"
 if printf 'bearoff build 16 4 %s/x.db\n' "$dir" | $fern 2> "$dir/err40"; then echo "expected an error"; exit 1; fi

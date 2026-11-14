@@ -594,8 +594,9 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
     h.shards = shards;
     if (set->bearoff != NULL) {
         if (set->bearoff->rules != set->net->rules) {
-            snprintf(err, size, "the bearoff database is of other rules "
-                     "than the net's");
+            snprintf(err, size, "the bearoff database is of %s, but the "
+                     "loaded net is of %s", rules_name(set->bearoff->rules),
+                     rules_name(set->net->rules));
             goto done;
         }
         h.bearoff_checkers = set->bearoff->checkers;

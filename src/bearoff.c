@@ -28,7 +28,7 @@ typedef struct {
 
 static_assert(sizeof(BearoffHeader) == 64, "the header is 64 bytes");
 
-static const char BEAROFF_MAGIC[8] = "fernbo01";
+static const char BEAROFF_MAGIC[8] = "fernbear";
 
 enum { HEADER_SIZE = sizeof(BearoffHeader) };
 
@@ -50,13 +50,20 @@ static int nvalues_of(Rules rules) {
     return rules_has_cube(rules) ? BEAROFF_CUBE_VALUES : 1;
 }
 
+/* The pairs a database holds: every pair of sides with checkers. */
+static uint64_t pair_count(int checkers, int points) {
+    uint64_t n = bearoff_positions(checkers, points) - 1;
+    return n * n;
+}
+
 /* The values a database holds, or 0 if their bytes would not fit a
  * size_t. */
 static uint64_t value_count(int checkers, int points, int nvalues) {
     uint64_t n = bearoff_positions(checkers, points);
-    if (n > UINT32_MAX || n * n > (SIZE_MAX / sizeof(float)) / (uint64_t)nvalues)
+    if (n > UINT32_MAX ||
+        (n - 1) * (n - 1) > (SIZE_MAX / sizeof(float)) / (uint64_t)nvalues)
         return 0;
-    return n * n * (uint64_t)nvalues;
+    return pair_count(checkers, points) * (uint64_t)nvalues;
 }
 
 const char *bearoff_check(int checkers, int points) {
@@ -85,18 +92,31 @@ static Bearoff *bearoff_new(Rules rules, int checkers, int points) {
     b->nvalues = nvalues_of(rules);
     b->positions = bearoff_positions(checkers, points);
 
-    /* A side's counts on points 1 to P, with what is left of C as one more
-     * count, are a composition of C into P + 1 parts, ranked point 1 first.
-     * Those after point i + 1 with s + c used number C(left + after, after),
-     * where after = P - 1 - i is the points still to come. */
-    for (int i = 0; i < points; i++) {
-        int after = points - 1 - i;
-        for (int s = 0; s <= checkers; s++) {
-            uint64_t r = 0;
-            for (int c = 0; s + c <= checkers; c++) {
-                b->rank[i][s][c] = (uint32_t)r;
-                r += binomial(checkers - s - c + after, after);
-            }
+    /* The sides of k checkers are the compositions of k into P parts, and
+     * a composition is fixed by its prefix sums s_j, the checkers on points
+     * 1 to j, for j < P. Its rank among them in colex order is the sum of
+     * C(s_j + j - 1, j), which needs only the prefix sums: a table read a
+     * point. The sides of fewer checkers come first, C(k - 1 + P, P) of
+     * them, so the rank does not depend on C. */
+    for (int j = 1; j < points; j++)
+        for (int s = 0; s <= CHECKERS; s++)
+            b->within[j][s] = (uint32_t)binomial(s + j - 1, j);
+    for (int k = 0; k <= checkers + 1; k++)
+        b->first[k] = (uint32_t)binomial(k - 1 + points, points);
+    for (int k = 0; k <= checkers; k++)
+        b->count[k] = (uint32_t)binomial(k + points - 1, points - 1);
+    /* The blocks in shells by the larger count m: first the mover's fewer
+     * against the opponent's m, then the mover's m against each. So every
+     * block of counts up to m comes before any block with an m + 1. */
+    uint64_t at = 0;
+    for (int m = 1; m <= checkers; m++) {
+        for (int k = 1; k < m; k++) {
+            b->block[k][m] = at;
+            at += (uint64_t)b->count[k] * b->count[m];
+        }
+        for (int l = 1; l <= m; l++) {
+            b->block[m][l] = at;
+            at += (uint64_t)b->count[m] * b->count[l];
         }
     }
     for (int i = 0; i <= BAR; i++) {
@@ -106,6 +126,27 @@ static Bearoff *bearoff_new(Rules rules, int checkers, int points) {
         b->far_theirs[i] = (int8_t)(theirs ? -1 : 0);
     }
     return b;
+}
+
+size_t bearoff_floats(const Bearoff *b) {
+    return (size_t)pair_count(b->checkers, b->points) * (size_t)b->nvalues;
+}
+
+size_t bearoff_warm(const Bearoff *b, int k) {
+    if (b->map == NULL || k < 1)
+        return 0;
+    if (k > b->checkers)
+        k = b->checkers;
+    /* The database of k checkers is the start of the values: every pair of
+     * sides of 1 to k checkers. */
+    uint64_t n = b->first[k + 1] - 1;
+    size_t bytes = (size_t)(n * n) * (size_t)b->nvalues * sizeof(float);
+    size_t length = HEADER_SIZE + bytes;
+    /* Only advice: if the system declines, pages are read as they are
+     * touched, which is slower but the same. */
+    (void)madvise(b->map, length < b->map_size ? length : b->map_size,
+                  MADV_WILLNEED);
+    return bytes;
 }
 
 void bearoff_free(Bearoff *b) {
@@ -125,7 +166,7 @@ int bearoff_values(const Bearoff *b, const GameState *states, int n,
     for (int i = 0; i < n; i++) {
         int64_t k = bearoff_index(b, &states[i]);
         if (k >= 0) {
-            values[i] = b->values[k];
+            values[i] = bearoff_pick(b, b->values + k, &states[i]);
             replaced++;
         }
     }
@@ -139,12 +180,12 @@ bool bearoff_cube_equities(const Bearoff *b, const GameState *s, float *hold,
     int64_t k = bearoff_index(b, s);
     if (k < 0)
         return false;
-    int64_t base = k / b->nvalues * b->nvalues;
-    int at = s->cube == CUBE_CENTERED ? BEAROFF_CENTRE_HOLD
-             : s->cube == s->turn     ? BEAROFF_OWNED_HOLD
+    const float *p = b->values + k;
+    int at = s->cube == CUBE_CENTERED ? BEAROFF_CENTRE
+             : s->cube == s->turn     ? BEAROFF_OWNED
                                       : BEAROFF_OPPONENT;
-    *hold = b->values[base + at];
-    *owned = b->values[base + BEAROFF_OPPONENT];
+    *hold = p[at];
+    *owned = p[BEAROFF_OPPONENT];
     return true;
 }
 
@@ -163,15 +204,11 @@ static uint64_t hash_of(const Bearoff *b) {
                           (uint32_t)b->points, (uint32_t)b->nvalues};
     uint64_t h = fnv1a(0xcbf29ce484222325ULL, params, sizeof params);
     return fnv1a(h, b->values,
-                 (size_t)(b->positions * b->positions) * (size_t)b->nvalues *
-                     sizeof(float));
+                 (size_t)pair_count(b->checkers, b->points) *
+                     (size_t)b->nvalues * sizeof(float));
 }
 
 /* ---- building ---- */
-
-/* The value slots solved from the successors, before the cube is decided:
- * a database without the cube has one, and with it three. */
-enum { SLOT_ONLY = 0, SLOT_CENTRE_HOLD = 0, SLOT_OWNED_HOLD, SLOT_OPPONENT };
 
 typedef struct {
     Bearoff *b;
@@ -179,6 +216,7 @@ typedef struct {
     int checkers, points, nvalues;
     uint32_t n;
     uint8_t *count;   /* [n] checkers on the board */
+    uint32_t *rank_in; /* [n] the rank among the sides of its count */
     uint16_t *pips;   /* [n] */
     uint32_t *order;  /* every position with checkers, by pips */
     uint32_t *by_pip; /* [max_pip + 2] where each pip count starts in order */
@@ -206,31 +244,29 @@ static double win_points(const Builder *bd, int slot, int theirs) {
     case JACOBY:
         /* Gammons count once the cube is turned; it is centred only in
          * the centred slot. */
-        return gammon && slot != SLOT_CENTRE_HOLD ? 2 : 1;
+        return gammon && slot != BEAROFF_CENTRE ? 2 : 1;
     }
     return 1;
+}
+
+/* Where the values of the pair of mover x and opponent y start. */
+static float *pair_values(const Builder *bd, uint32_t x, uint32_t y) {
+    const Bearoff *b = bd->b;
+    int k = bd->count[x], l = bd->count[y];
+    uint64_t pair = b->block[k][l] + (uint64_t)bd->rank_in[x] * b->count[l] +
+                    bd->rank_in[y];
+    return bd->values + pair * (uint64_t)bd->nvalues;
 }
 
 /* Solves the pair of mover x and opponent y, whose successors are solved. */
 static void solve_pair(Builder *bd, uint32_t x, uint32_t y) {
     static const int weight[ROLLS] = {1, 2, 1, 2, 2, 1, 2, 2, 2, 1, 2,
                                       2, 2, 2, 1, 2, 2, 2, 2, 2, 1};
-    int slots = bd->nvalues == 1 ? 1 : 3;
-    /* Where each slot's successor value is, in the successor's values: the
-     * player on turn there is the opponent, so the cube's position turns
-     * around, and the opponent may double whenever the cube lets them. */
-    int from[3] = {0};
-    if (slots == 3) {
-        from[SLOT_CENTRE_HOLD] = BEAROFF_CENTRE;
-        from[SLOT_OWNED_HOLD] = BEAROFF_OPPONENT;
-        from[SLOT_OPPONENT] = BEAROFF_OWNED;
-    }
-    double win[3];
+    int slots = bd->nvalues;
+    double win[BEAROFF_CUBE_VALUES];
     for (int k = 0; k < slots; k++)
         win[k] = win_points(bd, k, bd->count[y]);
 
-    const float *values = bd->values;
-    uint64_t n = bd->n, nv = (uint64_t)bd->nvalues;
     double sum[3] = {0, 0, 0};
     for (int r = 0; r < ROLLS; r++) {
         double best[3] = {-1e30, -1e30, -1e30};
@@ -244,9 +280,22 @@ static void solve_pair(Builder *bd, uint32_t x, uint32_t y) {
                         best[k] = win[k];
                 continue;
             }
-            const float *v = values + ((uint64_t)y * n + to) * nv;
+            /* The successor's values for its player on turn, the
+             * opponent: the cube's place turns around, and they may double
+             * whenever the cube lets them, as lookup decides it. */
+            const float *v = pair_values(bd, y, to);
+            double next[3];
+            if (slots == 1) {
+                next[0] = v[0];
+            } else {
+                next[BEAROFF_CENTRE] =
+                    bearoff_may_double(v[BEAROFF_CENTRE], v[BEAROFF_OPPONENT]);
+                next[BEAROFF_OWNED] = v[BEAROFF_OPPONENT];
+                next[BEAROFF_OPPONENT] =
+                    bearoff_may_double(v[BEAROFF_OWNED], v[BEAROFF_OPPONENT]);
+            }
             for (int k = 0; k < slots; k++) {
-                double value = -(double)v[from[k]];
+                double value = -next[k];
                 if (value > best[k])
                     best[k] = value;
             }
@@ -255,23 +304,9 @@ static void solve_pair(Builder *bd, uint32_t x, uint32_t y) {
             sum[k] += weight[r] * best[k];
     }
 
-    float *out = bd->values + ((uint64_t)x * n + y) * nv;
-    if (slots == 1) {
-        out[0] = (float)(sum[0] / 36);
-        return;
-    }
-    double hold_c = sum[SLOT_CENTRE_HOLD] / 36;
-    double hold_o = sum[SLOT_OWNED_HOLD] / 36;
-    double opponent = sum[SLOT_OPPONENT] / 36;
-    /* As cube_action: a double the opponent takes is worth twice the
-     * position with the cube theirs, and one they drop a point. The player
-     * doubles only when that beats holding. */
-    double offered = 2 * opponent < 1 ? 2 * opponent : 1;
-    out[BEAROFF_CENTRE] = (float)(offered > hold_c ? offered : hold_c);
-    out[BEAROFF_OWNED] = (float)(offered > hold_o ? offered : hold_o);
-    out[BEAROFF_OPPONENT] = (float)opponent;
-    out[BEAROFF_CENTRE_HOLD] = (float)hold_c;
-    out[BEAROFF_OWNED_HOLD] = (float)hold_o;
+    float *out = pair_values(bd, x, y);
+    for (int k = 0; k < slots; k++)
+        out[k] = (float)(sum[k] / 36);
 }
 
 enum { LEVEL_CHUNK = 8 };
@@ -411,14 +446,15 @@ Bearoff *bearoff_build(Rules rules, int checkers, int points, int threads,
     uint64_t nvals = value_count(checkers, points, bd.nvalues);
     int8_t *all = malloc((uint64_t)bd.n * (uint64_t)points);
     bd.count = malloc(bd.n);
+    bd.rank_in = malloc(bd.n * sizeof *bd.rank_in);
     bd.pips = malloc(bd.n * sizeof *bd.pips);
     bd.order = malloc(bd.n * sizeof *bd.order);
     bd.by_pip = calloc((size_t)bd.max_pip + 2, sizeof *bd.by_pip);
     if (b != NULL)
         b->owned = calloc(nvals, sizeof(float));
     bool ok = b != NULL && b->owned != NULL && all != NULL &&
-              bd.count != NULL && bd.pips != NULL && bd.order != NULL &&
-              bd.by_pip != NULL;
+              bd.count != NULL && bd.rank_in != NULL && bd.pips != NULL &&
+              bd.order != NULL && bd.by_pip != NULL;
     if (!ok)
         snprintf(err, size, "out of memory for a database of %llu values",
                  (unsigned long long)nvals);
@@ -435,6 +471,7 @@ Bearoff *bearoff_build(Rules rules, int checkers, int points, int threads,
                 p += (i + 1) * all[(uint64_t)x * (uint64_t)points + (uint64_t)i];
             }
             bd.count[x] = (uint8_t)c;
+            bd.rank_in[x] = x - b->first[c];
             bd.pips[x] = (uint16_t)p;
         }
         /* Order the positions with checkers by pips, ranks ascending
@@ -474,6 +511,7 @@ Bearoff *bearoff_build(Rules rules, int checkers, int points, int threads,
 
     free(all);
     free(bd.count);
+    free(bd.rank_in);
     free(bd.pips);
     free(bd.order);
     free(bd.by_pip);
@@ -505,7 +543,8 @@ bool bearoff_save(const Bearoff *b, const char *path) {
     FILE *f = fopen(tmp, "wb");
     if (f == NULL)
         return false;
-    size_t count = (size_t)(b->positions * b->positions) * (size_t)b->nvalues;
+    size_t count = (size_t)pair_count(b->checkers, b->points) *
+                   (size_t)b->nvalues;
     bool ok = fwrite(&h, sizeof h, 1, f) == 1 &&
               fwrite(b->values, sizeof(float), count, f) == count;
     ok = fclose(f) == 0 && ok;

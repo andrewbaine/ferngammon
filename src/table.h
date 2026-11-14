@@ -43,6 +43,9 @@ struct Bearoff;
  * game's rules. It must stay alive until the next call. */
 void table_use_bearoff(Table *t, const struct Bearoff *b);
 
+/* The rules of the game in progress into *rules; false if there is none. */
+bool table_game_rules(const Table *t, Rules *rules);
+
 /* new game, or with session also a new session, which clears the score: the
  * opening roll, then whatever the computer does before a human must act. A
  * game in progress is abandoned. */

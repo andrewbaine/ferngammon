@@ -127,8 +127,10 @@ static const char HELP_BEAROFF[] =
     "bearoff build <C> <P> <file>   solve the races of up to C checkers a\n"
     "                               side, all on points 1 to P (P <= 12),\n"
     "                               under the session's rules; uses threads\n"
-    "load bearoff <file>            exact values for the races it covers, in\n"
-    "                               the game, hint and rollout\n"
+    "load bearoff <file> [<k>]      exact values for the races it covers, in\n"
+    "                               the game, hint and rollout, which must be\n"
+    "                               of its rules; reads the part of up to k\n"
+    "                               checkers into memory (default C - 1)\n"
     "unload bearoff                 back to the net alone\n"
     ;
 
@@ -1015,6 +1017,13 @@ static const char *cmd_load(Session *s, const char *path) {
                                  : strerror(errno));
         return msg;
     }
+    if (s->bearoff != NULL && s->bearoff->rules != n->rules) {
+        snprintf(msg, sizeof msg, "the net %s is of %s, but the bearoff "
+                 "database is of %s: unload bearoff first", path,
+                 rules_name(n->rules), rules_name(s->bearoff->rules));
+        net_free(n);
+        return msg;
+    }
     table_use_net(s->table, NULL); /* it must not hold the old net */
     if (s->net != NULL)
         net_free(s->net);
@@ -1315,6 +1324,21 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     return NULL;
 }
 
+/* A bearoff database serves one rules only, so a database and the rules
+ * in play must agree wherever both are known: the loaded net's, the game's
+ * and a new game's. Each is checked as it is set, so they never disagree.
+ * NULL if b agrees with rules, else why not; what names the other side. */
+static const char *bearoff_agrees(const Bearoff *b, Rules rules,
+                                  const char *what) {
+    static char msg[256];
+    if (b == NULL || b->rules == rules)
+        return NULL;
+    snprintf(msg, sizeof msg, "the bearoff database is of %s, but %s is of "
+             "%s: unload bearoff, or load a database of %s",
+             rules_name(b->rules), what, rules_name(rules), rules_name(rules));
+    return msg;
+}
+
 /* new game or new session, under the session's rules. */
 static const char *cmd_new(Session *s, bool session) {
     Rules rules;
@@ -1323,6 +1347,9 @@ static const char *cmd_new(Session *s, bool session) {
         return err;
     if (s->net != NULL && s->net->rules != rules)
         return "the loaded net was trained under other rules";
+    err = bearoff_agrees(s->bearoff, rules, "the new game");
+    if (err != NULL)
+        return err;
     table_use_net(s->table, s->net);
     table_new_game(s->table, rules, session);
     return NULL;
@@ -1517,18 +1544,40 @@ static const char *cmd_bearoff_build(Session *s, long checkers, long points,
     return NULL;
 }
 
-static const char *cmd_load_bearoff(Session *s, const char *path) {
+/* Loads a database, and warms the part of it that is the database of warm
+ * checkers, or of one fewer than it has with warm -1. */
+static const char *cmd_load_bearoff(Session *s, const char *path, long warm) {
     static char msg[1200];
     Bearoff *b = bearoff_load(path, msg, sizeof msg);
     if (b == NULL)
         return msg;
+    Rules game;
+    const char *err = s->net != NULL
+                          ? bearoff_agrees(b, s->net->rules, "the loaded net")
+                          : NULL;
+    if (err == NULL && table_game_rules(s->table, &game))
+        err = bearoff_agrees(b, game, "the game in progress");
+    if (err != NULL) {
+        bearoff_free(b);
+        snprintf(msg, sizeof msg, "%s", err);
+        return msg;
+    }
+    if (warm > b->checkers) {
+        snprintf(msg, sizeof msg, "%s has %d checkers, so it can warm at "
+                 "most %d", path, b->checkers, b->checkers);
+        bearoff_free(b);
+        return msg;
+    }
     table_use_bearoff(s->table, b);
     bearoff_free(s->bearoff);
     s->bearoff = b;
     snprintf(s->bearoff_path, sizeof s->bearoff_path, "%s", path);
+    int k = warm < 0 ? b->checkers - 1 : (int)warm;
+    size_t bytes = bearoff_warm(b, k);
     log_line(stdout, "loaded bearoff %s: %s, %d checkers on %d points, hash "
-             "%016llx", path, rules_name(b->rules), b->checkers, b->points,
-             (unsigned long long)b->hash);
+             "%016llx; warming %d checkers, %.1f MB", path,
+             rules_name(b->rules), b->checkers, b->points,
+             (unsigned long long)b->hash, k, (double)bytes / 1e6);
     return NULL;
 }
 
@@ -1586,8 +1635,10 @@ static const char *run(Session *s, char *line) {
     }
     if (strcmp(cmd, "load") == 0) {
         if (n >= 2 && strcmp(words[1], "bearoff") == 0)
-            return n == 3 ? cmd_load_bearoff(s, words[2])
-                          : "usage: load bearoff <file>";
+            return n == 3 ? cmd_load_bearoff(s, words[2], -1)
+                   : n == 4 && parse_long(words[3], 0, &a)
+                       ? cmd_load_bearoff(s, words[2], a)
+                       : "usage: load bearoff <file> [<warm checkers>]";
         return n == 3 && strcmp(words[1], "weights") == 0
                    ? cmd_load(s, words[2])
                    : "usage: load weights <file>";
