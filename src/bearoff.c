@@ -144,8 +144,9 @@ size_t bearoff_warm(const Bearoff *b, int k) {
     size_t length = HEADER_SIZE + bytes;
     /* Only advice: if the system declines, pages are read as they are
      * touched, which is slower but the same. */
-    (void)madvise(b->map, length < b->map_size ? length : b->map_size,
-                  MADV_WILLNEED);
+    (void)posix_madvise(b->map,
+                        length < b->map_size ? length : b->map_size,
+                        POSIX_MADV_WILLNEED);
     return bytes;
 }
 
