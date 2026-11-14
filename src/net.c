@@ -16,6 +16,11 @@ typedef int32_t NetMask
     __attribute__((vector_size(NET_LANES * sizeof(float)), may_alias));
 
 #define SPLAT(c) ((NetVec){0} + (c))
+
+/* Unrolls a loop of a compile-time count, so that arrays of sums indexed by
+ * it stay in registers. GCC at -O2 otherwise keeps them in memory, a load
+ * and a store per multiply-add. Clang reads the same pragma. */
+#define UNROLL _Pragma("GCC unroll 16")
 #define VEC(p) (*(NetVec *)(p))
 #define CVEC(p) (*(const NetVec *)(p))
 
@@ -560,15 +565,15 @@ static int gather(const Net *n, const GameState *s, const float **rows,
                      const float *const *rows, const float *bias, int o,     \
                      Activation act, float *out) {                           \
         NetVec a[B];                                                         \
-        for (int b = 0; b < B; b++)                                          \
+        UNROLL for (int b = 0; b < B; b++)                                   \
             a[b] = CVEC(bias + o + b * NET_LANES);                           \
         for (int j = 0; j < nin; j++) {                                      \
             const float *row = (ROW) + o;                                    \
             float x = (X);                                                   \
-            for (int b = 0; b < B; b++)                                      \
+            UNROLL for (int b = 0; b < B; b++)                               \
                 a[b] += x * CVEC(row + b * NET_LANES);                       \
         }                                                                    \
-        for (int b = 0; b < B; b++)                                          \
+        UNROLL for (int b = 0; b < B; b++)                                   \
             VEC(out + o + b * NET_LANES) = activate(a[b], act);              \
         (void)in;                                                            \
         (void)W;                                                             \
@@ -628,87 +633,166 @@ static float forward(const Net *n, const GameState *s, float *act, int *at,
     return *n->bias_out + sum_lanes(out);
 }
 
+/* A forward pass kept for the backward one: each layer's outputs, and the
+ * input rows used. */
+struct NetForward {
+    alignas(64) float act[NET_MAX_UNITS];
+    int at[NET_MAX_LAYERS], nin;
+    const float *rows[NET_GATHER_MAX];
+    float x[NET_GATHER_MAX];
+    float value;
+};
+
+static void forward_keep(const Net *n, const GameState *s, NetForward *f) {
+    f->value = forward(n, s, f->act, f->at, f->rows, f->x, &f->nin);
+}
+
 /* The dense layers again, for several positions at once. A layer's weights
  * are read once for a whole group of positions, which is what a net too big
  * for the cache needs: one position at a time, each weight loaded feeds a
  * single multiply-add. Each position's sums are made in the same order and
  * form as dense_layer's, so the results are the same to the bit.
  *
- * The kernel sums P positions by B vectors of outputs in registers, for
- * one block of outputs whose weights are packed contiguously, a row of the
- * block after another (stride B vectors). 6 by 2 is 12 sums, 2 weight
- * vectors and a broadcast input, which fills AVX2's 16 registers. */
+ * The kernel sums P positions by B vectors of outputs in registers, over a
+ * stretch of at most BATCH_K inputs, for one block of outputs whose weights
+ * are packed contiguously, a row of the block after another. A stretch's
+ * weights fit in L1 and serve every group of positions; the sums are kept
+ * in the outputs between stretches, which changes no bit of them. P by B
+ * is as many sums as leave registers for B weights and a broadcast input:
+ * 6 by 2 of AVX2's 16, and 8 by 3 of AVX-512's 32. */
+#ifndef BATCH_P
+#if NET_LANES >= 16
+#define BATCH_P 8 /* positions summed together in registers */
+#else
+#define BATCH_P 6
+#endif
+#endif
+#ifndef BATCH_B
+#if NET_LANES >= 16
+#define BATCH_B 3 /* vectors of outputs per block */
+#else
+#define BATCH_B 2
+#endif
+#endif
+#ifndef BATCH_K
+#define BATCH_K 128 /* inputs per stretch */
+#endif
+#ifndef BATCH_PACK_MIN
+#define BATCH_PACK_MIN 48 /* positions from which weights are packed */
+#endif
 enum {
-    BATCH_P = 6,      /* positions summed together in registers */
-    BATCH_B = 2,      /* vectors of outputs per block */
     BATCH_CHUNK = 128 /* positions taken through the layers together */
 };
 
+/* Sums inputs j0 to j0 + nj - 1 into P positions' outputs o to o + B
+ * vectors. The first stretch starts from the bias, the others from the
+ * outputs, and the last applies the activation. */
 #define DEFINE_BATCH(NAME, P, B)                                             \
-    static void NAME(const float *const *in, int nin, const float *panel,    \
-                     const float *bias, int o, Activation act,               \
-                     float *const *out) {                                    \
+    static void NAME(const float *const *in, int j0, int nj,                 \
+                     const float *panel, size_t stride, const float *bias,   \
+                     int o, Activation act, float *const *out, int first,    \
+                     int last) {                                             \
         NetVec a[P][B];                                                      \
-        for (int p = 0; p < P; p++)                                          \
-            for (int b = 0; b < B; b++)                                      \
-                a[p][b] = CVEC(bias + o + b * NET_LANES);                    \
-        for (int j = 0; j < nin; j++) {                                      \
-            const float *row = panel + (size_t)j * B * NET_LANES;            \
+        const float *x[P];                                                   \
+        UNROLL for (int p = 0; p < P; p++) {                                 \
+            const float *from = first ? bias + o : out[p] + o;               \
+            x[p] = in[p] + j0;                                               \
+            UNROLL for (int b = 0; b < B; b++)                               \
+                a[p][b] = CVEC(from + b * NET_LANES);                        \
+        }                                                                    \
+        for (int j = 0; j < nj; j++) {                                       \
+            const float *row = panel + (size_t)j * stride;                   \
             NetVec w[B];                                                     \
-            for (int b = 0; b < B; b++)                                      \
+            UNROLL for (int b = 0; b < B; b++)                               \
                 w[b] = CVEC(row + b * NET_LANES);                            \
-            for (int p = 0; p < P; p++) {                                    \
-                float x = in[p][j];                                          \
-                for (int b = 0; b < B; b++)                                  \
-                    a[p][b] += x * w[b];                                     \
+            UNROLL for (int p = 0; p < P; p++) {                             \
+                float xj = x[p][j];                                          \
+                UNROLL for (int b = 0; b < B; b++)                           \
+                    a[p][b] += xj * w[b];                                    \
             }                                                                \
         }                                                                    \
-        for (int p = 0; p < P; p++)                                          \
-            for (int b = 0; b < B; b++)                                      \
-                VEC(out[p] + o + b * NET_LANES) = activate(a[p][b], act);    \
+        if (last) {                                                          \
+            UNROLL for (int p = 0; p < P; p++)                               \
+                UNROLL for (int b = 0; b < B; b++)                           \
+                    VEC(out[p] + o + b * NET_LANES) = activate(a[p][b], act); \
+        } else {                                                             \
+            UNROLL for (int p = 0; p < P; p++)                               \
+                UNROLL for (int b = 0; b < B; b++)                           \
+                    VEC(out[p] + o + b * NET_LANES) = a[p][b];               \
+        }                                                                    \
     }
 
+/* Every count of positions up to BATCH_P, for B vectors of outputs. */
 #define DEFINE_BATCHES(B)                                                    \
     DEFINE_BATCH(batch1x##B, 1, B)                                           \
     DEFINE_BATCH(batch2x##B, 2, B)                                           \
     DEFINE_BATCH(batch3x##B, 3, B)                                           \
     DEFINE_BATCH(batch4x##B, 4, B)                                           \
     DEFINE_BATCH(batch5x##B, 5, B)                                           \
-    DEFINE_BATCH(batch6x##B, 6, B)
+    DEFINE_BATCH(batch6x##B, 6, B)                                           \
+    DEFINE_BATCH(batch7x##B, 7, B)                                           \
+    DEFINE_BATCH(batch8x##B, 8, B)
 DEFINE_BATCHES(1)
 DEFINE_BATCHES(2)
+DEFINE_BATCHES(3)
+DEFINE_BATCHES(4)
+#define BATCH_ROW(B)                                                         \
+    {NULL, batch1x##B, batch2x##B, batch3x##B, batch4x##B, batch5x##B,       \
+     batch6x##B, batch7x##B, batch8x##B}
 
-typedef void BatchFn(const float *const *, int, const float *, const float *,
-                     int, Activation, float *const *);
+enum { BATCH_P_MAX = 8, BATCH_B_MAX = 4 };
+_Static_assert(BATCH_P >= 1 && BATCH_P <= BATCH_P_MAX, "BATCH_P is 1 to 8");
+_Static_assert(BATCH_B >= 1 && BATCH_B <= BATCH_B_MAX, "BATCH_B is 1 to 4");
 
-/* One dense layer for count positions. For each block of outputs, its
- * column of W is first packed into panel, so that the kernel walks
- * contiguous memory: rows of a power-of-two width would otherwise all fall
- * in the same few cache sets. Every group of positions then passes over the
- * panel while it is in L1. */
+typedef void BatchFn(const float *const *, int, int, const float *, size_t,
+                     const float *, int, Activation, float *const *, int,
+                     int);
+
+/* One dense layer for count positions. For each block of outputs and
+ * stretch of inputs, the block's weights are first packed into panel, so
+ * that the kernel walks contiguous memory: rows of a power-of-two width
+ * would otherwise all fall in the same few cache sets. Every group of
+ * positions then passes over the panel while it is in L1. A few positions,
+ * as each thread of a pool has, would not repay the copy, and read the
+ * weights where they are. */
 static void dense_batch(const float *const *in, int count, int nin,
                         const float *W, const float *bias, int nout,
                         Activation act, float *const *out, float *panel) {
-    static BatchFn *const fns[BATCH_B + 1][BATCH_P + 1] = {
-        {NULL},
-        {NULL, batch1x1, batch2x1, batch3x1, batch4x1, batch5x1, batch6x1},
-        {NULL, batch1x2, batch2x2, batch3x2, batch4x2, batch5x2, batch6x2}};
+    static BatchFn *const fns[BATCH_B_MAX + 1][BATCH_P_MAX + 1] = {
+        {NULL}, BATCH_ROW(1), BATCH_ROW(2), BATCH_ROW(3), BATCH_ROW(4)};
+    bool pack = count >= BATCH_PACK_MIN;
     for (int o = 0; o < nout;) {
-        int b = nout - o >= BATCH_B * NET_LANES ? BATCH_B : 1;
+        int left = (nout - o) / NET_LANES;
+        int b = left >= BATCH_B ? BATCH_B : left;
         size_t span = (size_t)b * NET_LANES;
-        for (int j = 0; j < nin; j++)
-            memcpy(panel + (size_t)j * span, W + (size_t)j * (size_t)nout + o,
-                   span * sizeof *panel);
-        for (int p = 0; p < count; p += BATCH_P) {
-            int m = count - p < BATCH_P ? count - p : BATCH_P;
-            fns[b][m](in + p, nin, panel, bias, o, act, out + p);
+        for (int j0 = 0; j0 < nin; j0 += BATCH_K) {
+            int nj = nin - j0 < BATCH_K ? nin - j0 : BATCH_K;
+            const float *from = W + (size_t)j0 * (size_t)nout + o;
+            const float *w = from;
+            size_t stride = (size_t)nout;
+            if (pack) {
+                for (int j = 0; j < nj; j++) {
+                    const float *row = from + (size_t)j * (size_t)nout;
+                    float *to = panel + (size_t)j * span;
+                    for (int v = 0; v < b; v++)
+                        VEC(to + v * NET_LANES) = CVEC(row + v * NET_LANES);
+                }
+                w = panel;
+                stride = span;
+            }
+            int first = j0 == 0, last = j0 + nj == nin;
+            for (int p = 0; p < count; p += BATCH_P) {
+                int m = count - p < BATCH_P ? count - p : BATCH_P;
+                fns[b][m](in + p, j0, nj, w, stride, bias, o, act, out + p,
+                          first, last);
+            }
         }
         o += (int)span;
     }
 }
 
 /* forward for count positions, at most BATCH_CHUNK, with act room for
- * count times the net's units and panel for its widest layer's block. */
+ * count times the net's units and panel for a stretch of a block. */
 static void forward_batch(const Net *n, const GameState *s, int count,
                           float *act, float *panel, float *values) {
     const NetShape *sh = &n->shape;
@@ -758,12 +842,8 @@ void net_values(const Net *n, const GameState *states, int count,
     int chunk = count < BATCH_CHUNK ? count : BATCH_CHUNK;
     if (chunk == 0)
         return;
-    int widest = 0;
-    for (int k = 0; k < n->shape.layers; k++)
-        if (n->shape.width[k] > widest)
-            widest = n->shape.width[k];
     float *act = alloc_aligned((size_t)chunk * units * sizeof *act);
-    float *panel = alloc_aligned((size_t)widest * BATCH_B * NET_LANES *
+    float *panel = alloc_aligned((size_t)BATCH_K * BATCH_B * NET_LANES *
                                  sizeof *panel);
     for (int i = 0; i < count; i += BATCH_CHUNK) {
         int m = count - i < BATCH_CHUNK ? count - i : BATCH_CHUNK;
@@ -807,25 +887,78 @@ static float sum_squares(const float *v, int n) {
     return sum_lanes(acc);
 }
 
+/* Weights in a dense layer from which its update is worth sharing among
+ * threads: below it, waking them costs more than they save. */
+enum { UPDATE_SHARED_MIN = 1 << 15 };
+
+/* One dense layer's share of the backward pass: rows from to to of its
+ * weights. Each row reads its weights' dot with the error out before any
+ * moves, which is the gradient reaching that input, then adds its step to
+ * dst, the weights themselves or a gradient laid out as them. The rows are
+ * independent, so threads may take them in any split with the same
+ * result. */
+typedef struct {
+    const float *weight;
+    float *dst;
+    const float *in, *dout;
+    float *din;
+    float rate;
+    int nin, nout;
+} RowsJob;
+
+static void update_rows(const RowsJob *job, int from, int to) {
+    for (int j = from; j < to; j++) {
+        float x = job->rate * job->in[j];
+        const float *row = job->weight + (size_t)j * (size_t)job->nout;
+        float *drow = job->dst + (size_t)j * (size_t)job->nout;
+        NetVec dot = {0};
+        if (x == 0) {
+            /* An input of 0, as relu makes half of them, moves nothing,
+             * and leaving the row unwritten leaves it in other cores'
+             * caches. */
+            for (int o = 0; o < job->nout; o += NET_LANES)
+                dot += CVEC(row + o) * CVEC(job->dout + o);
+        } else {
+            for (int o = 0; o < job->nout; o += NET_LANES) {
+                dot += CVEC(row + o) * CVEC(job->dout + o);
+                VEC(drow + o) += x * CVEC(job->dout + o);
+            }
+        }
+        job->din[j] = sum_lanes(dot);
+    }
+}
+
+static void pool_update_rows(NetPool *pool, const RowsJob *job);
+
 /* The backward pass of net_update and net_gradient. With grad NULL it moves
  * the weights, each layer at its rate; otherwise it adds the gradient to
  * grad, laid out as the blob, at rate 1 and leaves the weights alone. Every
- * weight is read before it moves, so the two agree. */
+ * weight is read before it moves, so the two agree.
+ *
+ * s's forward pass is in f, already made if done. If pool is not NULL each
+ * big dense layer's rows are shared by its threads: a core writing weights
+ * the others have read must first take every line from their caches, which
+ * on its own costs several times the arithmetic; shared, the lines move in
+ * parallel. */
 static float backprop(Net *n, const GameState *s, float target,
-                      const NetRates *alpha, float *grad, float *step_out) {
+                      const NetRates *alpha, float *grad, float *step_out,
+                      NetPool *pool, NetForward *f, bool done) {
     const NetShape *sh = &n->shape;
-    alignas(64) float act[NET_MAX_UNITS];
     alignas(64) float d[NET_MAX_UNITS]; /* delta times dV/d(layer input sum) */
-    int at[NET_MAX_LAYERS], nin;
-    const float *rows[NET_GATHER_MAX];
-    float x[NET_GATHER_MAX];
     float *base = grad != NULL ? grad : n->blob;
 #define DST(p) (base + ((const float *)(p) - n->blob))
 #define RATE(k) (grad != NULL ? 1.0f : alpha->rate[k])
+    if (!done)
+        forward_keep(n, s, f);
+    float *act = f->act;
+    const int *at = f->at;
+    int nin = f->nin;
+    const float *const *rows = f->rows;
+    const float *x = f->x;
 
     /* The gradient flows back unscaled, and each layer's rate is applied only
      * where that layer's weights move, so the rates are independent. */
-    float delta = target - forward(n, s, act, at, rows, x, &nin);
+    float delta = target - f->value;
 
     /* The step, rate * |g|^2 summed over layers, times delta^2 since d
      * carries delta. A layer's weight gradient is its input times the error
@@ -860,17 +993,13 @@ static float backprop(Net *n, const GameState *s, float target,
                      sum_squares(dout, nout);
         for (int o = 0; o < nout; o += NET_LANES)
             VEC(bias + o) += rate * CVEC(dout + o);
-        for (int j = 0; j < nin; j++) {
-            float x = rate * in[j];
-            const float *row = n->weight[k] + (size_t)j * (size_t)nout;
-            float *drow = DST(row);
-            NetVec dot = {0};
-            for (int o = 0; o < nout; o += NET_LANES) {
-                dot += CVEC(row + o) * CVEC(dout + o);
-                VEC(drow + o) += x * CVEC(dout + o);
-            }
-            din[j] = sum_lanes(dot);
-        }
+        RowsJob job = {n->weight[k], DST(n->weight[k]), in, dout, din, rate,
+                       nin, nout};
+        if (pool != NULL &&
+            (size_t)nin * (size_t)nout >= UPDATE_SHARED_MIN)
+            pool_update_rows(pool, &job);
+        else
+            update_rows(&job, 0, nin);
         for (int j = 0; j < nin; j += NET_LANES)
             VEC(din + j) *= slope(CVEC(in + j), sh->act[k - 1]);
     }
@@ -900,13 +1029,15 @@ static float backprop(Net *n, const GameState *s, float target,
 
 float net_update(Net *n, const GameState *s, float target,
                  const NetRates *alpha, float *step_out) {
-    return backprop(n, s, target, alpha, NULL, step_out);
+    NetForward f;
+    return backprop(n, s, target, alpha, NULL, step_out, NULL, &f, false);
 }
 
 float net_gradient(const Net *n, const GameState *s, float target,
                    float *grad) {
     /* backprop writes only to grad when it is given. */
-    return backprop((Net *)n, s, target, NULL, grad, NULL);
+    NetForward f;
+    return backprop((Net *)n, s, target, NULL, grad, NULL, NULL, &f, false);
 }
 
 /* ---- optimizers ---- */
@@ -974,26 +1105,59 @@ typedef struct {
     pthread_t thread;
 } Worker;
 
+/* What every thread of the pool does with its index, of threads. */
+typedef void PoolFn(NetPool *p, int index);
+
 struct NetPool {
     const Net *net;
     int threads;
     Worker *workers;
 
-    /* The batch, written before generation is stepped. */
+    /* The job, written before generation is stepped: fn, and the batch
+     * or rows it works on. */
+    PoolFn *fn;
     const GameState *states;
     float *values;
     int nstates;
+    const GameState *root; /* if not NULL, forward_keep into fwd too */
+    NetForward *fwd;
+    const RowsJob *rows;
     bool stop;
 
     alignas(64) atomic_uint generation;
     alignas(64) atomic_int running;
 };
 
-static void eval_slice(const NetPool *p, int index) {
-    int from = (int)((int64_t)p->nstates * index / p->threads);
-    int to = (int)((int64_t)p->nstates * (index + 1) / p->threads);
+/* What a root's forward pass costs, in positions of a batch: one at a time
+ * is several times slower. Slice 0, which makes it, takes that many fewer. */
+enum { ROOT_COST = 4 };
+
+static int slice_start(const NetPool *p, int index) {
+    int extra = p->root != NULL ? ROOT_COST : 0;
+    int at = (int)((int64_t)(p->nstates + extra) * index / p->threads) - extra;
+    return at < 0 ? 0 : at;
+}
+
+static void eval_slice(NetPool *p, int index) {
+    if (index == 0 && p->root != NULL)
+        forward_keep(p->net, p->root, p->fwd);
+    int from = slice_start(p, index);
+    int to = slice_start(p, index + 1);
 
     net_values(p->net, p->states + from, to - from, p->values + from);
+}
+
+/* A thread's rows, in whole cache lines of din so that no two threads
+ * write the same one. */
+static void rows_slice(NetPool *p, int index) {
+    enum { STEP = 64 / sizeof(float) };
+    int units = (p->rows->nin + STEP - 1) / STEP;
+    int from = (int)((int64_t)units * index / p->threads) * STEP;
+    int to = (int)((int64_t)units * (index + 1) / p->threads) * STEP;
+    if (to > p->rows->nin)
+        to = p->rows->nin;
+    if (from < to)
+        update_rows(p->rows, from, to);
 }
 
 static void *worker_main(void *arg) {
@@ -1015,7 +1179,7 @@ static void *worker_main(void *arg) {
 
         if (p->stop)
             return NULL;
-        eval_slice(p, w->index);
+        p->fn(p, w->index);
         atomic_fetch_sub_explicit(&p->running, 1, memory_order_release);
     }
 }
@@ -1056,17 +1220,45 @@ void net_pool_free(NetPool *p) {
     free(p);
 }
 
+/* Runs fn on every thread, the caller's being slice 0, and returns when
+ * all are done. */
+static void pool_run(NetPool *p, PoolFn *fn) {
+    p->fn = fn;
+    atomic_store_explicit(&p->running, p->threads - 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&p->generation, 1, memory_order_release);
+
+    fn(p, 0);
+    while (atomic_load_explicit(&p->running, memory_order_acquire) > 0)
+        cpu_relax();
+}
+
 void net_pool_eval(NetPool *p, const GameState *states, int n, float *values) {
     p->states = states;
     p->values = values;
     p->nstates = n;
+    p->root = NULL;
+    pool_run(p, eval_slice);
+}
 
-    atomic_store_explicit(&p->running, p->threads - 1, memory_order_relaxed);
-    atomic_fetch_add_explicit(&p->generation, 1, memory_order_release);
+/* net_pool_eval, with root's forward pass made into f at the same time. */
+static void pool_eval_root(NetPool *p, const GameState *states, int n,
+                           float *values, const GameState *root,
+                           NetForward *f) {
+    p->states = states;
+    p->values = values;
+    p->nstates = n;
+    p->root = root;
+    p->fwd = f;
+    pool_run(p, eval_slice);
+}
 
-    eval_slice(p, 0);
-    while (atomic_load_explicit(&p->running, memory_order_acquire) > 0)
-        cpu_relax();
+static void pool_update_rows(NetPool *p, const RowsJob *job) {
+    if (p->threads == 1) {
+        update_rows(job, 0, job->nin);
+        return;
+    }
+    p->rows = job;
+    pool_run(p, rows_slice);
 }
 
 /* ---- decisions ---- */
@@ -1258,6 +1450,7 @@ Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg) {
     t->doubled = alloc_aligned(PLAYS_MAX * sizeof *t->doubled);
     t->doubled_values = alloc_aligned(PLAYS_MAX * sizeof *t->doubled_values);
     t->cfg = *cfg;
+    t->fwd = alloc_aligned(sizeof *t->fwd);
     t->backup = BACKUP_BELLMAN;
     if (!trainer_in_place(cfg)) {
         size_t bytes = n->nfloats * sizeof(float);
@@ -1384,14 +1577,18 @@ void trainer_flush(Trainer *t) {
         trainer_step(t);
 }
 
-float trainer_update(Trainer *t, const GameState *s, float target) {
+/* trainer_update, with s's forward pass in t->fwd already made if done,
+ * on the weights as they are now, and the pool sharing the backward pass. */
+static float update(Trainer *t, const GameState *s, float target, bool done) {
     if (trainer_in_place(&t->cfg)) {
         float step;
-        float delta = net_update(t->net, s, target, &t->cfg.alpha, &step);
+        float delta = backprop(t->net, s, target, &t->cfg.alpha, NULL, &step,
+                               t->pool, t->fwd, done);
         trainer_record(t, delta, step);
         return delta;
     }
-    float delta = net_gradient(t->net, s, target, t->grad);
+    float delta = backprop(t->net, s, target, NULL, t->grad, NULL, t->pool,
+                           t->fwd, done);
     if (!isfinite(delta)) {
         trainer_record(t, delta, NAN);
         return delta;
@@ -1403,6 +1600,10 @@ float trainer_update(Trainer *t, const GameState *s, float target) {
     if (t->pending == t->cfg.batch)
         trainer_step(t);
     return delta;
+}
+
+float trainer_update(Trainer *t, const GameState *s, float target) {
+    return update(t, s, target, false);
 }
 
 void trainer_free(Trainer *t) {
@@ -1417,6 +1618,7 @@ void trainer_free(Trainer *t) {
     free(t->pending_states);
     free(t->pending_before);
     free(t->pending_delta);
+    free(t->fwd);
     free(t);
 }
 
@@ -1453,7 +1655,10 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
             mask |= 1u << rolls[i];
         expand_rolls(&g->state, mask, e);
     }
-    net_pool_eval(t->pool, states, e->nstates, values);
+    /* The first update's forward pass is made with the batch, on weights
+     * that do not change until it is done. */
+    const GameState *first = cube ? NULL : &g->state;
+    pool_eval_root(t->pool, states, e->nstates, values, first, t->fwd);
     float target = nrolls == 0 ? net_backup(e, values)
                                : net_backup_rolls(e, values, rolls, nrolls);
 
@@ -1464,11 +1669,12 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
          * too; a net that knows it can decide the cube without a search. */
         GameState doubled = state_double(&g->state);
         turned_states(e, &g->state, t->doubled);
-        net_pool_eval(t->pool, t->doubled, e->nstates, t->doubled_values);
+        pool_eval_root(t->pool, t->doubled, e->nstates, t->doubled_values,
+                       &doubled, t->fwd);
         float owned =
             nrolls == 0 ? net_backup(e, t->doubled_values)
                         : net_backup_rolls(e, t->doubled_values, rolls, nrolls);
-        trainer_update(t, &doubled, owned);
+        update(t, &doubled, owned, true);
 
         action = cube_action(target, 2 * owned, &target);
         if (action != CUBE_HOLD) {
@@ -1479,7 +1685,9 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
 
     /* A diverged net keeps running and still beats a random mover, so stop
      * before it can overwrite anything worth keeping. */
-    float delta = trainer_update(t, &g->state, target);
+    /* Without the cube nothing has moved the weights since the batch, so
+     * its forward pass holds; with it, the update above may have. */
+    float delta = update(t, &g->state, target, !cube);
     if (!isfinite(delta)) {
         char recent[TRAINER_RECENT * 32] = "";
         for (int i = 0; i < TRAINER_RECENT; i++) {

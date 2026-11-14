@@ -98,6 +98,9 @@ one cubeful training job.
   any `#include <immintrin.h>`-style code that ties it to one CPU.
 - `-march=native` is the default, so binaries only run on the machine that
   built them. `-DNET_LANES=16` targets AVX-512. The default is 8.
+- `FPFLAGS` (default `-ffp-contract=fast`) is kept apart from `CFLAGS`, so
+  a build that sets its own `CFLAGS` still fuses multiply-adds. gcc without
+  it runs the net at half the speed. Rollouts record it in `build-cc`.
 - Everything under `build/` is generated and gitignored. Each source
   compiles to its own object under `build/obj/`, `build/asan/` or
   `build/tsan/`, so a change rebuilds only what it touches, header changes

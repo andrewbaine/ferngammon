@@ -768,7 +768,7 @@ rollout.truncate         off
 rollout.seed             7
 rollout.build            0be1c3a59f2e8d44
 rollout.build-lanes      16
-rollout.build-cc         gcc 13.2.0
+rollout.build-cc         gcc 13.2.0 fp-contract=fast
 rollout.build-cpu        Intel(R) Xeon(R) Platinum 8488C
 rollout.shard            0/8
 #
@@ -818,7 +818,7 @@ The keys:
 | `rollout.bearoff`          | `<C> <P> <hash>` of the bearoff database that ended games, only when one was loaded |
 | `rollout.build`            | FNV-1a 64 over the three build keys below                      |
 | `rollout.build-lanes`      | `NET_LANES`                                                    |
-| `rollout.build-cc`         | the compiler and its version                                   |
+| `rollout.build-cc`         | the compiler and its version, then ` fp-contract=fast` if the build fuses multiply-adds (the Makefile's default) |
 | `rollout.build-cpu`        | the CPU's model name                                           |
 | `rollout.shard`            | `<i>/<k>`, only in a shard's output                            |
 

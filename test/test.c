@@ -1164,7 +1164,8 @@ static void test_net_backup(void) {
 }
 
 /* Threads must not change the result, so a run with a seed can be replayed. */
-static void test_net_threads_under(Rules r0, const NetTraining *cfg) {
+static void test_net_threads_with(Rules r0, const NetShape *shape,
+                                  const NetTraining *cfg, int plies) {
     Net *nets[3];
     int threads[3] = {1, 2, 5};
     Rules rules[3] = {r0, r0, r0};
@@ -1172,10 +1173,10 @@ static void test_net_threads_under(Rules r0, const NetTraining *cfg) {
         Rng r = rng_seed(9);
         Game g;
 
-        nets[i] = net_new(4, rules[i], &NET_DEFAULT_SHAPE);
+        nets[i] = net_new(4, rules[i], shape);
         Trainer *t = trainer_new(nets[i], threads[i], cfg);
         game_new(&g, &r, CUBELESS);
-        for (int ply = 0; ply < 1000; ply++)
+        for (int ply = 0; ply < plies; ply++)
             if (trainer_ply(t, &g, &r) > 0)
                 game_new(&g, &r, CUBELESS);
         trainer_free(t);
@@ -1186,15 +1187,24 @@ static void test_net_threads_under(Rules r0, const NetTraining *cfg) {
         net_free(nets[i]);
 }
 
+/* The same weights at any thread count, by sgd and by adam in batches.
+ * The big net's backward pass is shared among the threads (its first dense
+ * layer has 208 rows, which do not split evenly), and a pool thread makes
+ * the update's forward pass. */
 static void test_net_threads(void) {
     NetTraining sgd = net_training(0.01f), adam = net_training(0.001f);
     adam.optimizer = OPT_ADAM;
     adam.batch = 7;
     adam.weight_decay = 1e-4f;
-    test_net_threads_under(CUBELESS, &sgd);
-    test_net_threads_under(JACOBY, &sgd);
-    test_net_threads_under(CUBEFUL, &sgd);
-    test_net_threads_under(CUBEFUL, &adam);
+    NetShape big = {3, {208, 176, 48}, {ACT_TANH, ACT_RELU, ACT_SIGMOID},
+                    ENC_TPD};
+    Rules rules[3] = {CUBELESS, JACOBY, CUBEFUL};
+    for (int i = 0; i < 3; i++) {
+        test_net_threads_with(rules[i], &NET_DEFAULT_SHAPE, &sgd, 1000);
+        test_net_threads_with(rules[i], &big, &sgd, 150);
+    }
+    test_net_threads_with(CUBEFUL, &NET_DEFAULT_SHAPE, &adam, 1000);
+    test_net_threads_with(CUBEFUL, &big, &adam, 150);
 }
 
 static bool always(const Game *g, void *ctx) {
@@ -2090,9 +2100,10 @@ static void test_bench_round_trip(void) {
 
     /* The benchmark copies its sample's part byte for byte, comments and
      * padding included, and its own records' comment follows. */
-    char *sample = bench_edit(text, "fernbm 1\n#", "fernbm 1\n# extra\n#");
-    sample = bench_edit(sample, "sample.seed              7",
-                        "sample.seed     7");
+    char *extra = bench_edit(text, "fernbm 1\n#", "fernbm 1\n# extra\n#");
+    char *sample = bench_edit(extra, "sample.seed              7",
+                              "sample.seed     7");
+    free(extra);
     BenchHeader s;
     CHECK(bench_parse(sample, &s, err, NULL, 0));
     CHECK(strstr(s.sample_part, "# extra\n") != NULL &&

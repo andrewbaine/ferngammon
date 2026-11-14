@@ -15,8 +15,15 @@ CFLAGS ?= -std=c11 -O2 -g -march=native -pthread -Wall -Wextra -Wpedantic
 # the same, because ccache hashes each map's replacement: a worktree with one
 # map would never share the cache with one that has two.
 CCACHE  ?= $(shell command -v ccache 2>/dev/null)
+
+# A multiply and an add make one fused multiply-add, as clang does by
+# default and gcc does not under -std=c11: the net's inner loops run on
+# them, and run half as fast without. It is kept out of CFLAGS so that a
+# build that sets its own CFLAGS still has it. Fused sums round
+# differently, so rollouts record it in their build (src/rollout.c).
+FPFLAGS ?= -ffp-contract=fast -DFERN_FP_CONTRACT_FAST
 TOPS    := $(CURDIR) $(shell pwd -L)
-COMPILE  = $(CCACHE) $(CC) $(CFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
+COMPILE  = $(CCACHE) $(CC) $(CFLAGS) $(FPFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
 
 LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/tpd.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c
 REF  := test/reference.c

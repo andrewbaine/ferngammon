@@ -383,6 +383,11 @@ void rollout_build(char *cc, size_t cc_size, char *cpu, size_t cpu_size) {
     snprintf(cc, cc_size, "unknown");
 #endif
     trim(cc);
+#ifdef FERN_FP_CONTRACT_FAST
+    /* Fused multiply-adds round differently from a multiply and an add. */
+    size_t used = strlen(cc);
+    snprintf(cc + used, cc_size - used, " fp-contract=fast");
+#endif
     cpu[0] = '\0';
 #ifdef __APPLE__
     size_t len = cpu_size;

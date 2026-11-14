@@ -1340,7 +1340,7 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
         return "sample needs a net as loaded from a checkpoint, unchanged, "
                "since the file names it by its hash; save weights, then load "
                "them";
-    char games_path[1100], tmp[1100], games_tmp[1100];
+    char games_path[1100], tmp[1100], games_tmp[1110];
     snprintf(games_path, sizeof games_path, "%s.games", out);
     snprintf(tmp, sizeof tmp, "%s.tmp", out);
     snprintf(games_tmp, sizeof games_tmp, "%s.tmp", games_path);

@@ -117,7 +117,11 @@ set_backup() {
     mv "$R/config.tmp" "$R/config.json"
 }
 
-make -j"$CPUS" build/fern > /dev/null
+# AVX-512 when the CPU has it: twice the lanes, and 1.1 to 1.5 times the
+# plies of a big net. Checkpoints do not depend on the lanes.
+lanes=8
+grep -q avx512f /proc/cpuinfo 2>/dev/null && lanes=16
+make -j"$CPUS" build/fern CFLAGS="-std=c11 -O2 -g -march=native -pthread -Wall -Wextra -Wpedantic -DNET_LANES=$lanes" > /dev/null
 "$FERN" --exec moves 4HPwATDgc/ABMA 3 1 | grep -q '^8/5 6/5$' ||
     { say "fern does not work here"; exit 1; }
 

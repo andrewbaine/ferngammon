@@ -245,11 +245,13 @@ A batch of positions, such as a ply's successors, goes through the dense
 layers together (`net_values`). Positions one at a time make each weight
 loaded feed a single multiply-add, so a net that does not fit in the cache
 waits on memory. Together, a block of a layer's outputs has its column of
-weights packed contiguously, then 6 positions at a time are summed against
-it in registers while it stays in L1. Each position's sums keep the order of
-the one-at-a-time path, so the values are the same to the bit. On an AVX2
-laptop it evaluates 256,256,256,256 3.1 times as fast and 512,512,256,256 4
-times; 128 has no dense layer and is unchanged.
+weights packed contiguously, 128 inputs at a time so that it stays in L1,
+then 6 positions at a time are summed against it in registers (8 by 3
+vectors under AVX-512, which has twice the registers). Each position's sums
+keep the order of the one-at-a-time path, so the values are the same to the
+bit. The inner loops are fused multiply-adds: the Makefile passes
+`-ffp-contract=fast`, which clang does anyway and gcc does not, and without
+which gcc's build runs at half the speed.
 
 ## Training
 
@@ -259,6 +261,24 @@ There is one game and one set of weights, so a run with a seed gives the same
 weights at any thread count. Threads divide the states; vector code handles
 one state's neurons at a time. Set the vector width with `-DNET_LANES=16` for
 AVX-512.
+
+The update uses the pool too. Its forward pass is made by the caller's
+thread alongside the batch, and the rows of each dense layer of 32,768
+weights or more are split among the threads. A core that writes weights the
+others have just read must first take every cache line back from them,
+which alone costs several times the arithmetic; shared, the lines move in
+parallel. Each row's gradient is read before its weights move and the rows
+are independent, so the split changes no bit. A row whose input is 0, as
+relu makes about half of them, is not written at all.
+
+Measured on a Sapphire Rapids Xeon (`c7i`, AVX-512, `NET_LANES=16`),
+512,512,256,256 relu trains by Bellman at 216 plies/s on one thread and
+2,030 on 16 cores, against 97 and 836 before these changes; sextet 3,570
+and sampled 5,100 on 16. 256,256 by Bellman makes 6,100 on 16 cores. On a
+c7i.2xlarge (4 cores, 8 hyperthreads) the hyperthreads now help: 8 threads
+train 512,512,256,256 at 840 plies/s and 4 at 750. An AMD Genoa (`c7a`, 32
+cores, no hyperthreads) is slower per core but scales further, to 2,060 on
+32 threads.
 
 The update is TD(0) with no eligibility trace. By default the target is
 the expectation over all 21 rolls, so there is little dice noise for a

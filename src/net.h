@@ -319,6 +319,9 @@ void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
 
 enum { TRAINER_RECENT = 12 };
 
+/* A forward pass kept for the update that follows it. */
+typedef struct NetForward NetForward;
+
 /* What a ply of TD self-play needs. Each thread of training has one. */
 typedef struct {
     Net *net;
@@ -328,6 +331,7 @@ typedef struct {
     GameState *doubled; /* the states of e with the cube turned */
     float *doubled_values;
     NetTraining cfg;
+    NetForward *fwd; /* the next update's forward pass */
     Backup backup; /* BACKUP_BELLMAN unless set after trainer_new */
     /* The optimizer's state, unless sgd with batch 1 and no decay updates
      * in place: the summed gradient, the velocity or adam's first moment,
