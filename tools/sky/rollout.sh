@@ -67,7 +67,9 @@ echo "$(stamp) $(uname -m), $CPUS cpus, lanes $lanes, $(grep -m1 'model name' /p
 say "rolling out on $THREADS threads"
 
 # While fern works, a copy up every 5 minutes.
-( while sleep 300; do up; done ) &
+# Its output goes to the log, so that its sleep, which outlives a kill of
+# the loop, does not hold this script's output open.
+( while sleep 300; do up; done ) >> "$D/$NAME.log" 2>&1 &
 ticker=$!
 status=0
 "$FERN" "$D/$NAME.fern" >> "$D/$NAME.log" 2>&1 || status=$?

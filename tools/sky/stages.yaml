@@ -1,0 +1,40 @@
+# A curriculum of fern runs as a SkyPilot managed job: tools/sky/stages.sh
+# on a spot VM, recovered on another if the VM is taken away. The stages
+# live in s3://fern-runs, so a new VM resumes the one it was in.
+# tools/sky/stages-launch.sh launches it; see stages.sh for the
+# environment.
+#
+# Checkpoints are portable between CPUs, so a stage may resume on any.
+name: fern-stages
+
+resources:
+  infra: aws/us-east-2
+  instance_type: c7i.2xlarge
+  use_spot: true
+  job_recovery:
+    strategy: EAGER_NEXT_REGION
+    max_restarts_on_errors: 2
+
+workdir: .
+
+envs:
+  EXP: ""
+  RUN: ""
+  FROM: ""
+  STAGES: ""
+  SEED: ""
+  ALPHA: "0.003"
+  THREADS: "4"
+  EVERY: "50000"
+  COMMIT: ""
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  # The workdir is synced without its build/; make builds fern afresh, in
+  # seconds. Scripts lose their executable bit in the sync: run them by sh.
+  sh tools/sky/stages.sh
