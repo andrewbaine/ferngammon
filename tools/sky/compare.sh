@@ -52,12 +52,20 @@ SEED=${SEED:-2027}
 
 [ -x "$FERN" ] || { echo "$FERN: not built" >&2; exit 1; }
 mkdir -p "$local" ../runs/reference
-aws s3 sync "s3://fern-runs/$exp/" "$local/" --only-show-errors
+# --exact-timestamps: without it a file the same size as the local copy,
+# as elapsed and config.json often are, is not fetched again.
+aws s3 sync "s3://fern-runs/$exp/" "$local/" --exact-timestamps --only-show-errors
 [ -f "$ref" ] || aws s3 cp s3://fern-runs/reference/tpd128-1000000.net "$ref" --only-show-errors
 
 runs=$(cd "$local" && ls -d "$a"-s* "$b"-s* 2>/dev/null | sort)
 seeds=$(echo "$runs" | sed -n "s/^$a-s//p" | sort -n)
 [ -n "$seeds" ] || { echo "no runs $a-s* in $local" >&2; exit 1; }
+
+# A run's training seconds at its newest checkpoint: the hours it can be
+# compared at.
+trained() {
+    tail -n 1 "$local/$1/timeline.tsv" | cut -f 1
+}
 
 # The checkpoint of a run trained for at most <seconds>, and its time:
 # "games seconds", or nothing before the first.
@@ -76,9 +84,10 @@ play() {
 
 echo "== runs"
 printf '%-10s %4s %7s %10s  %s\n' run vms hours games "plies/s by backup"
+# hours and games are at the newest checkpoint.
 for r in $runs; do
     vms=$(wc -l < "$local/$r/machines" | tr -d ' ')
-    e=$(cat "$local/$r/elapsed")
+    e=$(trained "$r")
     g=$(tail -n 1 "$local/$r/timeline.tsv" | cut -f 2)
     speeds=$(awk '
         /training to/ { for (i = 1; i <= NF; i++) if ($i == "backup") b = $(i + 1); sub(/,$/, "", b) }
@@ -88,7 +97,7 @@ for r in $runs; do
 done
 
 # The last hour every run has reached, on the step grid.
-last=$(for r in $runs; do cat "$local/$r/elapsed"; done | sort -n | head -n 1)
+last=$(for r in $runs; do trained "$r"; done | sort -n | head -n 1)
 marks=$(awk -v l="$last" -v s="$step" 'BEGIN { for (h = s; h * 3600 <= l + 1e-9; h += s) printf "%g ", h }')
 [ -n "$marks" ] || { echo "no run has trained $step hours yet"; exit 0; }
 
