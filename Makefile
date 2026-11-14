@@ -47,6 +47,7 @@ objs = $(patsubst %.c,build/$(1)/%.o,$(2))
 FERN_OBJ    := $(call objs,obj,src/main.c $(LIB))
 TEST_OBJ    := $(call objs,obj,test/test.c $(REF) $(LIB))
 SUCC_OBJ    := $(call objs,obj,test/successors.c $(LIB))
+PROBE_OBJ   := $(call objs,obj,test/bearoff_probe.c $(LIB))
 ASAN_OBJ    := $(call objs,asan,test/test.c $(REF) $(LIB))
 TSAN_OBJ    := $(call objs,tsan,test/test.c $(REF) $(LIB))
 
@@ -62,6 +63,11 @@ build/test: $(TEST_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
 
 build/test-successors: $(SUCC_OBJ)
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
+
+# How a bearoff database behaves in use (test/bearoff_probe.c): a tool for
+# measuring, not a test, so make test does not build it.
+build/bearoff-probe: $(PROBE_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
 
 build/test-asan: $(ASAN_OBJ)

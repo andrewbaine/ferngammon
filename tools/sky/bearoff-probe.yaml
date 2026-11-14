@@ -1,0 +1,36 @@
+# bearoff-probe against one (15,6) database as a SkyPilot managed job:
+# tools/sky/bearoff-probe.sh on a spot VM. An r6id.2xlarge has 64 GB, as
+# the laptop does, and a local NVMe disk to read the database from. Launch
+# one a rules:
+#
+#   sky jobs launch -d -n fern-probe-cubeful tools/sky/bearoff-probe.yaml \
+#       --config jobs.bucket=s3://fern-runs/sky-tmp \
+#       --env RULES=cubeful --env NET=reference/tpd128-1000000.net
+name: fern-bearoff-probe
+
+resources:
+  infra: aws/us-east-2
+  instance_type: r6id.2xlarge
+  use_spot: true
+  job_recovery:
+    strategy: EAGER_NEXT_REGION
+    max_restarts_on_errors: 1
+
+workdir: .
+
+envs:
+  RULES: ""
+  NET: ""
+  STOP: "10000"
+  THROUGH: "3000"
+  SEED: "1"
+  COMMIT: ""
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  sh tools/sky/bearoff-probe.sh
