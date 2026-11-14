@@ -54,7 +54,25 @@ static void *alloc(size_t size) {
     return must(aligned_alloc(64, (size + 63) / 64 * 64));
 }
 
+const char *rollout_check(const RolloutSettings *set) {
+    if (set->games < BENCH_BLOCK || set->games % BENCH_BLOCK != 0)
+        return "rollout games is a positive multiple of 1296";
+    /* Even the largest record must fit one addressable array of doubles. */
+    if ((uintmax_t)set->games >
+        PTRDIFF_MAX / (ROLL_PLAYS_MAX * sizeof(double)))
+        return "rollout game count is out of range";
+    if (set->threads < 1 || set->threads > 1024)
+        return "rollout threads is 1..1024";
+    if (set->truncate < 0 || set->truncate == 1)
+        return "rollout truncate is off, or 2 or more plies";
+    return NULL;
+}
+
 Rollout *rollout_new(const RolloutSettings *set) {
+    if (rollout_check(set) != NULL) {
+        errno = EINVAL;
+        return NULL;
+    }
     Rollout *r = must(calloc(1, sizeof *r));
     r->set = *set;
     r->nworkers = set->threads > 0 ? set->threads : 1;
@@ -551,6 +569,11 @@ static bool check_done(const char *out, size_t header_len, const char *sample,
 bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
                   const char *sample, const char *out, int shard, int shards,
                   char *err, size_t size) {
+    const char *bad = rollout_check(set);
+    if (bad != NULL) {
+        snprintf(err, size, "%s", bad);
+        return false;
+    }
     BenchHeader h;
     if (!read_sample(sample, &h, err, size))
         return false;
@@ -635,7 +658,8 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
         goto done;
     }
 
-    long total = shards > 0 ? (h.records - shard + shards - 1) / shards
+    long total = shards > 0 ? h.records / shards +
+                                 (shard < h.records % shards)
                             : h.records;
     if (done > 0 && !set->quiet)
         log_line(stdout, "rollout %s: %ld of %ld records done, continuing",

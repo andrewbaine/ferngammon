@@ -21,8 +21,12 @@ typedef struct {
     double se;     /* standard error of a's points per game, by pairs */
 } MatchResult;
 
+/* NULL if the counts fit the score and allocation arithmetic. */
+const char *match_check(long pairs, int threads);
+
 /* Plays pairs * 2 games of a against b under rules, which both must have
- * been trained under, on threads threads. */
+ * been trained under, on threads threads. Returns games == 0 and sets
+ * errno if the counts are invalid or storage cannot be allocated. */
 MatchResult match_play(const Net *a, const Net *b, Rules rules, long pairs,
                        uint64_t seed, int threads);
 

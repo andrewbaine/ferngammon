@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <stddef.h>
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@
 #include "search.h"
 #include "state.h"
 #include "tpd.h"
+#include "table.h"
 
 static int failures, checks;
 static Expansion *e, *single;
@@ -85,6 +87,24 @@ static void test_state(void) {
     CHECK(o.checkers[20] == 2);
     CHECK(o.checkers[0] == -1);
     CHECK(state_pips(&b) == 25 + 48);
+
+    GameState bad = s;
+    bad.cube_turns = CUBE_TURNS_MAX + 1;
+    CHECK(!state_valid(&bad));
+    bad = s;
+    bad.reserved[1] = 1;
+    CHECK(!state_valid(&bad));
+    bad = s;
+    bad.checkers[12] = INT8_MIN;
+    CHECK(!state_valid(&bad));
+    bad = f;
+    bad.cube = !bad.turn;
+    CHECK(!state_valid(&bad));
+    bad = f;
+    bad.cube_turns = CUBE_TURNS_MAX;
+    CHECK(!state_valid(&bad));
+    bad.can_double = false;
+    CHECK(state_valid(&bad));
 }
 
 static void test_position_id(void) {
@@ -107,6 +127,36 @@ static void test_position_id(void) {
     CHECK(!state_from_id("4HPwATDgc/ABM", &r));   /* too short */
     CHECK(!state_from_id("4HPwATDgc/AB!A", &r));  /* not base64 */
     CHECK(!state_from_id("//////////////", &r));  /* far too many checkers */
+    CHECK(!state_from_id("4HPwATDgc/ABMB", &r));  /* nonzero base64 padding */
+    CHECK(!state_from_id("AAAAAAAAAAAAgA", &r));  /* bits after the board */
+}
+
+static void test_table_alignment(void) {
+    FILE *f = tmpfile();
+    CHECK(f != NULL);
+    for (int i = 0; i < 16; i++) {
+        Table *t = table_new(f, false, NULL, "you");
+        CHECK((uintptr_t)t % alignof(GameState) == 0);
+        char *cmd[] = {"set", "player", "both", "human"};
+        CHECK(table_command(t, cmd, 4) == NULL);
+        table_new_game(t, CUBEFUL, true);
+        table_free(t);
+    }
+    fclose(f);
+}
+
+static void test_count_limits(void) {
+    CHECK(match_check(1, 1) == NULL);
+    CHECK(match_check(0, 1) != NULL);
+    CHECK(match_check(LONG_MAX, 1) != NULL);
+    CHECK(match_check(1, 1025) != NULL);
+    CHECK(match_play(NULL, NULL, CUBELESS, LONG_MAX, 0, 1).games == 0);
+    CHECK(errno == EINVAL);
+    RolloutSettings set = {.games = BENCH_BLOCK, .threads = 1};
+    CHECK(rollout_check(&set) == NULL);
+    set.games = LONG_MAX / BENCH_BLOCK * BENCH_BLOCK;
+    CHECK(rollout_check(&set) != NULL);
+    CHECK(rollout_new(&set) == NULL && errno == EINVAL);
 }
 
 static void test_basic_plays(void) {
@@ -397,7 +447,7 @@ static void expect_parse(int line, GameState s, int d1, int d2,
     if (i >= 0)
         play_format(single, &s, roll, i, got, sizeof got);
     else
-        snprintf(got, sizeof got, "error: %s", err);
+        snprintf(got, sizeof got, "error: %.88s", err);
     checks++;
     if (strcmp(got, want) != 0) {
         failures++;
@@ -785,7 +835,8 @@ static void test_net_optimizers(void) {
     NetShape shape = {2, {32, 16}, {ACT_TANH, ACT_RELU}, ENC_TPD};
     Net *n = net_new(13, CUBELESS, &shape);
     Net *moved = net_new(13, CUBELESS, &shape);
-    float *grad = calloc(n->nfloats, sizeof *grad);
+    float *grad = aligned_alloc(64, n->nfloats * sizeof *grad);
+    memset(grad, 0, n->nfloats * sizeof *grad);
     float target = net_value(n, &s) + 0.5f, alpha = 1e-3f;
     NetRates rates = net_rates(alpha);
 
@@ -1492,6 +1543,36 @@ static void test_net_file(void) {
         net_free(back);
     }
 
+    /* Broken dimensions must be rejected before adding or allocating. */
+    NetShape bad = shape;
+    bad.width[0] = INT_MAX - 15;
+    CHECK(shape_check(&bad) != NULL);
+    FILE *broken = fopen(path, "r+b");
+    int32_t widths[2] = {INT32_MAX - 15, 32};
+    CHECK(fseek(broken, 16, SEEK_SET) == 0);
+    CHECK(fwrite(widths, sizeof widths, 1, broken) == 1);
+    fclose(broken);
+    CHECK(net_load(path, &games) == NULL && errno == EINVAL);
+    CHECK(net_save(n, path, 1234));
+
+    /* Non-finite weights cannot enter or replace a checkpoint. */
+    for (int i = 0; i < 2; i++) {
+        float invalid = i ? INFINITY : NAN;
+        broken = fopen(path, "r+b");
+        CHECK(fseek(broken, 96, SEEK_SET) == 0);
+        CHECK(fwrite(&invalid, sizeof invalid, 1, broken) == 1);
+        fclose(broken);
+        CHECK(net_load(path, &games) == NULL && errno == EINVAL);
+        CHECK(net_save(n, path, 1234));
+        float old = n->blob[0];
+        n->blob[0] = invalid;
+        CHECK(!net_save(n, path, 1234) && errno == EINVAL);
+        n->blob[0] = old;
+        back = net_load(path, &games);
+        CHECK(back != NULL && net_equal(n, back));
+        net_free(back);
+    }
+
     /* A net of the retired table encoding is refused: a version 2 file,
      * which is the same header without its last 8 bytes, and a version 3 one
      * with encoding 0. */
@@ -1519,6 +1600,7 @@ static void test_net_file(void) {
     }
 
     /* A file of the wrong shape or with trailing bytes is refused. */
+    CHECK(net_save(n, path, 1234));
     FILE *f = fopen(path, "ab");
     fputc(0, f);
     fclose(f);
@@ -3710,6 +3792,8 @@ int main(void) {
 
     test_state();
     test_position_id();
+    test_table_alignment();
+    test_count_limits();
     test_basic_plays();
     test_must_use_dice();
     test_bar();

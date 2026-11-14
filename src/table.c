@@ -5,6 +5,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "table.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -465,9 +467,11 @@ static void advance(Table *t) {
 
 Table *table_new(FILE *out, bool colour, const volatile sig_atomic_t *stop,
                  const char *human) {
-    Table *t = calloc(1, sizeof *t);
+    /* GameState's alignment applies to the containing table too. */
+    Table *t = aligned_alloc(alignof(Table), sizeof *t);
     if (t == NULL)
         abort();
+    memset(t, 0, sizeof *t);
     t->out = out;
     t->colour = colour;
     t->stop = stop;
@@ -770,8 +774,10 @@ static const char *cmd_hint(Table *t, char **words, int n) {
         return "usage: hint [count]";
     if (n == 1) {
         char *end;
+        errno = 0;
         count = strtol(words[0], &end, 10);
-        if (end == words[0] || *end != '\0' || count < 1)
+        if (errno != 0 || end == words[0] || *end != '\0' || count < 1 ||
+            count > INT_MAX)
             return "usage: hint [count]";
     }
     if (t->phase == NO_GAME)

@@ -955,11 +955,14 @@ int bench_read_record(BenchReader *r, const BenchHeader *h, BenchRecord *rec,
                                   : read_move(r, h, rec, n, err, size);
     if (got < 0)
         return -1;
+    long *weights = rec->type == BENCH_CUBE ? &r->cube_weights
+                                            : &r->move_weights;
+    if (r->nrecords == LONG_MAX || rec->weight > LONG_MAX - *weights) {
+        fail(err, size, r->line, "record counts or weights overflow");
+        return -1;
+    }
     r->nrecords++;
-    if (rec->type == BENCH_CUBE)
-        r->cube_weights += rec->weight;
-    else
-        r->move_weights += rec->weight;
+    *weights += rec->weight;
     return 1;
 }
 
@@ -967,7 +970,7 @@ bool bench_reader_finish(const BenchReader *r, const BenchHeader *h,
                          char *err, size_t size) {
     long want = h->records;
     if (h->shards > 0)
-        want = (h->records - h->shard + h->shards - 1) / h->shards;
+        want = h->records / h->shards + (h->shard < h->records % h->shards);
     if (r->nrecords != want) {
         fail(err, size, r->line, "%ld records, not the %ld the header says",
              r->nrecords, want);

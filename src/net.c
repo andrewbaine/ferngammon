@@ -75,12 +75,12 @@ const char *shape_check(const NetShape *shape) {
     for (int k = 0; k < shape->layers; k++) {
         if (shape->width[k] < NET_WIDTH_STEP || shape->width[k] % NET_WIDTH_STEP)
             return "widths are positive multiples of 16";
-        if (shape->act[k] > ACT_TANH)
+        if ((unsigned)shape->act[k] > ACT_TANH)
             return "unknown activation";
+        if (shape->width[k] > NET_MAX_UNITS - units)
+            return "at most 4096 hidden units in all";
         units += shape->width[k];
     }
-    if (units > NET_MAX_UNITS)
-        return "at most 4096 hidden units in all";
     if (!encoding_valid((uint32_t)shape->encoding))
         return "unknown encoding";
     return NULL;
@@ -162,8 +162,10 @@ bool init_parse(const char *text, NetInit *init) {
         return true;
     }
     char *end;
+    errno = 0;
     double scale = strtod(text, &end);
-    if (end == text || *end != '\0' || !(scale > 0) || scale > 1)
+    if (errno != 0 || end == text || *end != '\0' ||
+        !((float)scale > 0) || scale > 1)
         return false;
     *init = (NetInit){INIT_UNIFORM, (float)scale};
     return true;
@@ -382,7 +384,18 @@ enum { NET_HEADER_V2_SIZE = offsetof(NetHeader, encoding) };
 
 static const char NET_MAGIC[8] = "fernnet3";
 
+static bool finite_weights(const Net *n) {
+    for (size_t i = 0; i < n->nfloats; i++)
+        if (!isfinite(n->blob[i]))
+            return false;
+    return true;
+}
+
 bool net_save(const Net *n, const char *path, uint64_t games) {
+    if (!finite_weights(n)) {
+        errno = EINVAL;
+        return false;
+    }
     NetHeader h = {.rules = (uint32_t)n->rules,
                    .layers = (uint32_t)n->shape.layers,
                    .games = games,
@@ -426,7 +439,7 @@ Net *net_load(const char *path, uint64_t *games) {
                     sizeof h - NET_HEADER_V2_SIZE, 1, f) == 1 &&
               encoding_valid(h.encoding);
     ok = ok && h.rules <= CUBEFUL && h.layers >= 1 &&
-         h.layers <= NET_MAX_LAYERS;
+         h.layers <= NET_MAX_LAYERS && h.reserved == 0;
     if (ok) {
         shape.encoding = (Encoding)h.encoding;
         shape.layers = (int)h.layers;
@@ -439,7 +452,7 @@ Net *net_load(const char *path, uint64_t *games) {
     if (ok) {
         n = net_alloc((Rules)h.rules, &shape);
         ok = fread(n->blob, sizeof(float), n->nfloats, f) == n->nfloats &&
-             fgetc(f) == EOF;
+             fgetc(f) == EOF && !ferror(f) && finite_weights(n);
     }
     fclose(f);
     if (!ok) {
@@ -1070,19 +1083,22 @@ NetTraining net_training(float alpha) {
 }
 
 const char *training_check(const NetTraining *t) {
-    if (t->optimizer > OPT_ADAM)
+    if ((unsigned)t->optimizer > OPT_ADAM)
         return "unknown optimizer";
-    if (t->batch < 1)
-        return "batch is at least 1";
+    if (t->batch < 1 || t->batch > 1 << 20)
+        return "batch is 1..1048576 updates";
+    for (int k = 0; k <= NET_MAX_LAYERS; k++)
+        if (!(t->alpha.rate[k] > 0 && t->alpha.rate[k] <= 1))
+            return "alpha is in (0, 1]";
     if (!(t->momentum >= 0 && t->momentum < 1))
         return "momentum is in [0, 1)";
     if (!(t->beta1 >= 0 && t->beta1 < 1))
         return "adam beta1 is in [0, 1)";
     if (!(t->beta2 >= 0 && t->beta2 < 1))
         return "adam beta2 is in [0, 1)";
-    if (!(t->epsilon > 0))
-        return "adam epsilon is positive";
-    if (!(t->weight_decay >= 0))
+    if (!(t->epsilon > 0) || !isfinite(t->epsilon))
+        return "adam epsilon is finite and positive";
+    if (!(t->weight_decay >= 0) || !isfinite(t->weight_decay))
         return "weight-decay is not negative";
     return NULL;
 }

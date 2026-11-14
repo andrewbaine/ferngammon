@@ -187,8 +187,9 @@ NetRates net_rates(float alpha);
 float net_update(Net *n, const GameState *s, float target,
                  const NetRates *alpha, float *step);
 
-/* Adds delta * dV(s)/dw to grad, which is laid out as n->blob, without
- * moving any weight: the step net_update would take at rate 1. Returns
+/* Adds delta * dV(s)/dw to grad, which has n->nfloats floats and 64-byte
+ * alignment, laid out as n->blob, without moving any weight: the step
+ * net_update would take at rate 1. Returns
  * delta, target minus V(s). */
 float net_gradient(const Net *n, const GameState *s, float target,
                    float *grad);

@@ -55,11 +55,24 @@ int state_pips(const GameState *s) {
 }
 
 bool state_valid(const GameState *s) {
-    GameState opp = state_next(s);
-    return (s->turn == P1 || s->turn == P2) && s->cube >= CUBE_P1 &&
-           s->cube <= CUBE_CENTERED && s->checkers[BAR] >= 0 &&
-           s->checkers[OPP_BAR] <= 0 && state_checkers(s) <= CHECKERS &&
-           state_checkers(&opp) <= CHECKERS;
+    if ((s->turn != P1 && s->turn != P2) || s->cube < CUBE_P1 ||
+        s->cube > CUBE_CENTERED || s->cube_turns > CUBE_TURNS_MAX ||
+        s->reserved[0] != 0 || s->reserved[1] != 0 ||
+        s->checkers[BAR] < 0 || s->checkers[OPP_BAR] > 0)
+        return false;
+    if (s->can_double && (s->cube_turns == CUBE_TURNS_MAX ||
+                         (s->cube != CUBE_CENTERED && s->cube != s->turn)))
+        return false;
+    /* Count before flipping: negating an invalid -128 byte would wrap. */
+    int mine = 0, theirs = 0;
+    for (int i = 0; i <= BAR; i++) {
+        int n = s->checkers[i];
+        if (n > 0)
+            mine += n;
+        else
+            theirs -= n;
+    }
+    return mine <= CHECKERS && theirs <= CHECKERS;
 }
 
 int state_win_value(const GameState *s) {
@@ -117,6 +130,8 @@ bool state_from_id(const char *id, GameState *s) {
         if (c == NULL)
             return false;
         int v = (int)(c - BASE64);
+        if (i == STATE_ID_LEN - 1 && (v & 15) != 0)
+            return false; /* base64's unused low bits must be zero */
         for (int j = 0; j < 6; j++) {
             int pos = i * 6 + j;
             if (pos < KEY_BITS && (v >> (5 - j)) & 1)
@@ -145,6 +160,13 @@ bool state_from_id(const char *id, GameState *s) {
         r.checkers[p] = (int8_t)(mine - theirs);
     }
 
+    if (side != 2 || !state_valid(&r))
+        return false;
+    /* Reject nonzero bits after the second side's last delimiter too. */
+    char canonical[STATE_ID_LEN + 1];
+    state_to_id(&r, canonical);
+    if (strcmp(id, canonical) != 0)
+        return false;
     *s = r;
-    return state_valid(s);
+    return true;
 }

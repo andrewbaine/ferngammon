@@ -6,6 +6,16 @@ set -e
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 fern=${FERN:-./build/fern}
+# A bare `! command` is exempt from errexit, even when the assertion fails.
+not() {
+    if "$@"; then
+        echo "unexpected success: $*" >&2
+        exit 1
+    else
+        status=$?
+    fi
+    test "$status" -eq 1
+}
 run=$dir/run
 # Log lines start with the local time, as 2026-11-11T10:54:55-0500.
 ts='[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9][-+][0-9]\{4\} '
@@ -23,7 +33,10 @@ set seed 5
 set checkpoints $run
 train
 SCRIPT
-test -f "$run/config.json" && test -f "$run/4.net" && test -f "$run/6.net" && test -f "$run/latest.net"
+test -f "$run/config.json"
+test -f "$run/4.net"
+test -f "$run/6.net"
+test -f "$run/latest.net"
 grep -q "^${ts}games        6 .*  td [0-9.]*  step [0-9.]* max [0-9.]*$" "$dir/out1"
 grep -q "net 32,16 sigmoid,relu tesauro+derived:" "$dir/out1"
 grep -q '"cube use": "on"' "$run/config.json"
@@ -150,7 +163,7 @@ grep -q "^${ts}line 1: unknown command" "$dir/err20"
 printf 'show board AAAAGwAAIAAAAA\n' | $fern > "$dir/bar"
 grep -A2 "^ |                  |   |                  | OOO$" "$dir/bar" | tail -1 | grep -q "^ |                  | O |"
 grep -A1 "BAR" "$dir/bar" | tail -1 | grep -q "^ |                  | X |"
-! grep -q "^ |                  | X |                X |" "$dir/bar"
+not grep -q "^ |                  | X |                X |" "$dir/bar"
 # No game, no position.
 printf 'show board\nroll\n' | $fern > "$dir/game0"
 grep -q "^No position specified and no game in progress.$" "$dir/game0"
@@ -171,7 +184,7 @@ grep -q "loaded .*: cubeless, net 32 relu tesauro+derived, 2 games" "$dir/game2"
 grep -q "^fern moves " "$dir/game2"
 grep -q "^    1. Cubeless 0-ply  *.*Eq.: [-+]" "$dir/game2"
 grep -q "^    3. Cubeless 0-ply  *.*Eq.: [-+][0-9.]* ([-+]" "$dir/game2"
-! grep -q "^    4\." "$dir/game2"
+not grep -q "^    4\." "$dir/game2"
 if printf 'load weights %s/tpd/latest.net\nset cube use on\nset jacoby on\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
 grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
 grep -q '"encoding": "tesauro+derived"' "$dir/tpd/config.json"
@@ -300,7 +313,7 @@ grep -q "exploit" "$dir/pop/g001/plan.tsv"
 grep -q "^set optimizer momentum$" "$dir/pop/g001/m00.fern"
 grep -q ", momentum 0.9 batch 2, " "$dir/pop/g001/m00.log"
 sh tools/pbt.sh "$dir/pop" > "$dir/pbt2.out"
-! grep -q "training to" "$dir/pbt2.out"
+not grep -q "training to" "$dir/pbt2.out"
 grep -q "the line of g001" "$dir/pbt2.out"
 if sh tools/pbt.sh "$dir/nopop" 2> "$dir/err24"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}pbt: $dir/nopop/pbt.conf: missing" "$dir/err24"
@@ -330,7 +343,7 @@ grep -q "^${ts}line 2: layer 1 is sigmoid; a layer can be added exactly only aft
 # The backup: Bellman by default and not written; sextet and sampled are
 # recorded in config.json, read back by resume, and named in the log.
 grep -q "backup bellman," "$dir/out1"
-! grep -q '"backup"' "$run/config.json"
+not grep -q '"backup"' "$run/config.json"
 printf 'set encoding tesauro\nset hidden 16\nset backup sextet\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/sextet\ntrain\n' "$dir" | $fern > "$dir/sextet.out"
 grep -q "training to 2 games from 0, alpha 0.003, backup sextet," "$dir/sextet.out"
 grep -q '"backup": "sextet"' "$dir/sextet/config.json"
@@ -454,7 +467,7 @@ grep -q "^you wins a single game and 1 point.$" "$dir/game3"
 grep -q "^The score (after 1 game) is: fern 0, you 1 (money session, without the cube).$" "$dir/game3"
 grep -q "^ |                  |   |                  | XXX Rolled 62$" "$dir/game3"
 # Rolls are shown higher die first, as gnubg shows them.
-! grep -q "Rolled \(1[2-6]\|2[3-6]\|3[4-6]\|4[56]\|56\)" "$dir/game3"
+not grep -q "Rolled \(1[2-6]\|2[3-6]\|3[4-6]\|4[56]\|56\)" "$dir/game3"
 grep -q "^ |                  |   |             X  X | XXX 0 points$" "$dir/game3"
 grep -q "^ |                  |   |                7 |$" "$dir/game3" # 7 on a point
 grep -q "^ |                  |   |                O | OO$" "$dir/game3" # 3, then 2
@@ -468,9 +481,11 @@ grep -q '^net.rules                cubeful$' "$dir/s1.bm"
 grep -q '^sample.ply               1$' "$dir/s1.bm"
 grep -q '^sample.games             3$' "$dir/s1.bm"
 grep -q "^net.file                 $dir/cubeful/latest.net$" "$dir/s1.bm"
-test -s "$dir/s1.bm.games" && ! test -e "$dir/s1.bm.tmp"
+test -s "$dir/s1.bm.games"
+test ! -e "$dir/s1.bm.tmp"
 printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 3\nset sample ply 1\nsample 3 %s/s3.bm\n' "$dir" "$dir" | $fern > /dev/null
-cmp -s "$dir/s1.bm" "$dir/s3.bm" && cmp -s "$dir/s1.bm.games" "$dir/s3.bm.games"
+cmp -s "$dir/s1.bm" "$dir/s3.bm"
+cmp -s "$dir/s1.bm.games" "$dir/s3.bm.games"
 printf 'load weights %s/cubeful/latest.net\nset seed 3\nset sample ply 0\nset sample decisions 50\nsample 100 %s/sd.bm\n' "$dir" "$dir" | $fern > "$dir/sample4"
 grep -q "^${ts}sample $dir/sd.bm: cubeful, ply 0, seed 3, [0-9]* games, .* \([5-9][0-9]\|[1-9][0-9][0-9]\) records  [0-9.]*s$" "$dir/sample4"
 if printf 'set sample decisions 0\n' | $fern 2> "$dir/err41"; then echo "expected an error"; exit 1; fi
@@ -489,7 +504,8 @@ if printf 'set sample delta -1\n' | $fern 2> "$dir/err27"; then echo "expected a
 grep -q "^${ts}line 1: sample delta is an equity of at least 0$" "$dir/err27"
 if printf 'load weights %s/cubeful/latest.net\nset seed 3\nset sample delta 0\nset sample cube-delta 0\nset sample ply 0\nsample 1 %s/x.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err28"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 6: no decision was close enough to keep in 1 games" "$dir/err28"
-! test -e "$dir/x.bm" && ! test -e "$dir/x.bm.tmp"
+test ! -e "$dir/x.bm"
+test ! -e "$dir/x.bm.tmp"
 
 # A sample rolled out, briefly: a benchmark the reader accepts, the same in
 # shards, continued when run again, and its errors. Cubeless with variance
@@ -504,12 +520,13 @@ grep -q '^rollout.games            1296$' "$dir/b.bm"
 grep -q '^rollout.vr               off$' "$dir/b.bm"
 grep -q '^rollout.build-cpu        ' "$dir/b.bm"
 grep -q "double when min(dt, 1) > nd" "$dir/b.bm"
-! grep -q "action is what the sampler did" "$dir/b.bm"
+not grep -q "action is what the sampler did" "$dir/b.bm"
 printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b0.bm 0/2\nrollout %s/s0.bm %s/b1.bm 1/2\n' "$dir" "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
 grep -q '^rollout.shard            1/2$' "$dir/b1.bm"
 sed -n '/^end$/,$p' "$dir/b.bm" | sed 1d | awk 'NR % 2 == 1' > "$dir/even"
 sed -n '/^end$/,$p' "$dir/b0.bm" | sed 1d > "$dir/even0"
-test -s "$dir/even" && cmp -s "$dir/even" "$dir/even0"
+test -s "$dir/even"
+cmp -s "$dir/even" "$dir/even0"
 printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll2"
 grep -q "^${ts}rollout $dir/b.bm: \([0-9]*\) of \1 records done, continuing$" "$dir/roll2"
 printf 'merge %s/m.bm %s/s0.bm %s/b%%d.bm 2\n' "$dir" "$dir" "$dir" | $fern > "$dir/merge1"
@@ -548,7 +565,8 @@ grep -q "^${ts}line 1: rollout: a shard is <i>/<k> with 0 <= i < k$" "$dir/err34
 # rollout's header, and their errors.
 printf 'set threads 2\nbearoff build 3 4 %s/bo.db\n' "$dir" | $fern > "$dir/bo1"
 grep -q "^${ts}bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, 35 positions a side, hash [0-9a-f]\{16\}  [0-9.]*s$" "$dir/bo1"
-test -s "$dir/bo.db" && ! test -e "$dir/bo.db.tmp"
+test -s "$dir/bo.db"
+test ! -e "$dir/bo.db.tmp"
 printf 'set threads 1\nbearoff build 3 4 %s/bo1.db\n' "$dir" | $fern > /dev/null
 cmp -s "$dir/bo.db" "$dir/bo1.db"
 printf 'load bearoff %s/bo.db\nunload bearoff\n' "$dir" | $fern > "$dir/bo2"
@@ -583,4 +601,26 @@ if printf 'load bearoff %s/tpd/latest.net\n' "$dir" | $fern 2> "$dir/err42"; the
 grep -q "^${ts}line 1: cannot load $dir/tpd/latest.net: not a bearoff database$" "$dir/err42"
 if printf 'unload weights\n' | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: unload bearoff$" "$dir/err43"
+
+# Reject numeric input before narrowing or multiplying it.
+while IFS='|' read -r command message; do
+    if printf '%s\n' "$command" | $fern > "$dir/numeric.out" 2> "$dir/numeric.err"; then
+        echo "unexpected success: $command" >&2
+        exit 1
+    fi
+    grep -q "^${ts}line 1: $message" "$dir/numeric.err"
+done <<'CASES'
+set alpha 1e-100|alpha is up to 9 rates
+set adam epsilon 1e-100|adam epsilon is a number
+set init 1e-100|init is a scale
+set momentum 0.9999999999|momentum is a number
+set seed -1|seed is a non-negative number
+moves 4HPwATDgc/ABMA 3junk 1|dice must be 1..6
+bench 4294967297 1|bench threads is 1..1024
+deepen 4294967297|usage: deepen
+match a b 4611686018427387906|match game count is out of range
+compare a 1 9223372036854775807|match game count is out of range
+set rollout games 1152921504606848208|rollout game count is out of range
+CASES
+
 echo "smoke ok"

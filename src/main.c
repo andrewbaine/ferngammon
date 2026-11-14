@@ -2,8 +2,13 @@
  * prompt when that is a terminal; fern <file> reads them from a file; fern
  * --exec <command> runs one. A script stops at its first error, since a
  * training job has nobody to ask. */
+#define _POSIX_C_SOURCE 200809L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #include <dirent.h>
 #include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <signal.h>
 #include <stdint.h>
@@ -424,6 +429,9 @@ static const char *cmd_match(Session *s, const char *path_a,
     static char msg[1200];
     if (games % 2 != 0)
         return "match needs an even number of games";
+    const char *bad = match_check(games / 2, s->threads);
+    if (bad != NULL)
+        return bad;
 
     const char *paths[2] = {path_a, path_b};
     Net *net[2] = {NULL, NULL};
@@ -445,7 +453,11 @@ static const char *cmd_match(Session *s, const char *path_a,
         double start = now();
         MatchResult r = match_play(net[0], net[1], net[0]->rules, games / 2,
                                    s->seed, s->threads);
-        log_line(stdout, "match %s vs %s: %s, seed %llu, games %ld  ppg %+.4f  "
+        if (r.games == 0) {
+            snprintf(msg, sizeof msg, "cannot run match: %s", strerror(errno));
+            err = msg;
+        } else
+            log_line(stdout, "match %s vs %s: %s, seed %llu, games %ld  ppg %+.4f  "
                  "se %.4f  wins %.2f%%  %.1fs",
                  path_a, path_b, rules_name(net[0]->rules),
                  (unsigned long long)s->seed, games,
@@ -556,6 +568,10 @@ static const char *cmd_compare(Session *s, const char *target, long n,
                                long games) {
     static char msg[2304];
     char dir[1024], path[2048];
+    long pairs = games / 2 + games % 2;
+    const char *bad = match_check(pairs, s->threads);
+    if (bad != NULL)
+        return bad;
     struct stat st;
     if (strlen(target) >= sizeof dir)
         return "compare: path is too long";
@@ -614,7 +630,6 @@ static const char *cmd_compare(Session *s, const char *target, long n,
         return msg;
     }
 
-    long pairs = (games + 1) / 2;
     log_line(stdout, "%s, %s at %llu games against the %d before it, "
              "%ld games each, seed %llu",
              rules_name(head->rules), path, (unsigned long long)head_games,
@@ -636,7 +651,12 @@ static const char *cmd_compare(Session *s, const char *target, long n,
             double start = now();
             MatchResult r = match_play(head, opp, head->rules, pairs,
                                        s->seed, s->threads);
-            log_line(stdout, "vs %8llu  win %5.1f%%  pts %+.3f +/- %.3f  "
+            if (r.games == 0) {
+                snprintf(msg, sizeof msg, "cannot run match: %s",
+                         strerror(errno));
+                err = msg;
+            } else
+                log_line(stdout, "vs %8llu  win %5.1f%%  pts %+.3f +/- %.3f  "
                      "(%ld games, %.1fs)",
                      (unsigned long long)opp_games,
                      100.0 * (double)r.wins / (double)r.games,
@@ -1127,7 +1147,7 @@ static bool parse_double(const char *text, double *out) {
     char *end;
     errno = 0;
     double v = strtod(text, &end);
-    if (errno != 0 || end == text || *end != '\0')
+    if (errno != 0 || end == text || *end != '\0' || !isfinite(v))
         return false;
     *out = v;
     return true;
@@ -1184,17 +1204,16 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
             return "episodes is a positive number of games";
     } else if (strcmp(key, "alpha") == 0) {
         char list[384], *save = NULL;
-        float rates[NET_MAX_LAYERS + 1];
+        float rates[NET_MAX_LAYERS + 1] = {0};
         if (strlen(value) >= sizeof list)
             return "alpha list is too long";
         strcpy(list, value);
         int count = 0;
         for (char *w = strtok_r(list, ",", &save); w != NULL;
              w = strtok_r(NULL, ",", &save)) {
-            char *end;
-            double a = strtod(w, &end);
-            if (count == NET_MAX_LAYERS + 1 || end == w || *end != '\0' ||
-                !(a > 0) || a > 1)
+            double a;
+            if (count == NET_MAX_LAYERS + 1 || !parse_double(w, &a) ||
+                !((float)a > 0) || a > 1)
                 return "alpha is up to 9 rates, each a number in (0, 1]";
             rates[count++] = (float)a;
         }
@@ -1217,7 +1236,7 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
                strcmp(key, "adam beta2") == 0) {
         static char msg[64];
         double v;
-        if (!parse_double(value, &v) || !(v >= 0 && v < 1)) {
+        if (!parse_double(value, &v) || !(v >= 0 && (float)v < 1)) {
             snprintf(msg, sizeof msg, "%s is a number in [0, 1)", key);
             return msg;
         }
@@ -1226,7 +1245,7 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
                                            : &s->training.beta2) = (float)v;
     } else if (strcmp(key, "adam epsilon") == 0) {
         double v;
-        if (!parse_double(value, &v) || !(v > 0) || v > 1)
+        if (!parse_double(value, &v) || !((float)v > 0) || v > 1)
             return "adam epsilon is a number in (0, 1]";
         s->training.epsilon = (float)v;
     } else if (strcmp(key, "weight-decay") == 0) {
@@ -1245,7 +1264,8 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         char *end;
         errno = 0;
         unsigned long long v = strtoull(value, &end, 10);
-        if (errno != 0 || end == value || *end != '\0')
+        if (errno != 0 || value[0] < '0' || value[0] > '9' ||
+            end == value || *end != '\0')
             return "seed is a non-negative number";
         s->seed = v;
         if (s->table != NULL)
@@ -1260,6 +1280,10 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     } else if (strcmp(key, "rollout games") == 0) {
         if (!parse_long(value, BENCH_BLOCK, &n) || n % BENCH_BLOCK != 0)
             return "rollout games is a positive multiple of 1296";
+        RolloutSettings check = {.games = n, .threads = s->threads};
+        const char *bad = rollout_check(&check);
+        if (bad != NULL)
+            return bad;
         s->rollout_games = n;
     } else if (strcmp(key, "rollout truncate") == 0) {
         if (strcmp(value, "off") == 0)
@@ -1366,12 +1390,12 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
         return "sample needs a net as loaded from a checkpoint, unchanged, "
                "since the file names it by its hash; save weights, then load "
                "them";
-    char games_path[1100], tmp[1100], games_tmp[1110];
-    snprintf(games_path, sizeof games_path, "%s.games", out);
-    snprintf(tmp, sizeof tmp, "%s.tmp", out);
-    snprintf(games_tmp, sizeof games_tmp, "%s.tmp", games_path);
+    char games_path[1100], tmp[1100], games_tmp[1100];
     if (strlen(out) > 1000)
         return "sample: the output path is too long";
+    snprintf(games_path, sizeof games_path, "%s.games", out);
+    snprintf(tmp, sizeof tmp, "%s.tmp", out);
+    snprintf(games_tmp, sizeof games_tmp, "%s.games.tmp", out);
     FILE *f = fopen(tmp, "w"), *g = f ? fopen(games_tmp, "w") : NULL;
     if (f == NULL || g == NULL) {
         snprintf(msg, sizeof msg, "cannot write %s: %s", f ? games_tmp : tmp,
@@ -1650,7 +1674,7 @@ static const char *run(Session *s, char *line) {
     if (strcmp(cmd, "widen") == 0)
         return n == 2 ? cmd_widen(s, words[1]) : "usage: widen <w1,w2,...>";
     if (strcmp(cmd, "deepen") == 0)
-        return n == 2 && parse_long(words[1], 1, &a)
+        return n == 2 && parse_long(words[1], 1, &a) && a <= INT_MAX
                    ? cmd_deepen(s, a)
                    : "usage: deepen <after>";
     if (strcmp(cmd, "train") == 0)
@@ -1670,6 +1694,8 @@ static const char *run(Session *s, char *line) {
         if (n < 2 || n > 3 || !parse_long(words[1], 1, &a) ||
             (n == 3 && !parse_long(words[2], 1, &b)))
             return "usage: bench <threads> [plies]";
+        if (a > 1024)
+            return "bench threads is 1..1024";
         return cmd_bench(s, (int)a, n == 3 ? b : 100000);
     }
     if (strcmp(cmd, "match") == 0)
@@ -1736,9 +1762,14 @@ static const char *run(Session *s, char *line) {
         return n == 3 && parse_long(words[1], 1, &a)
                    ? cmd_sample(s, a, words[2])
                    : "usage: sample <games> <out>";
-    if (strcmp(cmd, "moves") == 0)
-        return n == 4 ? cmd_moves(words[1], atoi(words[2]), atoi(words[3]))
-                      : "usage: moves <id> <d1> <d2>";
+    if (strcmp(cmd, "moves") == 0) {
+        if (n != 4)
+            return "usage: moves <id> <d1> <d2>";
+        if (!parse_long(words[2], 1, &a) || a > 6 ||
+            !parse_long(words[3], 1, &b) || b > 6)
+            return "dice must be 1..6";
+        return cmd_moves(words[1], (int)a, (int)b);
+    }
     return "unknown command; try help";
 }
 

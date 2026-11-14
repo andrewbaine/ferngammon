@@ -1,5 +1,7 @@
 #include "match.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -42,19 +44,34 @@ static void *match_worker(void *arg) {
     return NULL;
 }
 
+const char *match_check(long pairs, int threads) {
+    if (pairs < 1 || pairs > LONG_MAX / (2 * (3 << CUBE_TURNS_MAX)) ||
+        (uintmax_t)pairs > PTRDIFF_MAX / (2 * sizeof(int)))
+        return "match game count is out of range";
+    if (threads < 1 || threads > 1024)
+        return "match threads is 1..1024";
+    return NULL;
+}
+
 MatchResult match_play(const Net *a, const Net *b, Rules rules, long pairs,
                        uint64_t seed, int threads) {
+    if (match_check(pairs, threads) != NULL) {
+        errno = EINVAL;
+        return (MatchResult){0};
+    }
     Match m = {.a = a, .b = b, .rules = rules, .pairs = pairs, .seed = seed};
     atomic_init(&m.next, 0);
     m.points = malloc((size_t)pairs * 2 * sizeof *m.points);
     if (m.points == NULL)
-        abort();
+        return (MatchResult){0};
 
     if (threads > pairs)
         threads = pairs > 0 ? (int)pairs : 1;
     pthread_t *workers = malloc((size_t)threads * sizeof *workers);
-    if (workers == NULL)
-        abort();
+    if (workers == NULL) {
+        free(m.points);
+        return (MatchResult){0};
+    }
     /* The caller plays too; a thread that cannot start leaves it more. */
     int started = 0;
     for (int i = 1; i < threads; i++)

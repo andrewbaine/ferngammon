@@ -46,6 +46,10 @@ typedef struct {
 
 typedef struct Rollout Rollout;
 
+/* NULL if the settings fit the result storage and work counters. */
+const char *rollout_check(const RolloutSettings *set);
+
+/* NULL with errno EINVAL for invalid settings. */
 Rollout *rollout_new(const RolloutSettings *set);
 void rollout_free(Rollout *r);
 
