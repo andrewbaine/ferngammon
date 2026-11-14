@@ -1056,6 +1056,62 @@ about 100 sampled decisions:
 
 The results go into this document, with the defaults they decide.
 
+### The first pilot, 2026-11-13
+
+`../runs/dmp128/latest.net` (dmp, 128 relu, tpd, 1M games), 109 move
+decisions from 3 games of 2-ply sampling (seed 2026, 5.9 candidates each),
+`G = 1296`, each setting one `c7i.16xlarge` spot job (64 vCPUs, AVX-512).
+The reference is the full rollout with variance reduction, seed 1. The
+results are in `../runs/pilot/res/`.
+
+| setting           | CPU-s | cost | loss se | bias    | rms Δloss | same best | efficiency |
+| ----------------- | ----- | ---- | ------- | ------- | --------- | --------- | ---------- |
+| `T = 2`           | 31    | 0.08 | 0.0007  | -0.0076 | 0.023     | 80 / 109  | 1685       |
+| `T = 3`           | 50    | 0.13 | 0.0010  | -0.0063 | 0.021     | 88        | 484        |
+| `T = 5`           | 73    | 0.20 | 0.0016  | -0.0064 | 0.018     | 89        | 144        |
+| `T = 7`           | 124   | 0.33 | 0.0020  | -0.0064 | 0.016     | 90        | 50         |
+| `T = 11`          | 176   | 0.47 | 0.0030  | -0.0063 | 0.014     | 91        | 17         |
+| `T = 17`          | 254   | 0.68 | 0.0042  | -0.0053 | 0.012     | 98        | 5.7        |
+| off, `vr off`     | 22    | 0.06 | 0.0283  | -0.0005 | 0.027     | 64        | 1.5        |
+| off, seed 2       | 422   | 1.13 | 0.0084  | -0.0008 | 0.012     | 83        | 0.9        |
+| off, the reference | 375  | 1    | 0.0083  | 0       | 0         | 109       | 1          |
+
+CPU-s is the job's wall time on 64 threads; cost is relative to the
+reference. Loss se is the rms of the losses' paired standard errors. Bias
+and rms Δloss compare each setting's losses with the reference's, for the
+same candidates, measured from the reference's best: for the two other full
+rollouts that is noise alone, for truncation bias and noise. Efficiency is
+the reference's `se² x cost` over the setting's, ignoring bias: how much
+cheaper the setting is for the same noise.
+
+What it says, for this net, under dmp:
+
+- **The noise of a full rollout is the reference's own.** A second seed
+  differs from the reference by rms 0.012 in a loss, and agrees on the best
+  candidate 83 times in 109. That is what `G = 1296` buys in full
+  rollouts: half the decisions have a second-best loss under 0.013, and the
+  rollout resolves the best at 2 standard errors in only 53 of 109.
+- **Variance reduction pays, by about 1.5 times.** It cuts a loss's
+  standard error 3.4 times, so its variance 11.6 times, for 17 times the
+  CPU. `vr on` stays the default, by a margin small enough to check again
+  with each net.
+- **Common dice do little:** with them, the losses' errors are close to what
+  independent dice would give. They cost nothing, so they stay.
+- **Truncation is far cheaper for its noise, and adds a bias.** Every `T`
+  makes losses about 0.006 smaller on average than the full rollout's: the
+  net at the leaves sees the candidates as closer than play does. Its rms
+  difference from the reference, 0.012 to 0.023, is comparable to the
+  reference's own noise, 0.012, so at this `G` the reference cannot tell
+  how much of it is bias. `T = 17` is as close to the reference as a
+  second full rollout is, at two thirds the cost.
+- **The comparison needs a better reference.** To measure the truncation
+  bias the reference's noise must be well below it: `G = 10368` (8
+  blocks) full rollouts of the same decisions, about 3,000 CPU-seconds on
+  64 threads a setting, would bring it to rms 0.004.
+
+No default changes yet. The next pilot: the reference at `G = 10368`, and
+`T` = 7, 11 and 17 at the `G` each can buy for the reference's cost.
+
 ## Build order
 
 Each step is a branch of its own that passes `make test`:
