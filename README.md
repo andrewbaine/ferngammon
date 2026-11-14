@@ -114,7 +114,9 @@ that met each one to `out.games`. A move decision is hard when another play
 is within `set sample delta` of the best at 0-ply, and a cube decision when
 its 1-ply equities are within `set sample cube-delta` of a different action.
 The file is the same at any thread count, and more games or wider deltas
-only add to it.
+only add to it. Sampling and rollouts require an unchanged loaded checkpoint;
+after training or growing the net, save its weights and load that checkpoint
+first, so the recorded hash identifies the weights actually used.
 
 `rollout <sample> <out> [<i>/<k>]` rolls those decisions out with the same
 net and writes the benchmark: every candidate, and no double against double
@@ -296,9 +298,13 @@ are unbiased; they trade variance for cost.
   how good each face is, and the bonus of a double, cancel in every draw.
   speedy measured it at a twentieth of a single roll's variance for about
   a quarter of the full backup's cost.
-- `sampled`: the one roll thrown, as TD-Gammon did, or under the cube a
-  roll drawn for the purpose. The thrown roll is expanded to be played in
-  any case, so this costs little beyond that.
+- `sampled`: the one roll thrown, as TD-Gammon did. The thrown roll is
+  expanded to be played in any case, so this costs little beyond that.
+
+Whenever a double is available, all three use the full 21-roll backup for
+both no double and double/take. Applying the cube's max/min to sampled
+equities would bias the target, even though those equities are unbiased.
+The cheaper backups therefore save less time under cubeful rules.
 
 The move played is the same under each, so only the target differs. On
 this laptop, one thread, tpd128 trains at 594 plies/s by Bellman, 2,083 by

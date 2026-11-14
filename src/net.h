@@ -160,6 +160,10 @@ const char *net_deepen(const Net *n, int after, Net **out);
 bool net_save(const Net *n, const char *path, uint64_t games);
 Net *net_load(const char *path, uint64_t *games);
 
+/* Also returns FNV-1a of the exact checkpoint bytes loaded, so replacing
+ * the path concurrently cannot give these weights another net's identity. */
+Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash);
+
 /* V(s), or the actual result if s ends the game. */
 float net_value(const Net *n, const GameState *s);
 
@@ -262,9 +266,9 @@ float net_backup(const Expansion *e, const float *values);
  * Every face is on exactly two of the twelve dice and there is always one
  * double, so how good each face is, and the bonus of a double, cancel in
  * every draw rather than on average. The design was speedy's.
- * BACKUP_SAMPLED takes one roll: the thrown one, as TD-Gammon did. When
- * the player on turn may double it is another roll, drawn for the
- * purpose, since the cube is decided before the dice are seen.
+ * BACKUP_SAMPLED takes one roll: the thrown one, as TD-Gammon did.
+ * When a double is available, every mode uses the full Bellman backup:
+ * max/min of noisy estimates of ND and DT would bias the cube target.
  *
  * The values are what config.json's "backup" names. */
 typedef enum { BACKUP_BELLMAN, BACKUP_SEXTET, BACKUP_SAMPLED } Backup;

@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "log.h"
+#include "hash.h"
 
 enum {
     KEY_WIDTH = 24, /* the longest key, which the values line up after */
@@ -30,12 +31,7 @@ static void *alloc(size_t align, size_t size) {
 /* ---- hashes ---- */
 
 uint64_t bench_fnv1a(uint64_t hash, const void *data, size_t n) {
-    const unsigned char *p = data;
-    for (size_t i = 0; i < n; i++) {
-        hash ^= p[i];
-        hash *= 0x100000001b3ULL;
-    }
-    return hash;
+    return hash_fnv1a(hash, data, n);
 }
 
 bool bench_file_hash(const char *path, uint64_t *hash) {

@@ -1184,6 +1184,37 @@ static void test_backups(void) {
     }
 }
 
+/* At a cube node the cheap backups must give Bellman's target and action.
+ * Here a zero net values a win at 1 and every nonterminal at 0: max/min
+ * of one sampled roll would never double, while Bellman doubles/drops. */
+static void test_backup_cube_fallback(void) {
+    NetShape shape = {1, {16}, {ACT_RELU}, ENC_TESAURO};
+    Net *reference = NULL;
+    for (Backup b = BACKUP_BELLMAN; b <= BACKUP_SAMPLED; b++) {
+        Net *n = net_new(1, CUBEFUL, &shape);
+        memset(n->blob, 0, n->nfloats * sizeof(float));
+        NetTraining cfg = net_training(0.003f);
+        Trainer *t = trainer_new(n, 1, &cfg);
+        t->backup = b;
+        Game g = {.rules = CUBEFUL,
+                  .state = {.checkers = {[7] = 1, [24] = -1},
+                            .turn = P1, .cube = CUBE_CENTERED,
+                            .can_double = true},
+                  .dice = {3, 1}, .winner = -1};
+        Rng rng = rng_seed(7);
+        CHECK(trainer_ply(t, &g, &rng) == 1);
+        CHECK(g.winner == P1 && g.plies == 0);
+        trainer_free(t);
+        if (reference != NULL) {
+            CHECK(net_equal(reference, n));
+            net_free(n);
+        } else {
+            reference = n;
+        }
+    }
+    net_free(reference);
+}
+
 static void test_net_backup(void) {
     GameState s = state_start(P1);
     float *values = malloc(PLAYS_MAX * sizeof *values);
@@ -1534,7 +1565,9 @@ static void test_net_file(void) {
     Net *n = net_new(7, JACOBY, &shape);
     uint64_t games = 0;
     CHECK(net_save(n, path, 1234));
-    Net *back = net_load(path, &games);
+    uint64_t hash, file_hash;
+    Net *back = net_load_hashed(path, &games, &hash);
+    CHECK(bench_file_hash(path, &file_hash) && hash == file_hash);
     CHECK(back != NULL);
     if (back != NULL) {
         CHECK(games == 1234);
@@ -3814,6 +3847,7 @@ int main(void) {
     test_net_grow();
     test_sextet();
     test_backups();
+    test_backup_cube_fallback();
     test_net_backup();
     test_net_threads();
     test_cube();

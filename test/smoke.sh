@@ -602,6 +602,21 @@ grep -q "^${ts}line 1: cannot load $dir/tpd/latest.net: not a bearoff database$"
 if printf 'unload weights\n' | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: unload bearoff$" "$dir/err43"
 
+# Training invalidates the identity of a loaded checkpoint, for both
+# sampling and rolling out. A saved checkpoint must be loaded again.
+if printf 'load weights %s/tes/latest.net\nset episodes 2\nset threads 1\nset checkpoints %s/identity\ntrain\nsample 1 %s/stale.bm\n' "$dir" "$dir" "$dir" |
+    $fern > "$dir/identity.out" 2> "$dir/identity.err"; then
+    echo "expected the trained net to lose its checkpoint identity"; exit 1
+fi
+grep -q "^${ts}line 6: sample needs a net as loaded from a checkpoint" "$dir/identity.err"
+sed -i.bak 's/"episodes": 2,/"episodes": 3,/' "$dir/identity/config.json"
+if printf 'set threads 1\nresume %s/identity\nrollout unused unused\n' "$dir" |
+    $fern > "$dir/identity.out" 2> "$dir/identity.err"; then
+    echo "expected resumed training to lose its checkpoint identity"; exit 1
+fi
+grep -q "^${ts}line 3: rollout needs the sample's net as loaded" "$dir/identity.err"
+test ! -e "$dir/stale.bm"
+
 # Reject numeric input before narrowing or multiplying it.
 while IFS='|' read -r command message; do
     if printf '%s\n' "$command" | $fern > "$dir/numeric.out" 2> "$dir/numeric.err"; then

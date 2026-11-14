@@ -83,7 +83,8 @@ static const char HELP_NET[] =
     "                               the output, input layer first\n"
     "set backup <how>               the target's rolls: bellman, all 21\n"
     "                               (default); sextet, a balanced six; or\n"
-    "                               sampled, the one thrown\n"
+    "                               sampled, the one thrown; all use bellman\n"
+    "                               whenever a double is available\n"
     "set optimizer <name>           sgd (default), momentum or adam\n"
     "set batch <n>                  updates averaged into each step (default 1)\n"
     "set momentum <m>               the momentum optimizer's (default 0.9)\n"
@@ -913,6 +914,7 @@ static const char *cmd_train(Session *s) {
                  rules_name(s->net->rules), (unsigned long long)s->games,
                  rules_name(rules));
         net_set_rules(s->net, rules);
+        s->net_hashed = false;
         s->games = 0;
     }
     err = write_config(s);
@@ -979,6 +981,7 @@ static const char *train_run(Session *s, Rules rules) {
     while ((long)s->games < s->episodes && !stopping) {
         int points;
         do {
+            s->net_hashed = false;
             points = trainer_ply(t, &g, &rng);
             plies++;
         } while (points == 0);
@@ -1027,8 +1030,8 @@ static const char *train_run(Session *s, Rules rules) {
 
 static const char *cmd_load(Session *s, const char *path) {
     static char msg[1200];
-    uint64_t games;
-    Net *n = net_load(path, &games);
+    uint64_t games, hash;
+    Net *n = net_load_hashed(path, &games, &hash);
     if (n == NULL) {
         snprintf(msg, sizeof msg, "cannot load %s: %s", path,
                  errno == EINVAL ? "not a checkpoint of this net, or of the "
@@ -1048,7 +1051,8 @@ static const char *cmd_load(Session *s, const char *path) {
         net_free(s->net);
     s->net = n;
     s->games = games;
-    s->net_hashed = bench_file_hash(path, &s->net_hash);
+    s->net_hash = hash;
+    s->net_hashed = true;
     snprintf(s->from, sizeof s->from, "%s", path);
     s->from_games = games;
     s->cube = rules_has_cube(n->rules);

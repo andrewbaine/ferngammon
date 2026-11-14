@@ -1,6 +1,7 @@
 #include "net.h"
 #include "bearoff.h"
 #include "log.h"
+#include "hash.h"
 
 #include <errno.h>
 #include <math.h>
@@ -426,6 +427,10 @@ bool net_save(const Net *n, const char *path, uint64_t games) {
 }
 
 Net *net_load(const char *path, uint64_t *games) {
+    return net_load_hashed(path, games, NULL);
+}
+
+Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash) {
     FILE *f = fopen(path, "rb");
     if (f == NULL)
         return NULL;
@@ -462,6 +467,12 @@ Net *net_load(const char *path, uint64_t *games) {
     }
     if (games != NULL)
         *games = h.games;
+    if (hash != NULL) {
+        /* These are the bytes read, not a second opening of a path which
+         * a training process may already have replaced with newer weights. */
+        *hash = hash_fnv1a(HASH_FNV_OFFSET, &h, sizeof h);
+        *hash = hash_fnv1a(*hash, n->blob, n->nfloats * sizeof(float));
+    }
     return n;
 }
 
@@ -1649,7 +1660,9 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
     int roll = roll_index(g->dice[0], g->dice[1]);
     bool cube = rules_has_cube(g->rules) && g->state.can_double;
     int rolls[6], nrolls = 0;
-    if (t->backup == BACKUP_SEXTET) {
+    /* The max/min of noisy cube equities is biased. Decide the cube from
+     * both full expectations, never from the dice chosen for a backup. */
+    if (!cube && t->backup == BACKUP_SEXTET) {
         int faces[6] = {1, 2, 3, 4, 5, 6};
         for (int i = 5; i > 0; i--) {
             int j = (int)rng_below(r, (uint32_t)(i + 1));
@@ -1659,8 +1672,8 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
         }
         net_sextet_rolls(faces, rolls);
         nrolls = 6;
-    } else if (t->backup == BACKUP_SAMPLED) {
-        rolls[0] = cube ? roll_index(rng_die(r), rng_die(r)) : roll;
+    } else if (!cube && t->backup == BACKUP_SAMPLED) {
+        rolls[0] = roll;
         nrolls = 1;
     }
     if (nrolls == 0) {
