@@ -405,6 +405,10 @@ taken when `2 * owned < 1`. Values are like the net's, the equity of the
 player on turn per unit of the cube, and the cube's level does not enter.
 Under jacoby a gammon counts in every slot but the centred one. Values
 agree with gnubg's own two-sided database to the three places it prints.
+`build/test` checks every pair of several databases under each of the four
+rules against the 1-ply backup of their own values through `expand` and
+the game's scoring, P = 12 among them; `FERN_BEAROFF_FULL=1 build/test`
+adds bigger ones, such as 15 checkers on 4 points, in about half an hour.
 
 Lookup must be fast, for rollouts and play. One vector test checks the
 invariant, a table read per point ranks each side, and one read gets the

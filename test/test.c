@@ -3218,20 +3218,9 @@ static void test_score(void) {
     remove(games);
     remove(details);
     rmdir(dir);
-
+}
 
 /* ---- bearoff databases ---- */
-
-/* A race of a side's counts on points 1..6 against the opponent's, each
- * counted from their own ace. */
-static GameState race(const int *mine, const int *theirs) {
-    GameState s = {.cube = CUBE_CENTERED, .can_double = true};
-    for (int i = 0; i < 6; i++) {
-        s.checkers[i + 1] = (int8_t)mine[i];
-        s.checkers[BAR - 1 - i] = (int8_t)-theirs[i];
-    }
-    return s;
-}
 
 static void test_bearoff_rank(void) {
     /* Ranks are a bijection onto 0..N-1, and the empty side is 0. */
@@ -3327,76 +3316,144 @@ static double bearoff_backup(const Bearoff *b, const GameState *s,
     return sum / 36;
 }
 
-static void test_bearoff_bellman(void) {
-    /* Every covered pair of a database with gammons, under each rules,
-     * satisfies the Bellman equation by the generator's moves and
-     * rules_points' scoring, which the solver uses neither of directly:
-     * so gammons, Jacoby and the cube are scored as the game scores them.
-     * 15 checkers on 2 points and every state of the cube. */
-    char err[256];
-    Expansion *x = expansion_new();
-    for (int k = 0; k < 4; k++) {
-        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
-        Bearoff *b = bearoff_build(rules, 15, 2, 3, err, sizeof err);
-        CHECK(b != NULL);
-        double worst = 0;
-        bool gammon = false, covered = true;
-        for (int a0 = 0; a0 <= 15; a0++)
-            for (int a1 = 0; a0 + a1 <= 15; a1++)
-                for (int b0 = 0; b0 <= 15; b0++)
-                    for (int b1 = 0; b0 + b1 <= 15; b1++) {
-                        if (a0 + a1 == 0 || b0 + b1 == 0)
-                            continue;
-                        GameState s = race((int[6]){a0, a1},
-                                           (int[6]){b0, b1});
-                        s.turn = P1;
-                        /* By the cube's place: centred, the player's, the
-                         * opponent's; each before the roll and after. */
-                        for (int c = 0; c < (rules_has_cube(rules) ? 3 : 1);
-                             c++) {
-                            s.cube = (int8_t)(c == 0 ? CUBE_CENTERED
-                                              : c == 1 ? P1
-                                                       : P2);
-                            s.can_double = false;
-                            float v = 0;
-                            covered &= bearoff_value(b, &s, &v);
-                            double hold = bearoff_backup(b, &s, x);
-                            double d = fabs(hold - v);
-                            if (d > worst)
-                                worst = d;
-                            if (v > 1.0001 || v < -1.0001)
-                                gammon = true;
-                            if (c == 2 || !rules_has_cube(rules))
-                                continue;
-                            /* May double: hold or the cube action. */
-                            s.can_double = true;
-                            GameState dbl = state_double(&s);
-                            double owned = bearoff_backup(b, &dbl, x);
-                            float value;
-                            cube_action((float)hold, (float)(2 * owned),
-                                        &value);
-                            covered &= bearoff_value(b, &s, &v);
-                            if (fabs(value - v) > worst)
-                                worst = fabs(value - v);
-                            float h = 0, o = 0;
-                            covered &= bearoff_cube_equities(b, &s, &h, &o);
-                            if (fabs(h - hold) > worst)
-                                worst = fabs(h - hold);
-                            if (fabs(o - owned) > worst)
-                                worst = fabs(o - owned);
-                        }
-                    }
-        CHECK(covered && worst < 1e-5);
-        /* Gammons count under cubeless and cubeful, never under dmp, and
-         * under jacoby only once the cube is turned: then a value can pass
-         * 1 only with the cube owned. */
-        CHECK(gammon == (rules == CUBELESS || rules == CUBEFUL ||
-                         rules == JACOBY));
-        if (worst >= 1e-5)
-            printf("  %s: worst %g\n", rules_name(rules), worst);
-        bearoff_free(b);
+/* A side's every position of at most c checkers on points 1..p, as counts,
+ * into out; returns how many. */
+static int bearoff_sides(int c, int p, int8_t (*out)[BEAROFF_POINTS_MAX]) {
+    int n = 0;
+    int8_t counts[BEAROFF_POINTS_MAX] = {0};
+    for (;;) {
+        memcpy(out[n++], counts, sizeof counts);
+        /* The next composition, as an odometer with a running total. */
+        int i = 0, total = 0;
+        for (int j = 0; j < p; j++)
+            total += counts[j];
+        while (i < p && total == c) {
+            total -= counts[i];
+            counts[i++] = 0;
+        }
+        if (i == p)
+            return n;
+        counts[i]++;
     }
+}
+
+/* Checks every covered pair of a database against the 1-ply backup of its
+ * own values through expand and rules_points, the generator's moves and
+ * the game's scoring, which the solver uses neither of directly. A
+ * position is covered with the turn either side's and the cube in each of
+ * its places, before the roll and after. The positions form an acyclic
+ * game, so a table that satisfies every backup is the one solution. Also
+ * checks the invariant's edge: a checker one point past P, where P < 12,
+ * or on the bar, is not covered. Returns the worst error. */
+static double bearoff_verify(Rules rules, int c, int p, int threads,
+                             long *pairs, bool *gammon_seen) {
+    char err[256];
+    Bearoff *b = bearoff_build(rules, c, p, threads, err, sizeof err);
+    CHECK(b != NULL);
+    if (b == NULL)
+        return 1e9;
+    int8_t (*side)[BEAROFF_POINTS_MAX] =
+        malloc(b->positions * sizeof *side);
+    int n = bearoff_sides(c, p, side);
+    CHECK((uint64_t)n == b->positions);
+    Expansion *x = expansion_new();
+    double worst = 0;
+    bool covered = true, edge = true;
+    *gammon_seen = false;
+    *pairs = 0;
+    int places = rules_has_cube(rules) ? 3 : 1;
+    for (int i = 1; i < n; i++)
+        for (int j = 1; j < n; j++) {
+            GameState s = {.turn = (int8_t)((i + j) & 1)};
+            for (int k = 0; k < p; k++) {
+                s.checkers[k + 1] = side[i][k];
+                s.checkers[BAR - 1 - k] = (int8_t)-side[j][k];
+            }
+            (*pairs)++;
+            for (int place = 0; place < places; place++) {
+                s.cube = (int8_t)(place == 0   ? CUBE_CENTERED
+                                  : place == 1 ? s.turn
+                                               : !s.turn);
+                s.can_double = false;
+                float v = 0;
+                covered &= bearoff_value(b, &s, &v);
+                double hold = bearoff_backup(b, &s, x);
+                if (fabs(hold - v) > worst)
+                    worst = fabs(hold - v);
+                if (fabs(v) > 1.0001)
+                    *gammon_seen = true;
+                if (place == 2 || !rules_has_cube(rules))
+                    continue;
+                s.can_double = true;
+                GameState dbl = state_double(&s);
+                double owned = bearoff_backup(b, &dbl, x);
+                float value, h = 0, o = 0;
+                cube_action((float)hold, (float)(2 * owned), &value);
+                covered &= bearoff_value(b, &s, &v);
+                covered &= bearoff_cube_equities(b, &s, &h, &o);
+                double d = fabs(value - v);
+                d = fabs(h - hold) > d ? fabs(h - hold) : d;
+                d = fabs(o - owned) > d ? fabs(o - owned) : d;
+                if (d > worst)
+                    worst = d;
+            }
+            /* One step past the invariant, for either side. */
+            if (i == n - 1 || j == n - 1) {
+                GameState t = s;
+                t.checkers[BAR] = 1;
+                edge &= bearoff_index(b, &t) < 0;
+                t = s;
+                t.checkers[OPP_BAR] = -1;
+                edge &= bearoff_index(b, &t) < 0;
+                if (p < BEAROFF_POINTS_MAX) {
+                    t = s;
+                    t.checkers[p + 1] = 1;
+                    edge &= bearoff_index(b, &t) < 0;
+                    t = s;
+                    t.checkers[BAR - 1 - p] = -1;
+                    edge &= bearoff_index(b, &t) < 0;
+                }
+            }
+        }
+    CHECK(covered && edge);
     expansion_free(x);
+    free(side);
+    bearoff_free(b);
+    return worst;
+}
+
+static void test_bearoff_bellman(void) {
+    /* Each rules on databases that between them have gammons (15 checkers),
+     * bear-offs over gaps (P of 6 or more), and P = 12, the most there may
+     * be. FERN_BEAROFF_FULL=1 checks bigger ones too, which takes minutes. */
+    static const int small[][2] = {{15, 2}, {4, 6}, {3, 8}, {2, 12},
+                                   {1, 12}};
+    static const int full[][2] = {{15, 3}, {15, 4}, {6, 6}, {5, 7}, {4, 9},
+                                  {3, 12}, {8, 5}};
+    const char *env = getenv("FERN_BEAROFF_FULL");
+    bool all = env != NULL && strcmp(env, "1") == 0;
+    int count = (int)(sizeof small / sizeof small[0]);
+    for (int pass = 0; pass < (all ? 2 : 1); pass++) {
+        const int (*sizes)[2] = pass == 0 ? small : full;
+        if (pass == 1)
+            count = (int)(sizeof full / sizeof full[0]);
+        for (int z = 0; z < count; z++)
+            for (int k = 0; k < 4; k++) {
+                Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+                int c = sizes[z][0], p = sizes[z][1];
+                long pairs;
+                bool gammon;
+                double worst = bearoff_verify(rules, c, p, 4, &pairs,
+                                              &gammon);
+                CHECK(worst < 1e-5);
+                /* Gammons are possible only with all 15 checkers, and
+                 * count under every rules but dmp. */
+                CHECK(gammon == (c == CHECKERS && rules != DMP));
+                if (worst >= 1e-5 || all)
+                    printf("  bearoff %s C=%d P=%d: %ld pairs, worst %g\n",
+                           rules_name(rules), c, p, pairs, worst);
+            }
+    }
 }
 
 static void test_bearoff_known(void) {
@@ -3466,7 +3523,18 @@ static void test_bearoff_file(void) {
     CHECK(bearoff_index(back, &s) == bearoff_index(one, &s));
     bearoff_free(back);
 
+    /* A header that claims P = 13 is refused before its size is looked
+     * at: the file's own word is not enough to break the invariant. */
     FILE *f = fopen(path, "r+b");
+    uint32_t thirteen = 13;
+    CHECK(f != NULL && fseek(f, 16, SEEK_SET) == 0 &&
+          fwrite(&thirteen, sizeof thirteen, 1, f) == 1);
+    fclose(f);
+    CHECK(bearoff_load(path, err, sizeof err) == NULL &&
+          strstr(err, "header is damaged") != NULL);
+
+    CHECK(bearoff_save(one, path));
+    f = fopen(path, "r+b");
     CHECK(f != NULL && ftruncate(fileno(f), 100) == 0);
     fclose(f);
     CHECK(bearoff_load(path, err, sizeof err) == NULL &&
