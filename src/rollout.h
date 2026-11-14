@@ -1,0 +1,72 @@
+/* Rollouts of docs/rollouts.md: every alternative of a decision played out
+ * many times by the net, both sides, to measure its equity.
+ *
+ * The rollout player plays checkers at 0-ply and decides the cube at 1-ply.
+ * Game g of a decision throws two fixed rolls, from g mod 1296, so that
+ * every block of 1296 games throws every pair of opening rolls once; after
+ * them its dice come from the seed, the decision's key and g. Every
+ * alternative of a decision so throws the same dice in game g, and a game's
+ * result depends on nothing else: not on the threads, the other
+ * alternatives, the number of games or where the decision sits in its file.
+ *
+ * Results are the mover's, per unit of the cube at the decision. With
+ * variance reduction, the net's estimate of each roll's luck is taken out:
+ * the value of the roll's best play less the mean over the 21 rolls, scaled
+ * by the cube. A truncated game is scored by the net after T plies. */
+#ifndef FERN_ROLLOUT_H
+#define FERN_ROLLOUT_H
+
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "bench.h"
+#include "net.h"
+
+typedef struct {
+    const Net *net;
+    long games;   /* G, a positive multiple of 1296 */
+    int truncate; /* T, at least 2, or 0 to play to the end */
+    bool vr;      /* variance reduction */
+    uint64_t seed;
+    int threads;
+    bool quiet; /* no log line for each record */
+    /* When set and nonzero, rollout_file stops after the record it is on,
+     * as a signal handler asks; the file is complete to that record. */
+    const volatile sig_atomic_t *stop;
+} RolloutSettings;
+
+typedef struct Rollout Rollout;
+
+Rollout *rollout_new(const RolloutSettings *set);
+void rollout_free(Rollout *r);
+
+/* Game g's result from start, the mover's: mover_on_roll says whether the
+ * mover or the opponent is on roll in start. key is the decision's
+ * (bench_decision_key). Single-threaded; worker is below threads. */
+double rollout_game(Rollout *r, int worker, const GameState *start,
+                    bool mover_on_roll, uint64_t key, long g);
+
+/* All G games of one alternative into results, across the threads. */
+void rollout_alternative(Rollout *r, const GameState *start,
+                         bool mover_on_roll, uint64_t key, double *results);
+
+/* Rolls out a record of a sample file and fills in its numbers: for a move
+ * decision the candidates reordered best first, then by loss, with value
+ * and se; for a cube decision nd, dt and their errors. */
+void rollout_record(Rollout *r, BenchRecord *rec);
+
+/* The rollout command: rolls out the records of sample, or of its shard
+ * shard of shards (shards 0 for all), into out, appending each record when
+ * it is done. An out that exists is continued if its header is the one
+ * this would write, and refused otherwise. net_hash must be the loaded
+ * net's checkpoint's. False with err set on failure, and when stopped
+ * before the end, which running the same again continues. */
+bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
+                  const char *sample, const char *out, int shard, int shards,
+                  char *err, size_t size);
+
+/* The build as the header records it. */
+void rollout_build(char *cc, size_t cc_size, char *cpu, size_t cpu_size);
+
+#endif

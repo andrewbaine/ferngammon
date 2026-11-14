@@ -437,4 +437,38 @@ grep -q "^${ts}line 1: sample delta is an equity of at least 0$" "$dir/err27"
 if printf 'load weights %s/cubeful/latest.net\nset seed 3\nset sample delta 0\nset sample cube-delta 0\nset sample ply 0\nsample 1 %s/x.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err28"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 6: no decision was close enough to keep in 1 games" "$dir/err28"
 ! test -e "$dir/x.bm" && ! test -e "$dir/x.bm.tmp"
+
+# A sample rolled out, briefly: a benchmark the reader accepts, the same in
+# shards, continued when run again, and its errors. Cubeless with variance
+# reduction off, for speed; test/test.c covers the cube and the rest.
+printf 'load weights %s/tpd/latest.net\nset seed 3\nset sample ply 0\nset sample candidates 2\nset sample delta 0.02\nsample 1 %s/s0.bm\n' "$dir" "$dir" | $fern > /dev/null
+roll='set threads 2\nset seed 4\nset rollout truncate 2\nset rollout vr off\n'
+printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll1"
+grep -q "^${ts}rollout $dir/b.bm: record 1 of [0-9]* (1 of the sample), 2 alternatives" "$dir/roll1"
+grep -q "^${ts}rollout $dir/b.bm: cubeless, [0-9]* records, 1296 games each, vr off, truncate 2, seed 4  [0-9.]*s$" "$dir/roll1"
+grep -q '^rollout.truncate         2$' "$dir/b.bm"
+grep -q '^rollout.games            1296$' "$dir/b.bm"
+grep -q '^rollout.vr               off$' "$dir/b.bm"
+grep -q '^rollout.build-cpu        ' "$dir/b.bm"
+grep -q "double when min(dt, 1) > nd" "$dir/b.bm"
+! grep -q "action is what the sampler did" "$dir/b.bm"
+printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b0.bm 0/2\nrollout %s/s0.bm %s/b1.bm 1/2\n' "$dir" "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
+grep -q '^rollout.shard            1/2$' "$dir/b1.bm"
+sed -n '/^end$/,$p' "$dir/b.bm" | sed 1d | awk 'NR % 2 == 1' > "$dir/even"
+sed -n '/^end$/,$p' "$dir/b0.bm" | sed 1d > "$dir/even0"
+test -s "$dir/even" && cmp -s "$dir/even" "$dir/even0"
+printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll2"
+grep -q "^${ts}rollout $dir/b.bm: \([0-9]*\) of \1 records done, continuing$" "$dir/roll2"
+if printf "load weights %s/tpd/latest.net\n$roll"'set rollout truncate 3\nrollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err29"
+if printf 'load weights %s/rates/1.net\nrollout %s/s0.bm %s/c.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the loaded net is not the sample's" "$dir/err30"
+if printf 'rollout %s/s0.bm %s/c.bm\n' "$dir" "$dir" | $fern 2> "$dir/err31"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: rollout needs the sample's net: load weights <file>$" "$dir/err31"
+if printf 'set rollout games 1000\n' | $fern 2> "$dir/err32"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: rollout games is a positive multiple of 1296$" "$dir/err32"
+if printf 'set rollout truncate 1\n' | $fern 2> "$dir/err33"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: rollout truncate is off, or 2 or more plies$" "$dir/err33"
+if printf 'rollout a b 2/2\n' | $fern 2> "$dir/err34"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: rollout: a shard is <i>/<k> with 0 <= i < k$" "$dir/err34"
 echo "smoke ok"

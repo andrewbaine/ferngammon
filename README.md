@@ -106,7 +106,16 @@ that met each one to `out.games`. A move decision is hard when another play
 is within `set sample delta` of the best at 0-ply, and a cube decision when
 its 1-ply equities are within `set sample cube-delta` of a different action.
 The file is the same at any thread count, and more games or wider deltas
-only add to it. `rollout`, which rolls the decisions out, comes next.
+only add to it.
+
+`rollout <sample> <out> [<i>/<k>]` rolls those decisions out with the same
+net and writes the benchmark: every candidate, and no double against double
+and take, played `set rollout games` times (a multiple of 1296, so the
+first two rolls are every pair once) on the same dice, with the net's luck
+taken out (`set rollout vr`) and optionally stopped after `set rollout
+truncate` plies. Each record is appended when it is done, so running the
+same again continues; `i/k` takes every k-th record from the i-th, for
+shards. The result is the same at any thread count and in any shard.
 
 ## Layout
 
@@ -123,6 +132,7 @@ only add to it. `rollout`, which rolls the decisions out, comes next.
 | `src/bench.*`   | Rollout benchmark files (`docs/rollouts.md`)        |
 | `src/search.*`  | The n-ply search, with the cube at every node       |
 | `src/sample.*`  | Self-play that writes hard decisions (`sample`)     |
+| `src/rollout.*` | Rollouts of a sample's decisions (`rollout`)        |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include "bench.h"
 #include "expand.h"
@@ -16,6 +17,7 @@
 #include "match.h"
 #include "reference.h"
 #include "rng.h"
+#include "rollout.h"
 #include "sample.h"
 #include "search.h"
 #include "state.h"
@@ -2522,6 +2524,347 @@ static void test_sample(void) {
     }
 }
 
+/* ---- rollouts ---- */
+
+static Net *rollout_net(Rules rules, uint64_t seed) {
+    NetShape shape = {1, {16}, {ACT_RELU}, ENC_TESAURO};
+    return net_new(seed, rules, &shape);
+}
+
+static double sum_of(const double *x, long n) {
+    double s = 0;
+    for (long i = 0; i < n; i++)
+        s += x[i];
+    return s;
+}
+
+static void test_rollout_exact(void) {
+    /* The two-checker race of test_search_exact: the mover bears off with
+     * 27 rolls in 36, and if they miss the opponent does. The stratified
+     * first roll decides every game, so the means are exact: ND 0.5, and
+     * DT 1, since a miss after the double meets a redouble and a drop. */
+    double *res = malloc(2 * BENCH_BLOCK * sizeof *res);
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Net *n = rollout_net(rules, 31);
+        for (int vr = 0; vr < 2; vr++) {
+            RolloutSettings set = {.net = n, .games = BENCH_BLOCK, .vr = vr,
+                                   .seed = 5, .threads = 2};
+            Rollout *r = rollout_new(&set);
+            GameState t = STATE([6] = 1, [24] = -1);
+            t.can_double = false;
+            /* Exact without variance reduction; with it, the luck terms
+             * cancel up to the net's float rounding. */
+            double tol = vr ? 1e-6 : 1e-12;
+            rollout_alternative(r, &t, true, 7, res);
+            CHECK(fabs(sum_of(res, BENCH_BLOCK) / BENCH_BLOCK - 0.5) < tol);
+            if (!vr)
+                for (long g = 0; g < BENCH_BLOCK; g++)
+                    CHECK(res[g] == 1 || res[g] == -1);
+            if (rules_has_cube(rules)) {
+                t.can_double = true;
+                GameState dt = state_double(&t);
+                rollout_alternative(r, &dt, true, 7, res);
+                CHECK(fabs(sum_of(res, BENCH_BLOCK) / BENCH_BLOCK - 1) < tol);
+            }
+            /* A game already over is worth its points, every time. */
+            GameState over = STATE([1] = 1);
+            rollout_alternative(r, &over, false, 7, res);
+            for (long g = 0; g < BENCH_BLOCK; g++)
+                CHECK(res[g] == 1);
+            rollout_free(r);
+        }
+        net_free(n);
+    }
+    free(res);
+}
+
+/* A contact position some plies into a game. */
+static GameState rollout_position(uint64_t seed) {
+    Rng r = rng_seed(seed);
+    GameState t = state_start(P1);
+    for (int i = 0; i < 4; i++) {
+        expand(&t, e);
+        int roll = (int)rng_below(&r, ROLLS);
+        t = *roll_state(e, roll, (int)rng_below(&r, (uint32_t)roll_plays(e, roll)));
+    }
+    return t;
+}
+
+static void test_rollout_truncated_search(void) {
+    /* Under rules without a cube, a rollout truncated at 2 plies throws
+     * every two-roll sequence once a block, so its mean is the 2-ply
+     * search's value, up to rounding, with variance reduction or without. */
+    double *res = malloc(BENCH_BLOCK * sizeof *res);
+    for (int k = 0; k < 2; k++) {
+        Rules rules = k == 0 ? DMP : CUBELESS;
+        Net *n = rollout_net(rules, 37);
+        Search *s = search_new(n);
+        GameState x = rollout_position(41);
+        float want = -search_value(s, &x, 2);
+        for (int vr = 0; vr < 2; vr++) {
+            RolloutSettings set = {.net = n, .games = BENCH_BLOCK,
+                                   .truncate = 2, .vr = vr, .seed = 9,
+                                   .threads = 3};
+            Rollout *r = rollout_new(&set);
+            rollout_alternative(r, &x, false, 11, res);
+            CHECK(fabs(sum_of(res, BENCH_BLOCK) / BENCH_BLOCK - want) < 1e-5);
+            rollout_free(r);
+        }
+        search_free(s);
+        net_free(n);
+    }
+    free(res);
+}
+
+static void test_rollout_invariants(void) {
+    Net *n = rollout_net(JACOBY, 43);
+    GameState x = rollout_position(47);
+    x.can_double = false;
+    double *a = malloc(2 * BENCH_BLOCK * sizeof *a);
+    double *b = malloc(2 * BENCH_BLOCK * sizeof *b);
+
+    /* The thread count changes nothing, and a longer rollout's first games
+     * are the shorter one's. */
+    RolloutSettings set = {.net = n, .games = BENCH_BLOCK, .truncate = 6,
+                           .vr = true, .seed = 3, .threads = 1};
+    Rollout *r1 = rollout_new(&set);
+    rollout_alternative(r1, &x, false, 99, a);
+    set.threads = 4;
+    set.games = 2 * BENCH_BLOCK;
+    Rollout *r4 = rollout_new(&set);
+    rollout_alternative(r4, &x, false, 99, b);
+    CHECK(memcmp(a, b, BENCH_BLOCK * sizeof *a) == 0);
+    /* The seed and the key change the dice past the stratified rolls. */
+    rollout_alternative(r4, &x, false, 98, b);
+    CHECK(memcmp(a, b, BENCH_BLOCK * sizeof *a) != 0);
+    rollout_free(r1);
+    rollout_free(r4);
+
+    /* With variance reduction and without, the same value within the
+     * errors; and less noise with it, for this net at least. */
+    double mean[2], se[2];
+    for (int vr = 0; vr < 2; vr++) {
+        set = (RolloutSettings){.net = n, .games = BENCH_BLOCK, .truncate = 6,
+                                .vr = vr, .seed = 3, .threads = 4};
+        Rollout *r = rollout_new(&set);
+        rollout_alternative(r, &x, false, 99, a);
+        double m = sum_of(a, BENCH_BLOCK) / BENCH_BLOCK, sq = 0;
+        for (long g = 0; g < BENCH_BLOCK; g++)
+            sq += (a[g] - m) * (a[g] - m);
+        mean[vr] = m;
+        se[vr] = sqrt(sq / (BENCH_BLOCK - 1) / BENCH_BLOCK);
+        rollout_free(r);
+    }
+    CHECK(fabs(mean[0] - mean[1]) < 4 * sqrt(se[0] * se[0] + se[1] * se[1]));
+    CHECK(se[1] < se[0]);
+
+    /* A record: the candidates reordered best first, then by loss; each
+     * candidate's equity does not depend on the others. */
+    BenchRecord *rec = bench_record_new(), *two = bench_record_new();
+    GameState s = rollout_position(53);
+    s.cube_turns = 0;
+    s.can_double = false;
+    int roll = roll_index(5, 3);
+    GameState plays[ROLL_PLAYS_MAX];
+    float values[ROLL_PLAYS_MAX];
+    Search *search = search_new(n);
+    int count = search_rank(search, &s, roll, plays, values);
+    CHECK(count >= 3);
+    rec->type = two->type = BENCH_MOVE;
+    rec->state = two->state = s;
+    rec->dice[0] = two->dice[0] = 5;
+    rec->dice[1] = two->dice[1] = 3;
+    rec->weight = two->weight = 1;
+    rec->legal = two->legal = count;
+    rec->ncand = 3;
+    two->ncand = 2;
+    for (int i = 0; i < 3; i++)
+        rec->cand[i] = plays[i];
+    two->cand[0] = plays[2];
+    two->cand[1] = plays[0];
+    set = (RolloutSettings){.net = n, .games = BENCH_BLOCK, .truncate = 4,
+                            .vr = true, .seed = 3, .threads = 3};
+    Rollout *r = rollout_new(&set);
+    rollout_record(r, rec);
+    rollout_record(r, two);
+    CHECK(rec->rolled && rec->ncand == 3);
+    CHECK(rec->value[1] >= 0 && rec->value[2] >= rec->value[1]);
+    double eq[3];
+    for (int i = 0; i < 3; i++)
+        eq[i] = i == 0 ? rec->value[0] : rec->value[0] - rec->value[i];
+    for (int i = 0; i < 2; i++) {
+        double e2 = i == 0 ? two->value[0] : two->value[0] - two->value[i];
+        int j = 0;
+        while (j < 3 && !state_equal(&rec->cand[j], &two->cand[i]))
+            j++;
+        CHECK(j < 3 && fabs(eq[j] - e2) < 1e-12);
+    }
+    /* A cube decision: ND and DT, and the paired error of DT - ND. */
+    BenchRecord *cube = bench_record_new();
+    cube->type = BENCH_CUBE;
+    cube->state = s;
+    cube->state.cube = CUBE_CENTERED;
+    cube->state.can_double = true;
+    cube->weight = 1;
+    rollout_record(r, cube);
+    CHECK(cube->rolled && cube->nd_se > 0 && cube->dt_se > 0 &&
+          cube->diff_se > 0);
+    rollout_free(r);
+    search_free(search);
+    bench_record_free(rec);
+    bench_record_free(two);
+    bench_record_free(cube);
+    free(a);
+    free(b);
+    net_free(n);
+}
+
+/* A whole file: rollout_file of a sample written by sample_run, sharded,
+ * resumed and refused. */
+static char *slurp(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (f == NULL)
+        return strdup("");
+    char *buf = NULL;
+    size_t cap = 0, len = 0;
+    int c;
+    while ((c = fgetc(f)) != EOF) {
+        if (len + 2 > cap) {
+            cap = cap ? 2 * cap : 4096;
+            buf = realloc(buf, cap);
+        }
+        buf[len++] = (char)c;
+    }
+    fclose(f);
+    if (buf == NULL)
+        return strdup("");
+    buf[len] = '\0';
+    return buf;
+}
+
+static void spit(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    fputs(text, f);
+    fclose(f);
+}
+
+static void test_rollout_file(void) {
+    /* A unique name from mkstemp, made a directory: mkdtemp is not POSIX
+     * 2008 everywhere. */
+    char dir[] = "/tmp/fern-rollout-XXXXXX";
+    int fd = mkstemp(dir);
+    CHECK(fd >= 0);
+    close(fd);
+    remove(dir);
+    CHECK(mkdir(dir, 0700) == 0);
+    char net_path[256], sample[256], out[256], s0[256], s1[256];
+    snprintf(net_path, sizeof net_path, "%s/n.net", dir);
+    snprintf(sample, sizeof sample, "%s/s.bm", dir);
+    snprintf(out, sizeof out, "%s/b.bm", dir);
+    snprintf(s0, sizeof s0, "%s/b0.bm", dir);
+    snprintf(s1, sizeof s1, "%s/b1.bm", dir);
+
+    /* Cubeless, for speed: the cube's records are tested above. */
+    Net *n = rollout_net(CUBELESS, 59);
+    CHECK(net_save(n, net_path, 7));
+    uint64_t hash;
+    CHECK(bench_file_hash(net_path, &hash));
+    SampleSettings ss = {.net = n, .ply = 0, .play_candidates = 8,
+                         .play_delta = 0.16, .candidates = 3, .delta = 0.08,
+                         .cube_delta = 0.1, .seed = 2, .games = 1,
+                         .threads = 1};
+    BenchHeader h = {0};
+    snprintf(h.net_file, sizeof h.net_file, "%s", net_path);
+    h.net_hash = hash;
+    h.net_games = 7;
+    h.rules = n->rules;
+    h.shape = n->shape;
+    FILE *f = fopen(sample, "w"), *g = fopen("/dev/null", "w");
+    char err[1400] = "";
+    CHECK(sample_run(&ss, &h, f, g, err, sizeof err));
+    fclose(f);
+    fclose(g);
+
+    RolloutSettings set = {.net = n, .games = BENCH_BLOCK, .truncate = 3,
+                           .vr = true, .seed = 4, .threads = 4,
+                           .quiet = true};
+    CHECK(rollout_file(&set, hash, sample, out, 0, 0, err, sizeof err));
+    if (err[0])
+        printf("  %s\n", err);
+    char *whole = slurp(out);
+    BenchHeader back;
+    CHECK(bench_parse(whole, &back, err, NULL, 0));
+    CHECK(back.rolled && back.records == h.records && back.truncate == 3 &&
+          back.shards == 0);
+    bench_header_free(&back);
+
+    /* Shards: each holds every other record, the same lines. */
+    CHECK(rollout_file(&set, hash, sample, s0, 0, 2, err, sizeof err));
+    CHECK(rollout_file(&set, hash, sample, s1, 1, 2, err, sizeof err));
+    char *a = slurp(s0), *b = slurp(s1);
+    CHECK(bench_parse(a, &back, err, NULL, 0));
+    bench_header_free(&back);
+    const char *rw = strstr(whole, "\nend\n") + 5;
+    const char *ra = strstr(a, "\nend\n") + 5, *rb = strstr(b, "\nend\n") + 5;
+    for (long i = 0; *rw; i++) {
+        const char **from = i % 2 == 0 ? &ra : &rb;
+        size_t len = strcspn(rw, "\n") + 1;
+        CHECK(strncmp(rw, *from, len) == 0);
+        rw += len;
+        *from += strcspn(*from, "\n") + 1;
+    }
+    CHECK(*ra == '\0' && *rb == '\0');
+    free(a);
+    free(b);
+
+    /* Resuming: a file cut off after its first record and part of the
+     * second is completed into the whole file. */
+    char *cut = strdup(whole);
+    char *rec2 = strchr(strstr(cut, "\nend\n") + 5, '\n') + 1;
+    rec2[10] = '\0';
+    spit(out, cut);
+    free(cut);
+    CHECK(rollout_file(&set, hash, sample, out, 0, 0, err, sizeof err));
+    char *again = slurp(out);
+    CHECK(strcmp(again, whole) == 0);
+    free(again);
+    /* Run again on a finished file, it changes nothing. */
+    CHECK(rollout_file(&set, hash, sample, out, 0, 0, err, sizeof err));
+    again = slurp(out);
+    CHECK(strcmp(again, whole) == 0);
+    free(again);
+
+    /* Another setting, net or file is refused, and leaves the file. */
+    set.truncate = 4;
+    CHECK(!rollout_file(&set, hash, sample, out, 0, 0, err, sizeof err));
+    CHECK(strstr(err, "exists with another header") != NULL);
+    set.truncate = 3;
+    /* Stopped before a record, it says so and leaves what it had. */
+    remove(s0);
+    volatile sig_atomic_t stop = 1;
+    set.stop = &stop;
+    CHECK(!rollout_file(&set, hash, sample, s0, 0, 0, err, sizeof err));
+    CHECK(strstr(err, "stopped after 0 of") != NULL);
+    set.stop = NULL;
+    CHECK(!rollout_file(&set, hash + 1, sample, out, 0, 0, err, sizeof err));
+    CHECK(strstr(err, "the loaded net is not the sample's") != NULL);
+    CHECK(!rollout_file(&set, hash, out, s0, 0, 0, err, sizeof err));
+    CHECK(strstr(err, "is a benchmark, not a sample file") != NULL);
+    again = slurp(out);
+    CHECK(strcmp(again, whole) == 0);
+    free(again);
+
+    free(whole);
+    remove(net_path);
+    remove(sample);
+    remove(out);
+    remove(s0);
+    remove(s1);
+    rmdir(dir);
+    net_free(n);
+}
+
 int main(void) {
     e = expansion_new();
     single = expansion_new();
@@ -2565,6 +2908,10 @@ int main(void) {
     test_search_one_ply();
     test_search_rank();
     test_sample();
+    test_rollout_exact();
+    test_rollout_truncated_search();
+    test_rollout_invariants();
+    test_rollout_file();
 
     expansion_free(e);
     expansion_free(single);

@@ -28,6 +28,7 @@
 #include "state.h"
 #include "table.h"
 #include "log.h"
+#include "rollout.h"
 #include "sample.h"
 #include "search.h"
 
@@ -103,7 +104,11 @@ static const char HELP_NET[] =
     "                               pairs with the same dice and the sides\n"
     "                               swapped; uses seed and threads\n"
     "moves <id> <d1> <d2>           the legal plays of a roll\n"
-    "\n"
+    "quit | exit\n"
+    "\n";
+
+/* The third part, the rollout benchmarks. */
+static const char HELP_BENCH[] =
     "Rollout benchmarks (docs/rollouts.md), of the loaded net.\n"
     "sample <games> <out>           self-play that writes the hard decisions\n"
     "                               it meets to out, and the games that met\n"
@@ -116,7 +121,14 @@ static const char HELP_NET[] =
     "set sample delta <eq>          ... within this of the best (default 0.16)\n"
     "set sample cube-delta <eq>     how close a cube decision is kept\n"
     "                               (default 0.16)\n"
-    "quit | exit\n";
+    "rollout <sample> <out> [<i>/<k>]  rolls out a sample's decisions, or\n"
+    "                               shard i of k of them, appending each to\n"
+    "                               out when done; run again to continue\n"
+    "set rollout games <n>          games per alternative, a multiple of 1296\n"
+    "                               (default 1296)\n"
+    "set rollout truncate <T>|off   stop each game after T plies, 2 or more,\n"
+    "                               and score it by the net (default off)\n"
+    "set rollout vr on|off          variance reduction (default on)\n";
 
 typedef struct {
     bool cube;
@@ -144,6 +156,9 @@ typedef struct {
     Table *table;       /* the game at the prompt */
     int sample_ply, sample_play_candidates, sample_candidates;
     double sample_play_delta, sample_delta, sample_cube_delta;
+    long rollout_games;
+    int rollout_truncate; /* 0 for off */
+    bool rollout_vr;
 } Session;
 
 static volatile sig_atomic_t stopping;
@@ -1079,6 +1094,21 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     } else if (strcmp(key, "checkpoint-every") == 0) {
         if (!parse_long(value, 1, &s->checkpoint_every))
             return "checkpoint-every is a positive number of games";
+    } else if (strcmp(key, "rollout games") == 0) {
+        if (!parse_long(value, BENCH_BLOCK, &n) || n % BENCH_BLOCK != 0)
+            return "rollout games is a positive multiple of 1296";
+        s->rollout_games = n;
+    } else if (strcmp(key, "rollout truncate") == 0) {
+        if (strcmp(value, "off") == 0)
+            s->rollout_truncate = 0;
+        else if (parse_long(value, 2, &n) && n <= 100000)
+            s->rollout_truncate = (int)n;
+        else
+            return "rollout truncate is off, or 2 or more plies";
+    } else if (strcmp(key, "rollout vr") == 0) {
+        if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
+            return "rollout vr is on or off";
+        s->rollout_vr = strcmp(value, "on") == 0;
     } else if (strcmp(key, "sample ply") == 0) {
         if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
             return "sample ply is 0..4";
@@ -1202,6 +1232,29 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
     return NULL;
 }
 
+/* Rolls out a sample's decisions with the loaded net (rollout.h). */
+static const char *cmd_rollout(Session *s, const char *sample, const char *out,
+                               int shard, int shards) {
+    static char msg[1400];
+    if (s->net == NULL)
+        return "rollout needs the sample's net: load weights <file>";
+    if (!s->net_hashed)
+        return "rollout needs the sample's net as loaded from its checkpoint, "
+               "unchanged";
+    RolloutSettings set = {.net = s->net,
+                           .games = s->rollout_games,
+                           .truncate = s->rollout_truncate,
+                           .vr = s->rollout_vr,
+                           .seed = s->seed,
+                           .threads = s->threads,
+                           .stop = &stopping};
+    stopping = 0;
+    if (!rollout_file(&set, s->net_hash, sample, out, shard, shards, msg,
+                      sizeof msg))
+        return msg;
+    return NULL;
+}
+
 /* Runs one command. Returns NULL, an error message, or "quit". */
 static const char *run(Session *s, char *line) {
     char *words[16];
@@ -1220,6 +1273,7 @@ static const char *run(Session *s, char *line) {
     if (strcmp(cmd, "help") == 0) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
+        fputs(HELP_BENCH, stdout);
         return NULL;
     }
     if (strcmp(cmd, "new") == 0)
@@ -1289,6 +1343,24 @@ static const char *run(Session *s, char *line) {
         return n == 4 && parse_long(words[3], 1, &a)
                    ? cmd_match(s, words[1], words[2], a)
                    : "usage: match <a.net> <b.net> <games>";
+    if (strcmp(cmd, "rollout") == 0) {
+        int shard = 0, shards = 0;
+        if (n == 4) {
+            char *slash = strchr(words[3], '/');
+            long i, k;
+            if (slash == NULL)
+                return "usage: rollout <sample> <out> [<i>/<k>]";
+            *slash = '\0';
+            if (!parse_long(words[3], 0, &i) || !parse_long(slash + 1, 1, &k) ||
+                i >= k || k > 100000)
+                return "rollout: a shard is <i>/<k> with 0 <= i < k";
+            shard = (int)i;
+            shards = (int)k;
+        } else if (n != 3) {
+            return "usage: rollout <sample> <out> [<i>/<k>]";
+        }
+        return cmd_rollout(s, words[1], words[2], shard, shards);
+    }
     if (strcmp(cmd, "sample") == 0)
         return n == 3 && parse_long(words[1], 1, &a)
                    ? cmd_sample(s, a, words[2])
@@ -1426,7 +1498,9 @@ int main(int argc, char **argv) {
                  .sample_play_delta = 0.16,
                  .sample_candidates = 8,
                  .sample_delta = 0.16,
-                 .sample_cube_delta = 0.16};
+                 .sample_cube_delta = 0.16,
+                 .rollout_games = BENCH_BLOCK,
+                 .rollout_vr = true};
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     const char *user = getenv("USER");
@@ -1439,6 +1513,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
+        fputs(HELP_BENCH, stdout);
         return 0;
     }
     if (argc > 2 && strcmp(argv[1], "--exec") == 0) {

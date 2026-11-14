@@ -53,7 +53,8 @@ static void *must(void *p) {
 static void keep(GameLog *log, const char *key, const char *tail) {
     if (log->nkept == log->cap) {
         log->cap = log->cap ? 2 * log->cap : 16;
-        log->kept = must(realloc(log->kept, (size_t)log->cap * sizeof *log->kept));
+        log->kept =
+            must(realloc(log->kept, (size_t)log->cap * sizeof *log->kept));
     }
     Kept *k = &log->kept[log->nkept++];
     snprintf(k->key, sizeof k->key, "%s", key);
