@@ -128,7 +128,11 @@ static const char HELP_BENCH[] =
     "                               (default 1296)\n"
     "set rollout truncate <T>|off   stop each game after T plies, 2 or more,\n"
     "                               and score it by the net (default off)\n"
-    "set rollout vr on|off          variance reduction (default on)\n";
+    "set rollout vr on|off          variance reduction (default on)\n"
+    "merge <out> <sample> <shard>...  the shards of a rollout as one\n"
+    "                               benchmark, in the sample's order; or\n"
+    "                               merge <out> <sample> <pattern> <k>, the\n"
+    "                               pattern's %d each shard's number\n";
 
 typedef struct {
     bool cube;
@@ -1360,6 +1364,41 @@ static const char *run(Session *s, char *line) {
             return "usage: rollout <sample> <out> [<i>/<k>]";
         }
         return cmd_rollout(s, words[1], words[2], shard, shards);
+    }
+    if (strcmp(cmd, "merge") == 0) {
+        static char msg[1400];
+        if (n < 4)
+            return "usage: merge <out> <sample> <shard>... | "
+                   "<pattern with %d> <k>";
+        /* A pattern names the k shards by their numbers, from 0, since a
+         * line has room for only so many words. */
+        char **paths = words + 3;
+        int count = n - 3;
+        char *made = NULL;
+        const char *pct = strstr(words[3], "%d");
+        if (n == 5 && pct != NULL && strchr(pct + 2, '%') == NULL &&
+            strchr(words[3], '%') == pct && parse_long(words[4], 1, &a) &&
+            a <= 100000) {
+            count = (int)a;
+            size_t len = strlen(words[3]) + 16;
+            made = malloc((size_t)count * (len + sizeof(char *)));
+            if (made == NULL)
+                return "out of memory";
+            paths = (char **)made;
+            char *text = made + (size_t)count * sizeof(char *);
+            int pre = (int)(pct - words[3]);
+            for (int i = 0; i < count; i++) {
+                paths[i] = text + (size_t)i * len;
+                snprintf(paths[i], len, "%.*s%d%s", pre, words[3], i, pct + 2);
+            }
+        }
+        bool ok = rollout_merge(words[1], words[2], paths, count, msg,
+                                sizeof msg);
+        free(made);
+        if (!ok)
+            return msg;
+        log_line(stdout, "merged %d shards into %s", count, words[1]);
+        return NULL;
     }
     if (strcmp(cmd, "sample") == 0)
         return n == 3 && parse_long(words[1], 1, &a)

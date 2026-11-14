@@ -134,6 +134,7 @@ one cubeful training job.
 | `tools/start.sh`   | A worktree for a branch, with pi started inside it    |
 | `tools/land.sh`    | Lands a branch on main and keeps it, after `make test` |
 | `tools/finish.sh`  | Lands a branch, then removes its worktree and window  |
+| `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |

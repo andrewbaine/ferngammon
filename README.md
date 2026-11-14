@@ -116,6 +116,9 @@ taken out (`set rollout vr`) and optionally stopped after `set rollout
 truncate` plies. Each record is appended when it is done, so running the
 same again continues; `i/k` takes every k-th record from the i-th, for
 shards. The result is the same at any thread count and in any shard.
+`merge <out> <sample> <shard>...` joins the shards back in the sample's
+order, and `tools/sky/rollout-launch.sh` runs the shards as SkyPilot spot
+jobs (`docs/rollouts.md`).
 
 ## Layout
 

@@ -2818,6 +2818,37 @@ static void test_rollout_file(void) {
     free(a);
     free(b);
 
+    /* Merged, in either order, the shards are the whole file. */
+    char merged[256];
+    snprintf(merged, sizeof merged, "%s/m.bm", dir);
+    char *pair[] = {s1, s0};
+    CHECK(rollout_merge(merged, sample, pair, 2, err, sizeof err));
+    char *m = slurp(merged);
+    CHECK(strcmp(m, whole) == 0);
+    free(m);
+    /* A shard missing, repeated or of another sample is refused. */
+    char *one[] = {s0}, *twice[] = {s0, s0}, *wrong[] = {s0, out};
+    CHECK(!rollout_merge(merged, sample, one, 1, err, sizeof err) &&
+          strstr(err, "is a shard of 2, but 1 were given") != NULL);
+    CHECK(!rollout_merge(merged, sample, twice, 2, err, sizeof err) &&
+          strstr(err, "are both shard 0/2") != NULL);
+    CHECK(!rollout_merge(merged, sample, wrong, 2, err, sizeof err) &&
+          strstr(err, "is not a shard of a benchmark") != NULL);
+    /* An unfinished shard is refused, and nothing is written. */
+    char *half = slurp(s1);
+    *strchr(strstr(half, "\nend\n") + 5, '\n') = '\0';
+    char cut1[256];
+    snprintf(cut1, sizeof cut1, "%s/cut1.bm", dir);
+    spit(cut1, strcat(half, "\n"));
+    free(half);
+    remove(merged);
+    char *unfinished[] = {s0, cut1};
+    CHECK(!rollout_merge(merged, sample, unfinished, 2, err, sizeof err) &&
+          strstr(err, "is unfinished") != NULL);
+    struct stat st;
+    CHECK(stat(merged, &st) != 0);
+    remove(cut1);
+
     /* Resuming: a file cut off after its first record and part of the
      * second is completed into the whole file. */
     char *cut = strdup(whole);

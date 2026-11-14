@@ -459,6 +459,13 @@ sed -n '/^end$/,$p' "$dir/b0.bm" | sed 1d > "$dir/even0"
 test -s "$dir/even" && cmp -s "$dir/even" "$dir/even0"
 printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll2"
 grep -q "^${ts}rollout $dir/b.bm: \([0-9]*\) of \1 records done, continuing$" "$dir/roll2"
+printf 'merge %s/m.bm %s/s0.bm %s/b%%d.bm 2\n' "$dir" "$dir" "$dir" | $fern > "$dir/merge1"
+grep -q "^${ts}merged 2 shards into $dir/m.bm$" "$dir/merge1"
+cmp -s "$dir/m.bm" "$dir/b.bm"
+if printf 'merge %s/m.bm %s/s0.bm %s/b0.bm\n' "$dir" "$dir" "$dir" | $fern 2> "$dir/err35"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: $dir/b0.bm is a shard of 2, but 1 were given$" "$dir/err35"
+if printf 'merge %s/m.bm\n' "$dir" | $fern 2> "$dir/err36"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: merge <out> <sample> <shard>..." "$dir/err36"
 if printf "load weights %s/tpd/latest.net\n$roll"'set rollout truncate 3\nrollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err29"
 if printf 'load weights %s/rates/1.net\nrollout %s/s0.bm %s/c.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err30"; then echo "expected an error"; exit 1; fi

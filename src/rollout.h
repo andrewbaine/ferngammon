@@ -66,6 +66,13 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
                   const char *sample, const char *out, int shard, int shards,
                   char *err, size_t size);
 
+/* The merge command: the shards' records back in the sample's order, as
+ * one benchmark without rollout.shard. Refuses shards that disagree, are
+ * missing, repeated, unfinished or not of this sample. The output is
+ * written to a temporary file and renamed into place. */
+bool rollout_merge(const char *out, const char *sample, char *const *shards,
+                   int nshards, char *err, size_t size);
+
 /* The build as the header records it. */
 void rollout_build(char *cc, size_t cc_size, char *cpu, size_t cpu_size);
 

@@ -873,7 +873,7 @@ replace these.
 | ---------------------------------- | -------------------------------------- |
 | `sample <games> <out>`             | self-play with the loaded net          |
 | `rollout <sample> <out> [<i>/<k>]` | rolls out a sample, or one shard of it |
-| `merge <out> <sample> <shard>...`  | joins the shards in sample order       |
+| `merge <out> <sample> <shard>...`  | joins the shards in sample order; or `merge <out> <sample> <pattern> <k>` |
 
 | setting                                | default | header key               |
 | -------------------------------------- | ------- | ------------------------ |
@@ -894,37 +894,51 @@ nothing in the file. Both steps need a net loaded with `load weights`, and
 
 ## Running on AWS
 
-Large rollouts run as SkyPilot managed jobs, one per shard, from
-`skypilot/rollout.yaml`. SkyPilot is in the venv at `~/.skypilot_env/`.
+Large rollouts run as SkyPilot managed jobs, one per shard:
+`tools/sky/rollout.yaml` runs `tools/sky/rollout.sh` on a spot VM, and
+`tools/sky/rollout-launch.sh` puts a run's inputs in the bucket and launches
+its shards. SkyPilot is in the venv at `~/.skypilot_env/`, and the jobs
+share `s3://fern-runs` (us-east-2) with fern's training experiments.
 
-- **Bucket.** `s3://fern-rollouts`, a new bucket in us-east-2:
-  - `runs/<id>/net`;
-  - `runs/<id>/sample.bm` and `runs/<id>/sample.bm.games`;
-  - `runs/<id>/shard-<i>-of-<k>.bm`.
-- **Instances.** `c7i.48xlarge` spot instances in us-east-2, one type for
-  every shard of a run, so that every shard has the same build. They have
-  AVX-512, so fern is built on the instance with `-DNET_LANES=16`, which
-  takes seconds. A shard resumed on a different build is refused, not
-  mixed.
+- **Bucket.** A run is `s3://fern-runs/rollouts/<run>/`:
+  - `net.net`, the sample's checkpoint; `sample.bm`; `settings`, a fern
+    script of `set seed` and `set rollout` lines; `commit`;
+  - for each shard, `shard-<i>-of-<k>.bm`, its `.log`, the `.machines` it
+    ran on, and `.done` when it is finished.
+- **Instances.** `c7i.48xlarge` spot instances in us-east-2 only, one type
+  for every shard of a run, so that every shard has the same build. fern is
+  built on the instance, with `-DNET_LANES=16` where the CPU has AVX-512,
+  in seconds. A shard continued on a different build is refused, not
+  mixed: the job then fails, and the shard must be started afresh.
 - **A job:**
-  1. copies the net and the sample from the bucket, and its shard too if a
-     previous attempt left one;
-  2. runs `rollout` with `threads` set to the instance's vCPUs;
-  3. copies its shard back to the bucket every 5 minutes and at the end.
+  1. copies the inputs from the bucket, and its shard too if an earlier
+     attempt left one;
+  2. runs `rollout` on every CPU, or `THREADS`;
+  3. copies its shard up every 5 minutes and at the end, then writes
+     `.done`.
 
   Writing locally and copying the whole file avoids appending to an object
   in S3.
-- **Preemption.** SkyPilot restarts a preempted job, which resumes its
-  shard, losing at most 5 minutes of work.
+- **Preemption.** SkyPilot restarts a preempted job, which continues its
+  shard, losing at most the records of its last 5 minutes.
 - **Launching:**
 
   ```
-  sky jobs launch -y -d -n rollout-<id>-<i> skypilot/rollout.yaml \
-      --env RUN=<id> --env SHARD=<i>/<k>
+  tools/sky/rollout-launch.sh <run> <net> <sample> <settings> <k> [i ...]
   ```
 
-- **Joining.** When every shard is done, `merge` runs locally on the shards
-  copied down from the bucket.
+  Inputs are copied up only if the run has none, and refused if it has
+  others, so launching again to restart a shard is safe; a shard that is
+  done is skipped.
+- **Joining.** When every shard is done:
+
+  ```
+  aws s3 sync s3://fern-runs/rollouts/<run>/ <dir>/
+  fern --exec merge <dir>/bench.bm <dir>/sample.bm <dir>/shard-%d-of-<k>.bm <k>
+  ```
+
+  `merge` also takes the shards' names one by one, but a command line holds
+  only 16 words, so a pattern is the way for many shards.
 
 ## Cost
 
@@ -1057,7 +1071,7 @@ Each step is a branch of its own that passes `make test`:
    `sample.cube-delta` grow.
 4. **`rollout`,** with stratification, common dice, variance reduction,
    truncation and resuming, and the tests of invariants 1 to 5.
-5. **`merge`** and `skypilot/rollout.yaml`.
+5. **`merge`** and `tools/sky/rollout.yaml`.
 6. **The pilot,** then the first large run.
 
 `README.md`, the `HELP` text and `test/smoke.sh` change with each command,

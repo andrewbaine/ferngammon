@@ -688,3 +688,175 @@ done:
     bench_header_free(&h);
     return ok;
 }
+
+/* ---- merging shards ---- */
+
+typedef struct {
+    FILE *f;
+    BenchReader rd;
+    BenchHeader h;
+    char *header; /* as written, rollout.shard left out */
+    size_t header_len;
+} Shard;
+
+static char *header_text(const BenchHeader *h, size_t *len) {
+    char *text = NULL;
+    FILE *mem = open_memstream(&text, len);
+    bench_write_header(mem, h);
+    fclose(mem);
+    return text;
+}
+
+bool rollout_merge(const char *out, const char *sample, char *const *paths,
+                   int nshards, char *err, size_t size) {
+    BenchHeader sh;
+    if (!read_sample(sample, &sh, err, size))
+        return false;
+    uint64_t sample_hash;
+    if (!bench_file_hash(sample, &sample_hash)) {
+        snprintf(err, size, "%s: %s", sample, strerror(errno));
+        bench_header_free(&sh);
+        return false;
+    }
+    bool ok = false;
+    Shard *sd = must(calloc((size_t)nshards, sizeof *sd));
+    Shard **by_index = must(calloc((size_t)nshards, sizeof *by_index));
+    FILE *s = NULL, *o = NULL;
+    BenchReader srd = {0};
+    BenchRecord *want = NULL, *rec = NULL;
+    char tmp[2048], why[300];
+    snprintf(tmp, sizeof tmp, "%s.tmp", out);
+
+    for (int i = 0; i < nshards; i++) {
+        Shard *d = &sd[i];
+        d->f = fopen(paths[i], "r");
+        if (d->f == NULL) {
+            snprintf(err, size, "%s: %s", paths[i], strerror(errno));
+            goto done;
+        }
+        bench_reader_init(&d->rd, d->f);
+        if (!bench_read_header(&d->rd, &d->h, why, sizeof why)) {
+            snprintf(err, size, "%s: %s", paths[i], why);
+            goto done;
+        }
+        if (!d->h.rolled || d->h.shards == 0) {
+            snprintf(err, size, "%s is not a shard of a benchmark", paths[i]);
+            goto done;
+        }
+        if (d->h.shards != nshards) {
+            snprintf(err, size, "%s is a shard of %d, but %d were given",
+                     paths[i], d->h.shards, nshards);
+            goto done;
+        }
+        if (d->h.sample_hash != sample_hash) {
+            snprintf(err, size, "%s is not a rollout of %s", paths[i], sample);
+            goto done;
+        }
+        if (by_index[d->h.shard] != NULL) {
+            snprintf(err, size, "%s and another file are both shard %d/%d",
+                     paths[i], d->h.shard, nshards);
+            goto done;
+        }
+        by_index[d->h.shard] = d;
+        BenchHeader whole = d->h;
+        whole.shards = 0;
+        whole.shard = 0;
+        d->header = header_text(&whole, &d->header_len);
+        if (i > 0 && (d->header_len != sd[0].header_len ||
+                      memcmp(d->header, sd[0].header, d->header_len) != 0)) {
+            snprintf(err, size, "%s and %s disagree: another net, setting or "
+                     "build", paths[0], paths[i]);
+            goto done;
+        }
+    }
+
+    s = fopen(sample, "r");
+    o = fopen(tmp, "w");
+    if (s == NULL || o == NULL) {
+        snprintf(err, size, "%s: %s", s ? tmp : sample, strerror(errno));
+        goto done;
+    }
+    bench_reader_init(&srd, s);
+    want = bench_record_new();
+    rec = bench_record_new();
+    BenchHeader again;
+    if (!bench_read_header(&srd, &again, why, sizeof why)) {
+        snprintf(err, size, "%s: %s", sample, why);
+        goto done;
+    }
+    bench_header_free(&again);
+    fwrite(sd[0].header, 1, sd[0].header_len, o);
+    for (long i = 0;; i++) {
+        int got = bench_read_record(&srd, &sh, want, why, sizeof why);
+        if (got < 0) {
+            snprintf(err, size, "%s: %s", sample, why);
+            goto done;
+        }
+        if (got == 0)
+            break;
+        Shard *d = by_index[i % nshards];
+        got = bench_read_record(&d->rd, &d->h, rec, why, sizeof why);
+        if (got < 0) {
+            snprintf(err, size, "%s: %s", paths[d - sd], why);
+            goto done;
+        }
+        if (got == 0) {
+            snprintf(err, size, "%s is unfinished: it has %ld of its "
+                     "records", paths[d - sd], d->rd.nrecords);
+            goto done;
+        }
+        if (bench_decision_key(rec) != bench_decision_key(want) ||
+            rec->weight != want->weight || rec->ncand != want->ncand) {
+            snprintf(err, size, "%s: record %ld is not the sample's",
+                     paths[d - sd], d->rd.nrecords);
+            goto done;
+        }
+        bench_write_record(o, rec);
+    }
+    for (int k = 0; k < nshards; k++) {
+        Shard *d = by_index[k];
+        if (bench_read_record(&d->rd, &d->h, rec, why, sizeof why) != 0 ||
+            !bench_reader_finish(&d->rd, &d->h, why, sizeof why)) {
+            snprintf(err, size, "%s has more records than its shard of the "
+                     "sample", paths[d - sd]);
+            goto done;
+        }
+    }
+    if (fflush(o) != 0 || ferror(o)) {
+        snprintf(err, size, "cannot write %s: %s", tmp, strerror(errno));
+        goto done;
+    }
+    ok = true;
+
+done:
+    if (o != NULL && fclose(o) != 0 && ok) {
+        snprintf(err, size, "cannot write %s: %s", tmp, strerror(errno));
+        ok = false;
+    }
+    if (ok && rename(tmp, out) != 0) {
+        snprintf(err, size, "cannot write %s: %s", out, strerror(errno));
+        ok = false;
+    }
+    if (!ok)
+        remove(tmp);
+    if (want != NULL) {
+        bench_record_free(want);
+        bench_record_free(rec);
+        bench_reader_free(&srd);
+    }
+    if (s != NULL)
+        fclose(s);
+    for (int i = 0; i < nshards; i++) {
+        Shard *d = &sd[i];
+        if (d->f == NULL)
+            continue;
+        bench_reader_free(&d->rd);
+        bench_header_free(&d->h);
+        free(d->header);
+        fclose(d->f);
+    }
+    free(sd);
+    free(by_index);
+    bench_header_free(&sh);
+    return ok;
+}
