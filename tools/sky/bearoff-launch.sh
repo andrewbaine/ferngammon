@@ -10,7 +10,7 @@
 #
 #   aws s3 cp s3://fern-runs/bearoff/<rules>-<C>-<P>.db ../runs/bearoff/
 #
-# INSTANCE names another instance type than bearoff.yaml's r7i.8xlarge.
+# INSTANCE names another instance type than bearoff.yaml's r7i.12xlarge.
 # Runs from the worktree's top level, with the worktree clean: SkyPilot
 # uploads it, and each database records the commit it was built at.
 set -eu

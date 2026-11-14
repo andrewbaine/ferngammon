@@ -472,7 +472,7 @@ Big databases are built on SkyPilot spot VMs, one job per rules, into
     tools/sky/bearoff-launch.sh 15 6 cubeful jacoby   # or some
     aws s3 cp s3://fern-runs/bearoff/cubeful-15-6.db ../runs/bearoff/
 
-A job runs `tools/sky/bearoff.sh` on an `r7i.8xlarge` (256 GB, 32 vCPUs),
+A job runs `tools/sky/bearoff.sh` on an `r7i.12xlarge` (384 GB, 48 vCPUs),
 uploads the database with its log and the commit it was built at, and
 marks it done; launching again skips a database that is done. A build has
 no checkpoints, so a VM taken away starts it again.

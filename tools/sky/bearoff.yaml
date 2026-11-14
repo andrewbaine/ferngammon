@@ -4,13 +4,14 @@
 # job per rules.
 #
 # The build holds the whole database in memory: (15,6) is 12 GB without
-# the cube and 35 GB with it. An r7i.8xlarge has 256 GB and 32 vCPUs, room
-# for either, and the solver uses every CPU.
+# the cube and 35 GB with it. An r7i.12xlarge has 384 GB and 48 vCPUs, room
+# for either, and the solver uses every CPU; in November 2026 its spot price
+# in us-east-2 was below the r7i.8xlarge's.
 name: fern-bearoff
 
 resources:
   infra: aws/us-east-2
-  instance_type: r7i.8xlarge
+  instance_type: r7i.12xlarge
   use_spot: true
   disk_size: 256
   job_recovery:
