@@ -1112,6 +1112,50 @@ What it says, for this net, under dmp:
 No default changes yet. The next pilot: the reference at `G = 10368`, and
 `T` = 7, 11 and 17 at the `G` each can buy for the reference's cost.
 
+### The second pilot, 2026-11-13
+
+The same net and 109 decisions. The reference is a full rollout at
+`G = 10368` (seed 1); against it, a second full rollout at the same `G`
+(seed 3), and `T` = 17, 11, 7 and 5 at the `G` each buys for about the same
+cost. Each setting was one `c7i.16xlarge` spot job of 45 to 60 minutes.
+The results are in `../runs/pilot/p2/res/`.
+
+The second full rollout measures the reference's own noise: rms 0.0029 in
+a loss. Taking that out of each setting's difference from the reference
+leaves its error against the truth under π:
+
+| setting      | games | CPU-s | bias    | rms error | same best as reference |
+| ------------ | ----- | ----- | ------- | --------- | ---------------------- |
+| full, seed 3 | 10368 | 3523  | -0.0007 | 0.0029    | 88 / 109               |
+| `T = 17`     | 15552 | 2750  | -0.0037 | 0.0093    | 89                     |
+| `T = 11`     | 22032 | 2948  | -0.0045 | 0.0117    | 89                     |
+| `T = 7`      | 31104 | 2747  | -0.0046 | 0.0140    | 91                     |
+| `T = 5`      | 53136 | 3362  | -0.0049 | 0.0155    | 87                     |
+
+What it says, for this net, under dmp:
+
+- **At this budget, full rollouts win clearly.** For the same cost a full
+  rollout's error is 0.003, and the best truncation's 0.009, three times as
+  large. The error falls steadily as `T` grows, so `truncate off` stays the
+  default, and truncation is for quick, rough benchmarks.
+- **Truncation's error is mostly bias, not noise.** Its rms error barely
+  moves with the games bought, and it is concentrated: at `T = 17`, 19
+  decisions of 109 have a loss off by more than 0.02. The mean, -0.004 to
+  -0.005, is the smaller part. The net's judgement at the leaves is wrong in
+  particular positions, and no number of games averages that away.
+- **The best is unresolved only where it does not matter.** Two full
+  rollouts at `G = 10368` still disagree on the best in 21 of 109
+  decisions, but there the second-best loss is a median 0.0002: the top
+  plays are tied, and either choice loses nothing a scorer would notice.
+- **Cost.** A full rollout at `G = 10368` took about 34 CPU-minutes a
+  decision (5.9 candidates, 64 threads of a Xeon 8488C), and gives losses to
+  about 0.003. At `G = 1296` it is about 4 CPU-minutes, to about 0.008.
+
+These are errors against the truth under π, the 0-ply net rolling out
+(the player bias is not measured), for one weak dmp net. A stronger net
+judges leaves better, so truncation may do better with it; the pilot is
+cheap enough to repeat with each benchmark net.
+
 ## Build order
 
 Each step is a branch of its own that passes `make test`:
