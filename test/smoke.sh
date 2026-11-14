@@ -69,10 +69,13 @@ set jacoby on
 set episodes 2
 set threads 2
 set checkpoints $dir/fresh
+set hidden 32,16
+set activation sigmoid,relu
 train
 SCRIPT
 cp "$dir/fresh/latest.net" "$dir/early/latest.net"
-$fern --exec resume "$dir/early" | grep -q "training to 9 games from 2"
+$fern --exec resume "$dir/early" > "$dir/early.out"
+grep -q "training to 9 games from 2" "$dir/early.out"
 
 # compare: a run's newest checkpoint, or a named one, against those before
 # it, newest first and no more than there are; bad input is refused.
@@ -616,6 +619,36 @@ if printf 'set threads 1\nresume %s/identity\nrollout unused unused\n' "$dir" |
 fi
 grep -q "^${ts}line 3: rollout needs the sample's net as loaded" "$dir/identity.err"
 test ! -e "$dir/stale.bm"
+
+# Resume validates the complete JSON document and the checkpoint's entire
+# shape, not just its rules and encoding. Bad input leaves the checkpoint.
+mkdir "$dir/badconfig"
+cp "$dir/tpd/latest.net" "$dir/badconfig/latest.net"
+while IFS='|' read -r change message; do
+    sed "$change" "$dir/tpd/config.json" > "$dir/badconfig/config.json"
+    if printf 'resume %s/badconfig\n' "$dir" |
+        $fern > "$dir/config.out" 2> "$dir/config.err"; then
+        echo "unexpected config success: $change"; exit 1
+    fi
+    grep -q "^${ts}line 1: .*${message}" "$dir/config.err"
+    cmp -s "$dir/tpd/latest.net" "$dir/badconfig/latest.net"
+done <<'CONFIGS'
+s/"hidden": \[32\]/"hidden": [16,16]/|latest.net does not match config.json
+s/"activation": \["relu"\]/"activation": ["tanh"]/|latest.net does not match config.json
+s/"version": 2,/"version": 2/|invalid configuration JSON
+s/"version": 2,/"version": 2, "version": 2,/|invalid configuration JSON
+s/"alpha": 0.003,/"alpha": [0.003,],/|invalid configuration JSON
+s/"hidden": \[32\]/"hidden": "32"/|wrong JSON type
+s/"version": 2,/"version": 99,/|version must be 1 or 2
+s/^}/} garbage/|invalid configuration JSON
+CONFIGS
+
+# Quotes and backslashes in a checkpoint path survive config round trips.
+odd="$dir/a\"b\\c.net"
+cp "$dir/tpd/latest.net" "$odd"
+printf 'load weights %s\nset episodes 2\nset checkpoints %s/escaped\ntrain\nresume %s/escaped\n' "$odd" "$dir" "$dir" |
+    $fern > "$dir/escaped.out"
+grep -q 'already trained to 2 games' "$dir/escaped.out"
 
 # Reject numeric input before narrowing or multiplying it.
 while IFS='|' read -r command message; do

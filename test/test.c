@@ -26,6 +26,7 @@
 #include "state.h"
 #include "tpd.h"
 #include "table.h"
+#include "config.h"
 
 static int failures, checks;
 static Expansion *e, *single;
@@ -143,6 +144,55 @@ static void test_table_alignment(void) {
         table_free(t);
     }
     fclose(f);
+}
+
+static void test_config(void) {
+    Config *c = malloc(sizeof *c);
+    const char *valid = "{\"hidden\": [32,16], \"alpha\": [1e-3,0.2],"
+                        "\"activation\":[\"relu\",\"tanh\"],"
+                        "\"from\":\"a b\\\\c\\\"d\\u00e9\\ud83c\\udf3f\"}";
+    CHECK(config_parse(c, valid));
+    CHECK(c->count == 4);
+    CHECK(strcmp(config_find(c, "hidden")->value, "32,16") == 0);
+    CHECK(config_find(c, "hidden")->type == CONFIG_NUMBERS);
+    CHECK(strcmp(config_find(c, "from")->value, "a b\\c\"dé🌿") == 0);
+    CHECK(config_find(c, "missing") == NULL);
+    for (size_t i = 0; i < strlen(valid); i++) {
+        char copy[512];
+        memcpy(copy, valid, i);
+        copy[i] = '\0';
+        CHECK(!config_parse(c, copy));
+    }
+    const char *bad[] = {
+        "not json", "{} trailing", "{\"a\":1,}", "{\"a\":1 \"b\":2}",
+        "{\"a\":1,\"\\u0061\":2}", "{\"a\":01}", "{\"a\":+1}",
+        "{\"a\":.1}", "{\"a\":1.}", "{\"a\":1e}", "{\"a\":NaN}",
+        "{\"a\":[]}", "{\"a\":[1,]}", "{\"a\":[1,,2]}",
+        "{\"a\":[1,\"2\"]}", "{\"a\":{\"b\":1}}", "{\"a\":true}",
+        "{\"a\":\"\\q\"}", "{\"a\":\"x\ny\"}", "{\"a\":\"\\u0000\"}",
+        "{\"a\":\"\\udfff\"}", "{\"a\":\"\\ud800x\"}",
+        "{\"a\":\"\\ud800\\ud800\"}", "{\"a\":\"\xc0\xaf\"}",
+        "{\"a\":\"\xed\xa0\x80\"}", "{\"a\":\"\xf4\x90\x80\x80\"}"
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        CHECK(!config_parse(c, bad[i]));
+    char huge[4096];
+    memset(huge, 'x', sizeof huge);
+    memcpy(huge, "{\"a\":\"", 6);
+    memcpy(huge + sizeof huge - 3, "\"}", 3);
+    CHECK(!config_parse(c, huge));
+    FILE *f = tmpfile();
+    fputs("{\"from\":", f);
+    const char *path = "path with \\ and \" and\n\t\b";
+    CHECK(config_string(f, path));
+    fputc('}', f);
+    rewind(f);
+    size_t n = fread(huge, 1, sizeof huge - 1, f);
+    huge[n] = '\0';
+    CHECK(config_parse(c, huge));
+    CHECK(strcmp(config_find(c, "from")->value, path) == 0);
+    fclose(f);
+    free(c);
 }
 
 static void test_count_limits(void) {
@@ -3826,6 +3876,7 @@ int main(void) {
     test_state();
     test_position_id();
     test_table_alignment();
+    test_config();
     test_count_limits();
     test_basic_plays();
     test_must_use_dice();

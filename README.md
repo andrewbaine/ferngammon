@@ -40,8 +40,11 @@ such as `2026-11-11T10:54:55-0500`: training progress, `loaded`, `bench`,
 prints a line per checkpoint and writes `<games>.net` and `latest.net`.
 `resume <dir>` continues a run from nothing but its directory: the settings
 come from `config.json` (threads excepted, since that belongs to the machine)
-and the weights from `latest.net`. To extend a finished run, raise `episodes`
-in `config.json` and resume. SIGINT or SIGTERM makes training checkpoint and
+and the weights from `latest.net`. The JSON must be complete and have no
+duplicate or unknown keys; the checkpoint's rules, encoding, widths and
+activations must match it. A failed resume leaves the live net and settings
+unchanged. To extend a finished run, raise `episodes` in `config.json` and
+resume. SIGINT or SIGTERM makes training checkpoint and
 stop. `load weights <file>` gives the game at the prompt a net to play and
 hint with, or starts a new run from its weights. `help` lists the rest:
 `save weights`, `selfplay`, `bench`, `match`, `moves`, and the game's commands.

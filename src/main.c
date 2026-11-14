@@ -26,6 +26,7 @@
 #endif
 
 #include "bearoff.h"
+#include "config.h"
 #include "expand.h"
 #include "game.h"
 #include "match.h"
@@ -512,6 +513,20 @@ static const char *save_checkpoint(const Session *s, const char *name) {
 
 static const char *cmd_set(Session *s, const char *key, const char *value);
 static const char *cmd_load(Session *s, const char *path);
+static void loaded(Session *s, Net *n, const char *path, uint64_t games,
+                   uint64_t hash);
+
+/* A loaded bearoff database must be of the net's rules. */
+static const char *bearoff_mismatch(const Session *s, const Net *n,
+                                    const char *path) {
+    static char msg[1400];
+    if (s->bearoff == NULL || s->bearoff->rules == n->rules)
+        return NULL;
+    snprintf(msg, sizeof msg, "the net %s is of %s, but the bearoff "
+             "database is of %s: unload bearoff first", path,
+             rules_name(n->rules), rules_name(s->bearoff->rules));
+    return msg;
+}
 
 /* The game counts of a directory's numbered checkpoints, <games>.net, newest
  * first. Returns how many, or -1 if the directory cannot be read. */
@@ -679,17 +694,6 @@ static const char *write_config(const Session *s) {
     /* One rate is a number, as runs before per-layer rates wrote it. */
     format_alpha(s, ", ", list, sizeof list);
     snprintf(alpha, sizeof alpha, s->nalpha == 1 ? "%s" : "[%s]", list);
-    /* Where a run that went on from simpler rules started, for the record. */
-    char from[1500] = "";
-    if (s->from[0] != '\0')
-        snprintf(from, sizeof from, ",\n  \"from\": \"%s\",\n"
-                 "  \"from games\": %llu", s->from,
-                 (unsigned long long)s->from_games);
-    /* The backup only when it is not Bellman, so that runs from before it
-     * was a setting read back the same. */
-    if (s->backup != BACKUP_BELLMAN)
-        snprintf(from + strlen(from), sizeof from - strlen(from),
-                 ",\n  \"backup\": \"%s\"", backup_name(s->backup));
     for (int k = 0; k < sh->layers; k++) {
         snprintf(hidden + strlen(hidden), sizeof hidden - strlen(hidden),
                  "%s%d", k ? ", " : "", sh->width[k]);
@@ -706,8 +710,10 @@ static const char *write_config(const Session *s) {
     format_float(t->weight_decay, wd, sizeof wd);
     init_format(&s->init, init, sizeof init);
     snprintf(path, sizeof path, "%s/config.json", s->checkpoints);
-    FILE *f = fopen(path, "w");
-    if (f == NULL ||
+    char tmp[2100];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    bool ok = f != NULL &&
         fprintf(f,
                 "{\n"
                 "  \"version\": 2,\n"
@@ -729,58 +735,78 @@ static const char *write_config(const Session *s) {
                 "  \"init\": \"%s\",\n"
                 "  \"threads\": %d,\n"
                 "  \"seed\": %llu,\n"
-                "  \"checkpoint-every\": %ld%s\n"
-                "}\n",
+                "  \"checkpoint-every\": %ld",
                 s->cube ? "on" : "off", s->gammons ? "on" : "off",
                 s->jacoby ? "on" : "off",
                 hidden, activation, encoding_name(sh->encoding), s->episodes,
                 alpha, optimizer_name(t->optimizer), t->batch, m, b1, b2, eps,
                 wd,
                 init, s->threads,
-                (unsigned long long)s->seed, s->checkpoint_every, from) < 0 ||
-        fclose(f) != 0) {
-        snprintf(msg, sizeof msg, "cannot write %s: %s", path, strerror(errno));
+                (unsigned long long)s->seed, s->checkpoint_every) >= 0;
+    if (ok && s->from[0] != '\0')
+        ok = fputs(",\n  \"from\": ", f) >= 0 && config_string(f, s->from) &&
+             fprintf(f, ",\n  \"from games\": %llu",
+                     (unsigned long long)s->from_games) >= 0;
+    if (ok && s->backup != BACKUP_BELLMAN)
+        ok = fprintf(f, ",\n  \"backup\": \"%s\"",
+                     backup_name(s->backup)) >= 0;
+    if (ok)
+        ok = fputs("\n}\n", f) >= 0;
+    if (f != NULL && fclose(f) != 0)
+        ok = false;
+    if (ok)
+        ok = rename(tmp, path) == 0;
+    if (!ok) {
+        int saved = errno;
+        remove(tmp);
+        snprintf(msg, sizeof msg, "cannot write %s: %s", path, strerror(saved));
         return msg;
     }
     return NULL;
 }
 
-/* The value of a key in a flat JSON object: a string unquoted, a bare number,
- * or an array as a comma list. This reads only what write_config writes. */
-static bool json_field(const char *text, const char *key, char *out,
+static bool json_field(const Config *c, const char *key, char *out,
                        size_t size) {
-    char quoted[64];
-    snprintf(quoted, sizeof quoted, "\"%s\"", key);
-    const char *p = strstr(text, quoted);
-    if (p == NULL)
+    const ConfigField *f = config_find(c, key);
+    if (f == NULL || strlen(f->value) >= size)
         return false;
-    p += strlen(quoted);
-    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
-        p++;
-    if (*p++ != ':')
-        return false;
-    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
-        p++;
-
-    const char *end;
-    if (*p == '"') {
-        p++;
-        end = strchr(p, '"');
-    } else if (*p == '[') {
-        p++;
-        end = strchr(p, ']');
-    } else {
-        end = p + strcspn(p, ",} \t\n\r");
-    }
-    if (end == NULL || (size_t)(end - p) >= size)
-        return false;
-
-    size_t n = 0;
-    for (; p < end; p++)
-        if (*p != '"' && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r')
-            out[n++] = *p;
-    out[n] = '\0';
+    strcpy(out, f->value);
     return true;
+}
+
+static const char *config_types(const Config *c) {
+    static const struct { const char *key; int types; } fields[] = {
+        {"version", CONFIG_NUMBER}, {"cube use", CONFIG_STRING},
+        {"doubling", CONFIG_STRING}, {"gammons", CONFIG_STRING},
+        {"jacoby", CONFIG_STRING}, {"hidden", CONFIG_NUMBERS},
+        {"activation", CONFIG_STRINGS}, {"encoding", CONFIG_STRING},
+        {"episodes", CONFIG_NUMBER},
+        {"alpha", CONFIG_NUMBER | CONFIG_NUMBERS},
+        {"optimizer", CONFIG_STRING}, {"batch", CONFIG_NUMBER},
+        {"momentum", CONFIG_NUMBER}, {"adam beta1", CONFIG_NUMBER},
+        {"adam beta2", CONFIG_NUMBER}, {"adam epsilon", CONFIG_NUMBER},
+        {"weight-decay", CONFIG_NUMBER}, {"init", CONFIG_STRING},
+        {"threads", CONFIG_NUMBER}, {"seed", CONFIG_NUMBER},
+        {"checkpoint-every", CONFIG_NUMBER}, {"backup", CONFIG_STRING},
+        {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER}
+    };
+    for (int i = 0; i < c->count; i++) {
+        const ConfigField *f = &c->field[i];
+        bool found = false;
+        for (size_t j = 0; j < sizeof fields / sizeof fields[0]; j++)
+            if (strcmp(f->key, fields[j].key) == 0) {
+                if (!(fields[j].types & f->type))
+                    return "a setting has the wrong JSON type";
+                found = true;
+                break;
+            }
+        if (!found)
+            return "unknown setting";
+    }
+    const ConfigField *v = config_find(c, "version");
+    if (v == NULL || (strcmp(v->value, "1") && strcmp(v->value, "2")))
+        return "version must be 1 or 2";
+    return NULL;
 }
 
 static const char *read_config(Session *s, const char *dir) {
@@ -791,26 +817,43 @@ static const char *read_config(Session *s, const char *dir) {
         snprintf(msg, sizeof msg, "cannot read %s: %s", path, strerror(errno));
         return msg;
     }
-    char text[4096];
+    char text[8192];
     size_t n = fread(text, 1, sizeof text - 1, f);
+    bool complete = fgetc(f) == EOF && !ferror(f);
     fclose(f);
     text[n] = '\0';
+    Config config;
+    const Config *c = &config;
+    if (!complete || strlen(text) != n || !config_parse(&config, text)) {
+        snprintf(msg, sizeof msg, "%s: invalid configuration JSON", path);
+        return msg;
+    }
+    const char *type_error = config_types(c);
+    if (type_error != NULL) {
+        snprintf(msg, sizeof msg, "%s: %s", path, type_error);
+        return msg;
+    }
 
     /* Version 1 wrote the rules as doubling on|off and gammons on|off|jacoby. */
-    char value[256];
-    bool v1 = json_field(text, "doubling", value, sizeof value);
+    char value[CONFIG_VALUE];
+    bool v1 = json_field(c, "doubling", value, sizeof value);
     if (v1) {
+        if (strcmp(value, "on") && strcmp(value, "off"))
+            return "config.json: doubling is on or off";
         s->cube = strcmp(value, "on") == 0;
-        if (!json_field(text, "gammons", value, sizeof value)) {
+        if (!json_field(c, "gammons", value, sizeof value)) {
             snprintf(msg, sizeof msg, "%s: gammons: missing", path);
             return msg;
         }
+        if (strcmp(value, "on") && strcmp(value, "off") &&
+            strcmp(value, "jacoby"))
+            return "config.json: gammons is on, off or jacoby";
         s->gammons = strcmp(value, "off") != 0;
         s->jacoby = strcmp(value, "jacoby") == 0;
     }
 
     /* Runs from before the encoding was a setting used the retired table. */
-    if (!json_field(text, "encoding", value, sizeof value))
+    if (!json_field(c, "encoding", value, sizeof value))
         strcpy(value, "table");
     const char *bad = strcmp(value, "table") == 0
                           ? "the table encoding is retired; start a new run"
@@ -825,7 +868,7 @@ static const char *read_config(Session *s, const char *dir) {
                                        "hidden", "activation", "episodes",
                                        "alpha", "seed", "checkpoint-every"};
     for (size_t i = v1 ? 3 : 0; i < sizeof keys / sizeof keys[0]; i++) {
-        const char *err = json_field(text, keys[i], value, sizeof value)
+        const char *err = json_field(c, keys[i], value, sizeof value)
                               ? cmd_set(s, keys[i], value)
                               : "missing";
         if (err != NULL) {
@@ -834,7 +877,7 @@ static const char *read_config(Session *s, const char *dir) {
         }
     }
     /* Absent in runs from before it was a setting, which were Bellman. */
-    if (!json_field(text, "backup", value, sizeof value))
+    if (!json_field(c, "backup", value, sizeof value))
         strcpy(value, "bellman");
     const char *err = cmd_set(s, "backup", value);
     if (err != NULL) {
@@ -851,7 +894,7 @@ static const char *read_config(Session *s, const char *dir) {
     for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
         const char *key = optional[i][0];
         const char *err = cmd_set(s, key,
-                                  json_field(text, key, value, sizeof value)
+                                  json_field(c, key, value, sizeof value)
                                       ? value
                                       : optional[i][1]);
         if (err != NULL) {
@@ -926,28 +969,56 @@ static const char *cmd_train(Session *s) {
 }
 
 static const char *cmd_resume(Session *s, const char *dir) {
-    static char path[2048];
-    const char *err = read_config(s, dir);
-    if (err != NULL)
-        return err;
+    static char path[2048], msg[2304];
+    /* A failed resume must not change the live settings, net or table. */
+    Session next = *s;
+    next.table = NULL;
+    const char *err = read_config(&next, dir);
     Rules rules;
-    err = rules_of(s, &rules);
+    NetShape shape;
+    NetTraining training;
+    if (err == NULL)
+        err = rules_of(&next, &rules);
+    if (err == NULL)
+        err = shape_of(&next, &shape);
+    if (err == NULL)
+        err = training_of(&next, &shape, &training);
     if (err != NULL)
         return err;
 
     snprintf(path, sizeof path, "%s/latest.net", dir);
-    Encoding encoding = s->encoding;
-    err = cmd_load(s, path);
-    if (err != NULL)
-        return err;
-    if (s->net->rules != rules || s->net->shape.encoding != encoding)
+    if (strlen(path) >= sizeof s->from)
+        return "resume: checkpoint path is too long";
+    uint64_t games, hash;
+    Net *n = net_load_hashed(path, &games, &hash);
+    if (n == NULL) {
+        snprintf(msg, sizeof msg, "cannot load %s: %s", path, strerror(errno));
+        return msg;
+    }
+    bool same = n->rules == rules && n->shape.encoding == shape.encoding &&
+                n->shape.layers == shape.layers;
+    for (int k = 0; same && k < shape.layers; k++)
+        same = n->shape.width[k] == shape.width[k] &&
+               n->shape.act[k] == shape.act[k];
+    if (!same) {
+        net_free(n);
         return "latest.net does not match config.json";
+    }
+    const char *bad = bearoff_mismatch(s, n, path);
+    if (bad != NULL) {
+        net_free(n);
+        return bad;
+    }
+    next.table = s->table;
+    loaded(&next, n, path, games, hash);
+    *s = next;
+    table_seed(s->table, s->seed);
     return train_run(s, rules);
 }
 
 static const char *train_run(Session *s, Rules rules) {
     const char *err = NULL;
-    if ((long)s->games >= s->episodes) {
+    if (s->games >= (uint64_t)s->episodes) {
         log_line(stdout, "already trained to %llu games",
                  (unsigned long long)s->games);
         return NULL;
@@ -978,7 +1049,7 @@ static const char *train_run(Session *s, Rules rules) {
              (unsigned long long)s->seed);
 
     game_new(&g, &rng, rules);
-    while ((long)s->games < s->episodes && !stopping) {
+    while (s->games < (uint64_t)s->episodes && !stopping) {
         int points;
         do {
             s->net_hashed = false;
@@ -990,7 +1061,7 @@ static const char *train_run(Session *s, Rules rules) {
         drops += state_win_value(&g.state) == 0;
         game_new(&g, &rng, rules);
 
-        bool last = (long)s->games == s->episodes || stopping;
+        bool last = s->games == (uint64_t)s->episodes || stopping;
         if (since < s->checkpoint_every && !last)
             continue;
 
@@ -1039,13 +1110,17 @@ static const char *cmd_load(Session *s, const char *path) {
                                  : strerror(errno));
         return msg;
     }
-    if (s->bearoff != NULL && s->bearoff->rules != n->rules) {
-        snprintf(msg, sizeof msg, "the net %s is of %s, but the bearoff "
-                 "database is of %s: unload bearoff first", path,
-                 rules_name(n->rules), rules_name(s->bearoff->rules));
+    const char *bad = bearoff_mismatch(s, n, path);
+    if (bad != NULL) {
         net_free(n);
-        return msg;
+        return bad;
     }
+    loaded(s, n, path, games, hash);
+    return NULL;
+}
+
+static void loaded(Session *s, Net *n, const char *path, uint64_t games,
+                   uint64_t hash) {
     table_use_net(s->table, NULL); /* it must not hold the old net */
     if (s->net != NULL)
         net_free(s->net);
@@ -1063,7 +1138,6 @@ static const char *cmd_load(Session *s, const char *path) {
     shape_format(&n->shape, shape, sizeof shape);
     log_line(stdout, "loaded %s: %s, net %s, %llu games", path,
              rules_name(n->rules), shape, (unsigned long long)games);
-    return NULL;
 }
 
 static bool parse_long(const char *text, long min, long *out);
