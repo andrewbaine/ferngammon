@@ -400,6 +400,9 @@ void rollout_build(char *cc, size_t cc_size, char *cpu, size_t cpu_size) {
 
 /* ---- the command ---- */
 
+static bool copy_games(const char *sample, const char *out, char *err,
+                       size_t size);
+
 static double now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -670,7 +673,7 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
                  "%s, truncate %s, seed %llu  %.1fs", out, rules_name(h.rules),
                  total, set->games, set->vr ? "on" : "off", trunc,
                  (unsigned long long)set->seed, now() - start);
-    ok = true;
+    ok = shards > 0 || copy_games(sample, out, err, size);
 
 done:
     if (rec != NULL) {
@@ -686,6 +689,36 @@ done:
     rollout_free(r);
     free(header);
     bench_header_free(&h);
+    return ok;
+}
+
+/* Copies <sample>.games to <out>.games, by a temporary file, if the first
+ * exists: a benchmark's provenance is its sample's. */
+static bool copy_games(const char *sample, const char *out, char *err,
+                       size_t size) {
+    char from[2048], to[2048], tmp[2100];
+    snprintf(from, sizeof from, "%s.games", sample);
+    snprintf(to, sizeof to, "%s.games", out);
+    snprintf(tmp, sizeof tmp, "%s.tmp", to);
+    FILE *in = fopen(from, "r");
+    if (in == NULL)
+        return true;
+    FILE *o = fopen(tmp, "w");
+    bool ok = o != NULL;
+    char buf[65536];
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0)
+        ok = fwrite(buf, 1, n, o) == n;
+    ok = ok && !ferror(in);
+    fclose(in);
+    if (o != NULL && fclose(o) != 0)
+        ok = false;
+    if (ok && rename(tmp, to) != 0)
+        ok = false;
+    if (!ok) {
+        snprintf(err, size, "cannot write %s: %s", to, strerror(errno));
+        remove(tmp);
+    }
     return ok;
 }
 
@@ -839,6 +872,8 @@ done:
     }
     if (!ok)
         remove(tmp);
+    if (ok)
+        ok = copy_games(sample, out, err, size);
     if (want != NULL) {
         bench_record_free(want);
         bench_record_free(rec);

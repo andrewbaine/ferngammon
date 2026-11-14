@@ -120,6 +120,11 @@ shards. The result is the same at any thread count and in any shard.
 order, and `tools/sky/rollout-launch.sh` runs the shards as SkyPilot spot
 jobs (`docs/rollouts.md`).
 
+`score <bench>` measures the loaded net, at `set score ply`, against a
+benchmark of its rules: the mean equity it gives up per decision, for moves,
+doubles and takes, with standard errors over whole games when the sample's
+provenance is beside the benchmark.
+
 ## Layout
 
 | File            | What it does                                        |
@@ -136,6 +141,7 @@ jobs (`docs/rollouts.md`).
 | `src/search.*`  | The n-ply search, with the cube at every node       |
 | `src/sample.*`  | Self-play that writes hard decisions (`sample`)     |
 | `src/rollout.*` | Rollouts of a sample's decisions (`rollout`)        |
+| `src/score.*`   | An engine's loss on a benchmark (`score`)           |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 

@@ -515,6 +515,19 @@ if printf 'merge %s/m.bm %s/s0.bm %s/b0.bm\n' "$dir" "$dir" "$dir" | $fern 2> "$
 grep -q "^${ts}line 1: $dir/b0.bm is a shard of 2, but 1 were given$" "$dir/err35"
 if printf 'merge %s/m.bm\n' "$dir" | $fern 2> "$dir/err36"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: merge <out> <sample> <shard>..." "$dir/err36"
+# Scored: the rollout's own net, with the provenance merge copied.
+test -s "$dir/m.bm.games"
+printf 'load weights %s/tpd/latest.net\nset threads 2\nscore %s/m.bm %s/d.txt\n' "$dir" "$dir" "$dir" | $fern > "$dir/score1"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0  (1 games)$" "$dir/score1"
+grep -q "^0 move [A-Za-z0-9+/]\{14\} [0-9.]* [01] 0$" "$dir/d.txt"
+if printf 'load weights %s/cubeful/latest.net\nscore %s/m.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the net was trained under cubeful, the benchmark is of cubeless$" "$dir/err37"
+if printf 'load weights %s/tpd/latest.net\nscore %s/s0.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: $dir/s0.bm: a sample file, not a benchmark: roll it out first$" "$dir/err38"
+if printf 'load weights %s/tpd/latest.net\nscore %s/b0.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err39"; then echo "expected an error"; exit 1; fi
+grep -q "one shard of a benchmark: merge them first$" "$dir/err39"
+if printf 'set score ply 9\n' | $fern 2> "$dir/err40"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: score ply is 0..4$" "$dir/err40"
 if printf "load weights %s/tpd/latest.net\n$roll"'set rollout truncate 3\nrollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err29"
 if printf 'load weights %s/rates/1.net\nrollout %s/s0.bm %s/c.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err30"; then echo "expected an error"; exit 1; fi

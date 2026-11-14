@@ -19,6 +19,7 @@
 #include "rng.h"
 #include "rollout.h"
 #include "sample.h"
+#include "score.h"
 #include "search.h"
 #include "state.h"
 #include "tpd.h"
@@ -2996,6 +2997,165 @@ static void test_rollout_file(void) {
     net_free(n);
 }
 
+/* ---- the scorer ---- */
+
+static void test_score(void) {
+    char dir[] = "/tmp/fern-score-XXXXXX";
+    int fd = mkstemp(dir);
+    CHECK(fd >= 0);
+    close(fd);
+    remove(dir);
+    CHECK(mkdir(dir, 0700) == 0);
+    char path[256], games[256], details[256];
+    snprintf(path, sizeof path, "%s/b.bm", dir);
+    snprintf(games, sizeof games, "%s/b.bm.games", dir);
+    snprintf(details, sizeof details, "%s/d.txt", dir);
+
+    NetShape shape = {1, {16}, {ACT_RELU}, ENC_TESAURO};
+    Net *n = net_new(61, CUBEFUL, &shape);
+    Search *s = search_new(n);
+
+    /* Three move decisions from the opening, the engine's 0-ply pick known:
+     * picked as the record's best (loss 0), as its third candidate (loss
+     * 0.05), and not among them (charged the worst, 0.08, and a miss). */
+    BenchRecord *m[3], *c[2];
+    GameState plays[ROLL_PLAYS_MAX];
+    float values[ROLL_PLAYS_MAX];
+    int rolls[3][2] = {{3, 1}, {4, 2}, {6, 5}};
+    for (int k = 0; k < 3; k++) {
+        m[k] = bench_record_new();
+        BenchRecord *r = m[k];
+        r->type = BENCH_MOVE;
+        r->state = state_start(P1);
+        r->dice[0] = rolls[k][0];
+        r->dice[1] = rolls[k][1];
+        r->weight = k + 1;
+        r->rolled = true;
+        int roll = roll_index(rolls[k][0], rolls[k][1]);
+        r->legal = search_rank(s, &r->state, roll, plays, values);
+        CHECK(r->legal >= 4);
+        r->ncand = 3;
+        int order[3][3] = {{0, 1, 2}, {1, 2, 0}, {1, 2, 3}};
+        for (int i = 0; i < 3; i++) {
+            r->cand[i] = plays[order[k][i]];
+            r->value[i] = i == 0 ? 0.1 : (i == 1 ? 0.02 : 0.05);
+            r->se[i] = 0.001;
+        }
+        if (k == 2)
+            r->value[2] = 0.08;
+    }
+    /* Two cube decisions, after 31 and 42, with rolled-out equities that
+     * put the right action against the engine's own 1-ply choice. */
+    for (int k = 0; k < 2; k++) {
+        c[k] = bench_record_new();
+        BenchRecord *r = c[k];
+        r->type = BENCH_CUBE;
+        GameState t = m[k]->cand[0];
+        char id[STATE_ID_LEN + 1];
+        state_to_id(&t, id);
+        CHECK(state_from_id(id, &r->state));
+        r->weight = 2;
+        r->rolled = true;
+        r->action = k == 0 ? BENCH_DT : BENCH_ND;
+    }
+    float nd0, dt0, nd1, dt1, v;
+    search_cube(s, &c[0]->state, 1, &nd0, &dt0);
+    search_cube(s, &c[1]->state, 1, &nd1, &dt1);
+    bool doubles0 = cube_action(nd0, dt0, &v) != CUBE_HOLD;
+    bool takes0 = dt0 < 1;
+    bool doubles1 = cube_action(nd1, dt1, &v) != CUBE_HOLD;
+    /* Record 0: the right action is double and drop (dt 1.2 > 1 > nd 0.6):
+     * double loss 0.4 if the engine holds, else 0; take loss 0.2 if it
+     * takes. Record 1: no double (nd 0.5, dt 0.4). */
+    c[0]->nd = 0.6;
+    c[0]->dt = 1.2;
+    c[1]->nd = 0.5;
+    c[1]->dt = 0.4;
+    for (int k = 0; k < 2; k++)
+        c[k]->nd_se = c[k]->dt_se = c[k]->diff_se = 0.01;
+    double want_double0 = doubles0 ? 0 : 0.4;
+    double want_take0 = takes0 ? 0.2 : 0;
+    double want_double1 = doubles1 ? 0.5 - 0.4 : 0;
+
+    BenchHeader h = bench_header(CUBEFUL);
+    h.records = 5;
+    h.move_met = 20;
+    h.move_kept = 1 + 2 + 3;
+    h.cube_met = 20;
+    h.cube_kept = 4;
+    h.games = 3;
+    bench_roll(&h);
+    BenchRecord *recs[] = {m[0], c[0], m[1], c[1], m[2]};
+    char *text = bench_text(&h, recs, 5);
+    spit(path, text);
+    free(text);
+
+    ScoreSettings set = {.net = n, .ply = 0, .play_candidates = 8,
+                         .play_delta = 0.16, .threads = 3};
+    ScoreResult r;
+    char err[1400] = "";
+    FILE *d = fopen(details, "w");
+    CHECK(score_file(&set, path, NULL, d, &r, err, sizeof err));
+    fclose(d);
+    if (err[0])
+        printf("  %s\n", err);
+    const ScoreKind *mv = &r.kind[SCORE_MOVE];
+    CHECK(mv->decisions == 6 && mv->best == 1 && mv->misses == 3);
+    CHECK(fabs(mv->loss - (2 * 0.05 + 3 * 0.08) / 6) < 1e-9);
+    CHECK(!r.by_games && mv->units == 5);
+    const ScoreKind *db = &r.kind[SCORE_DOUBLE], *tk = &r.kind[SCORE_TAKE];
+    CHECK(db->decisions == 4 && tk->decisions == 2);
+    CHECK(fabs(db->loss - (2 * want_double0 + 2 * want_double1) / 4) < 1e-6);
+    CHECK(fabs(tk->loss - want_take0) < 1e-6);
+    CHECK(tk->best == (takes0 ? 0 : 2));
+    CHECK(r.kind[SCORE_ALL].decisions == 12);
+    char *lines = slurp(details);
+    CHECK(strstr(lines, "4 move ") != NULL && strstr(lines, "1 take ") != NULL);
+    CHECK(strstr(lines, "3 take ") == NULL);
+    free(lines);
+
+    /* The thread count changes nothing. */
+    ScoreResult r1;
+    set.threads = 1;
+    CHECK(score_file(&set, path, NULL, NULL, &r1, err, sizeof err));
+    CHECK(memcmp(&r, &r1, sizeof r) == 0);
+
+    /* With provenance, the errors resample games: records 0 and 1 met in
+     * game 0, the rest in games 1 and 2. The means stay the same. */
+    spit(games, "0 0\n1 0\n1 0\n2 1\n2 1\n3 1\n3 2\n4 1\n4 2\n4 2\n");
+    CHECK(score_file(&set, path, games, NULL, &r1, err, sizeof err));
+    if (err[0])
+        printf("  %s\n", err);
+    CHECK(r1.by_games && r1.kind[SCORE_MOVE].units == 3);
+    CHECK(fabs(r1.kind[SCORE_MOVE].loss - mv->loss) < 1e-12);
+    CHECK(r1.kind[SCORE_MOVE].se != mv->se);
+    /* Provenance of another benchmark is refused. */
+    spit(games, "0 0\n1 0\n");
+    CHECK(!score_file(&set, path, games, NULL, &r1, err, sizeof err) &&
+          strstr(err, "is not this benchmark's provenance") != NULL);
+    spit(games, "0 9\n");
+    CHECK(!score_file(&set, path, games, NULL, &r1, err, sizeof err) &&
+          strstr(err, "is not of this benchmark") != NULL);
+
+    /* A net of other rules is refused, and so is a sample file. */
+    Net *dmp = net_new(61, DMP, &shape);
+    set.net = dmp;
+    CHECK(!score_file(&set, path, NULL, NULL, &r1, err, sizeof err) &&
+          strstr(err, "trained under dmp, the benchmark is of cubeful") != NULL);
+    net_free(dmp);
+
+    for (int k = 0; k < 3; k++)
+        bench_record_free(m[k]);
+    for (int k = 0; k < 2; k++)
+        bench_record_free(c[k]);
+    search_free(s);
+    net_free(n);
+    remove(path);
+    remove(games);
+    remove(details);
+    rmdir(dir);
+}
+
 int main(void) {
     e = expansion_new();
     single = expansion_new();
@@ -3044,6 +3204,7 @@ int main(void) {
     test_rollout_truncated_search();
     test_rollout_invariants();
     test_rollout_file();
+    test_score();
 
     expansion_free(e);
     expansion_free(single);

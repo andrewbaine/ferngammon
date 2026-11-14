@@ -58,7 +58,8 @@ void rollout_record(Rollout *r, BenchRecord *rec);
 
 /* The rollout command: rolls out the records of sample, or of its shard
  * shard of shards (shards 0 for all), into out, appending each record when
- * it is done. An out that exists is continued if its header is the one
+ * it is done. A whole rollout, when finished, copies <sample>.games to
+ * <out>.games if it exists, as merge does. An out that exists is continued if its header is the one
  * this would write, and refused otherwise. net_hash must be the loaded
  * net's checkpoint's. False with err set on failure, and when stopped
  * before the end, which running the same again continues. */

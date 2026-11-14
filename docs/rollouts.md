@@ -1,8 +1,8 @@
 # Rollout benchmarks
 
 A benchmark is a file of hard decisions, each with the rolled-out equities
-of its alternatives. A net, or a net with a search, is later scored by the
-equity it gives up against the rollout. Scoring is not part of this spec.
+of its alternatives. A net, or a net with a search, is scored by the equity
+it gives up against the rollout ("Scoring").
 
 Making one takes two steps:
 
@@ -867,12 +867,51 @@ The cube decision is a right no double and a take; the move decision has
 two candidates of 16 legal plays. The first real benchmark's records will
 replace these.
 
+## Scoring
+
+`score <bench> [<details>]` scores the loaded net, at `set score ply`
+(default 0) with its play filter `set score play-candidates` and
+`set score play-delta` (8 and 0.16), on a whole benchmark of the net's
+rules. The net need not be the benchmark's: comparing nets is what a
+benchmark is for.
+
+- **A move decision.** The engine plays as the sampler does: the legal
+  play with the highest n-ply value among those its filter keeps by 0-ply.
+  It loses the record's loss for that play, 0 for the best. A play that is
+  not among the record's candidates was not rolled out: it is charged the
+  record's worst loss, which understates the true loss, and counted as a
+  miss. The misses say how far the benchmark's candidates fit the engine.
+- **Double or not,** on every cube decision. The engine decides by its own
+  n-ply equities, at 1-ply when n is 0, and loses the rollout's value of
+  the right action less that of its own: `max(nd, min(dt, 1))` less `nd`
+  if it holds, or less `min(dt, 1)` if it doubles. A double is valued as
+  the opponent answering it rightly.
+- **Take or drop,** on the cube decisions where the sampler doubled
+  (`action` `dt` or `dp`), so that takes are scored in the proportion play
+  meets them. The engine takes when its `DT < 1`; it loses the better of
+  `-dt` (take) and `-1` (drop) less the one it chose.
+- **Weights.** Each decision counts as often as sampling met it.
+- **Standard errors.** With `<bench>.games`, which `rollout` and `merge`
+  copy from `<sample>.games`, the mean is a ratio over games, and its
+  error comes from the variation between whole games: the decisions of one
+  game are not independent. Without it, each record is its own unit.
+
+A log line for each kind (move, double, take, all) gives the decisions, the
+mean loss and its standard error, the share where the engine chose the
+rollout's best, and the misses. `<details>` gets a line a scored decision:
+`<record> <kind> <choice> <loss> <best> <miss>`, the record counted from 0.
+
+The loss is per decision, in the rules' units per unit of the cube, so a
+cube decision's loss counts like a move's. gnubg's error rates and
+performance ratings are scaled differently; this is plain equity.
+
 ## Commands and settings
 
 | command                            | does                                   |
 | ---------------------------------- | -------------------------------------- |
 | `sample <games> <out>`             | self-play with the loaded net          |
 | `rollout <sample> <out> [<i>/<k>]` | rolls out a sample, or one shard of it |
+| `score <bench> [<details>]`        | the loaded net's loss on a benchmark   |
 | `merge <out> <sample> <shard>...`  | joins the shards in sample order; or `merge <out> <sample> <pattern> <k>` |
 
 | setting                                | default | header key               |
@@ -887,6 +926,9 @@ replace these.
 | `set rollout truncate <T>\|off`        | off     | `rollout.truncate`       |
 | `set rollout vr on\|off`               | on, until the pilot decides | `rollout.vr` |
 | `set seed <n>`                         | time    | `sample.seed`, `rollout.seed` |
+| `set score ply <n>`                    | 0       | (not in a file)          |
+| `set score play-candidates <n>`        | 8       | (not in a file)          |
+| `set score play-delta <equity>`        | 0.16    | (not in a file)          |
 
 `threads` applies to both steps and is not in the header, since it changes
 nothing in the file. Both steps need a net loaded with `load weights`, and

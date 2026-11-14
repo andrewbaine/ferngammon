@@ -30,6 +30,7 @@
 #include "log.h"
 #include "rollout.h"
 #include "sample.h"
+#include "score.h"
 #include "search.h"
 
 static const char HELP[] =
@@ -140,6 +141,14 @@ static const char HELP_BENCH[] =
     "set rollout truncate <T>|off   stop each game after T plies, 2 or more,\n"
     "                               and score it by the net (default off)\n"
     "set rollout vr on|off          variance reduction (default on)\n"
+    "score <bench> [<details>]      the equity the loaded net gives up on a\n"
+    "                               benchmark, at set score ply, by kind of\n"
+    "                               decision; with <bench>.games, which\n"
+    "                               rollout and merge copy from the sample,\n"
+    "                               the errors resample whole games\n"
+    "set score ply <n>              the engine's depth, 0..4 (default 0)\n"
+    "set score play-candidates <n>  plays its search considers (default 8)\n"
+    "set score play-delta <eq>      ... within this of the best (default 0.16)\n"
     "merge <out> <sample> <shard>...  the shards of a rollout as one\n"
     "                               benchmark, in the sample's order; or\n"
     "                               merge <out> <sample> <pattern> <k>, the\n"
@@ -173,6 +182,8 @@ typedef struct {
     Table *table;       /* the game at the prompt */
     int sample_ply, sample_play_candidates, sample_candidates;
     double sample_play_delta, sample_delta, sample_cube_delta;
+    int score_ply, score_play_candidates;
+    double score_play_delta;
     long rollout_games;
     int rollout_truncate; /* 0 for off */
     bool rollout_vr;
@@ -1235,6 +1246,14 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
             return "rollout vr is on or off";
         s->rollout_vr = strcmp(value, "on") == 0;
+    } else if (strcmp(key, "score ply") == 0) {
+        if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
+            return "score ply is 0..4";
+        s->score_ply = (int)n;
+    } else if (strcmp(key, "score play-candidates") == 0) {
+        if (!parse_long(value, 1, &n) || n > ROLL_PLAYS_MAX)
+            return "score play-candidates is a positive number";
+        s->score_play_candidates = (int)n;
     } else if (strcmp(key, "sample ply") == 0) {
         if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
             return "sample ply is 0..4";
@@ -1249,7 +1268,8 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         s->sample_candidates = (int)n;
     } else if (strcmp(key, "sample play-delta") == 0 ||
                strcmp(key, "sample delta") == 0 ||
-               strcmp(key, "sample cube-delta") == 0) {
+               strcmp(key, "sample cube-delta") == 0 ||
+               strcmp(key, "score play-delta") == 0) {
         static char msg[64];
         char *end;
         errno = 0;
@@ -1261,6 +1281,7 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         }
         double *to = strcmp(key, "sample play-delta") == 0 ? &s->sample_play_delta
                      : strcmp(key, "sample delta") == 0    ? &s->sample_delta
+                     : strcmp(key, "score play-delta") == 0 ? &s->score_play_delta
                                                            : &s->sample_cube_delta;
         *to = d;
     } else {
@@ -1355,6 +1376,61 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
              out, rules_name(h.rules), h.ply, (unsigned long long)h.sample_seed,
              h.games, h.plies, h.cube_kept, h.cube_met, h.move_kept,
              h.move_met, h.records, now() - start);
+    return NULL;
+}
+
+/* The equity the loaded net gives up on a benchmark (score.h): a line for
+ * each kind of decision. The provenance is <bench>.games, which rollout and
+ * merge copy from the sample's, if it exists. */
+static const char *cmd_score(Session *s, const char *bench,
+                             const char *details) {
+    static char msg[1400];
+    if (s->net == NULL)
+        return "score needs a net: load weights <file>";
+    char games[1100] = "";
+    FILE *probe;
+    if (strlen(bench) < 1000) {
+        snprintf(games, sizeof games, "%s.games", bench);
+        if ((probe = fopen(games, "r")) != NULL)
+            fclose(probe);
+        else
+            games[0] = '\0';
+    }
+    FILE *d = NULL;
+    if (details != NULL && (d = fopen(details, "w")) == NULL) {
+        snprintf(msg, sizeof msg, "cannot write %s: %s", details,
+                 strerror(errno));
+        return msg;
+    }
+    ScoreSettings set = {.net = s->net,
+                         .ply = s->score_ply,
+                         .play_candidates = s->score_play_candidates,
+                         .play_delta = s->score_play_delta,
+                         .threads = s->threads};
+    ScoreResult r;
+    double start = now();
+    bool ok = score_file(&set, bench, games[0] ? games : NULL, d, &r, msg,
+                         sizeof msg);
+    if (d != NULL && fclose(d) != 0 && ok) {
+        snprintf(msg, sizeof msg, "cannot write %s: %s", details,
+                 strerror(errno));
+        ok = false;
+    }
+    if (!ok)
+        return msg;
+    static const char *const names[] = {"move", "double", "take", "all"};
+    for (int k = 0; k < SCORE_KINDS; k++) {
+        const ScoreKind *sk = &r.kind[k];
+        if (sk->decisions == 0)
+            continue;
+        log_line(stdout, "score %s: %s, ply %d: %-6s %6ld decisions  loss "
+                 "%.4f +/- %.4f  best %.1f%%  missed %ld  (%s%ld %s)", bench,
+                 rules_name(s->net->rules), s->score_ply, names[k],
+                 sk->decisions, sk->loss, sk->se,
+                 100.0 * (double)sk->best / (double)sk->decisions, sk->misses,
+                 "", sk->units, r.by_games ? "games" : "records");
+    }
+    log_line(stdout, "score %s: done  %.1fs", bench, now() - start);
     return NULL;
 }
 
@@ -1487,6 +1563,9 @@ static const char *run(Session *s, char *line) {
         }
         return cmd_rollout(s, words[1], words[2], shard, shards);
     }
+    if (strcmp(cmd, "score") == 0)
+        return n == 2 || n == 3 ? cmd_score(s, words[1], n == 3 ? words[2] : NULL)
+                                : "usage: score <bench> [<details>]";
     if (strcmp(cmd, "merge") == 0) {
         static char msg[1400];
         if (n < 4)
@@ -1662,6 +1741,8 @@ int main(int argc, char **argv) {
                  .sample_candidates = 8,
                  .sample_delta = 0.16,
                  .sample_cube_delta = 0.16,
+                 .score_play_candidates = 8,
+                 .score_play_delta = 0.16,
                  .rollout_games = BENCH_BLOCK,
                  .rollout_vr = true};
     signal(SIGINT, on_signal);

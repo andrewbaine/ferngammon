@@ -56,6 +56,8 @@ if aws s3 cp "$remote/sample.bm" "$tmp/sample.bm" --only-show-errors 2> /dev/nul
 else
     aws s3 cp "$net" "$remote/net.net" --only-show-errors
     aws s3 cp "$sample" "$remote/sample.bm" --only-show-errors
+    [ ! -f "$sample.games" ] ||
+        aws s3 cp "$sample.games" "$remote/sample.bm.games" --only-show-errors
     aws s3 cp "$settings" "$remote/settings" --only-show-errors
     echo "$COMMIT" | aws s3 cp - "$remote/commit" --only-show-errors
 fi
