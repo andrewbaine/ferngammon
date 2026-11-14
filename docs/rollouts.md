@@ -294,6 +294,7 @@ the reasoning behind the last column, and "Budget" how to choose them.
 | `n_c`, `n_q` | `rollout.checker-ply`, `rollout.cube-ply` | π's checker and cube depth           | fixed: 0 and 1          | a stronger π and less player bias, at a large cost           | no         |
 |              | `rollout.stratified-rolls` | opening rolls enumerated                            | fixed: 2                |                                                              |            |
 |              | `rollout.seed`            | the dice after the stratified rolls                  | any                     | other noise                                                  | no change in expectation |
+| `C`, `P`     | `rollout.bearoff`         | the bearoff database: a game stops at the first race it covers, scored exactly | none, or `load bearoff` | less noise, and none of the net's error in those races | no change in expectation |
 
 **What they determine**
 
@@ -814,6 +815,7 @@ The keys:
 | `rollout.vr`               | `on` or `off`                                                  |
 | `rollout.truncate`         | `T`, at least 2, or `off`                                      |
 | `rollout.seed`             | the rollout's seed                                             |
+| `rollout.bearoff`          | `<C> <P> <hash>` of the bearoff database that ended games, only when one was loaded |
 | `rollout.build`            | FNV-1a 64 over the three build keys below                      |
 | `rollout.build-lanes`      | `NET_LANES`                                                    |
 | `rollout.build-cc`         | the compiler and its version                                   |
@@ -929,6 +931,7 @@ performance ratings are scaled differently; this is plain equity.
 | `set rollout truncate <T>\|off`        | off     | `rollout.truncate`       |
 | `set rollout vr on\|off`               | on, until the pilot decides | `rollout.vr` |
 | `set seed <n>`                         | time    | `sample.seed`, `rollout.seed` |
+| `load bearoff <file>`                  | none    | `rollout.bearoff`        |
 | `set score ply <n>`                    | 0       | (not in a file)          |
 | `set score play-candidates <n>`        | 8       | (not in a file)          |
 | `set score play-delta <equity>`        | 0.16    | (not in a file)          |
@@ -1055,7 +1058,7 @@ These cost nothing and a tool can print them for any benchmark:
     later versions allow it: if the labels barely move, they are stable;
   - gnubg's rollouts, which speedy already runs on AWS: dmp is its 1-away
     1-away score, and cubeless and Jacoby money are standard settings;
-  - exact bearoff values, in the endgames they cover, once fern has them;
+  - exact bearoff values, in the endgames they cover (`load bearoff`);
   - `truncate off` against `T`, which the pilot does.
 - **Validity.** Score a ladder of nets whose strengths `match` and
   `compare` have measured, such as the checkpoints of `../runs/dmp128`, and

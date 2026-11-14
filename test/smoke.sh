@@ -544,4 +544,32 @@ if printf 'set rollout truncate 1\n' | $fern 2> "$dir/err33"; then echo "expecte
 grep -q "^${ts}line 1: rollout truncate is off, or 2 or more plies$" "$dir/err33"
 if printf 'rollout a b 2/2\n' | $fern 2> "$dir/err34"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: rollout: a shard is <i>/<k> with 0 <= i < k$" "$dir/err34"
+# Bearoff databases: built under the session's rules, loaded, named in a
+# rollout's header, and their errors.
+printf 'set threads 2\nbearoff build 3 4 %s/bo.db\n' "$dir" | $fern > "$dir/bo1"
+grep -q "^${ts}bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, 35 positions a side, hash [0-9a-f]\{16\}  [0-9.]*s$" "$dir/bo1"
+test -s "$dir/bo.db" && ! test -e "$dir/bo.db.tmp"
+printf 'set threads 1\nbearoff build 3 4 %s/bo1.db\n' "$dir" | $fern > /dev/null
+cmp -s "$dir/bo.db" "$dir/bo1.db"
+printf 'load bearoff %s/bo.db\nunload bearoff\n' "$dir" | $fern > "$dir/bo2"
+grep -q "^${ts}loaded bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, hash [0-9a-f]\{16\}$" "$dir/bo2"
+hash=$(sed -n 's/.*hash \([0-9a-f]\{16\}\)  .*/\1/p' "$dir/bo1")
+printf "load weights %s/tpd/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/bb.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
+grep -q "^rollout.bearoff          3 4 $hash$" "$dir/bb.bm"
+! grep -q "^rollout.bearoff" "$dir/b.bm"
+if printf "load weights %s/tpd/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err37"
+printf 'set gammons off\nbearoff build 2 3 %s/dmp.db\n' "$dir" | $fern > /dev/null
+if printf "load weights %s/tpd/latest.net\nload bearoff %s/dmp.db\n$roll"'rollout %s/s0.bm %s/bd.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 7: the bearoff database is of other rules than the net's$" "$dir/err38"
+if printf 'bearoff build 3 13 %s/x.db\n' "$dir" | $fern 2> "$dir/err39"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: bearoff points is 1..12$" "$dir/err39"
+if printf 'bearoff build 16 4 %s/x.db\n' "$dir" | $fern 2> "$dir/err40"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: bearoff checkers is 1..15$" "$dir/err40"
+if printf 'bearoff build 3 x %s/x.db\n' "$dir" | $fern 2> "$dir/err41"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: bearoff build <checkers> <points> <file>$" "$dir/err41"
+if printf 'load bearoff %s/tpd/latest.net\n' "$dir" | $fern 2> "$dir/err42"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: cannot load $dir/tpd/latest.net: not a bearoff database$" "$dir/err42"
+if printf 'unload weights\n' | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: unload bearoff$" "$dir/err43"
 echo "smoke ok"

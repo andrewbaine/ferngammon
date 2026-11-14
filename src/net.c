@@ -1,4 +1,5 @@
 #include "net.h"
+#include "bearoff.h"
 #include "log.h"
 
 #include <errno.h>
@@ -1167,6 +1168,7 @@ static void turned_states(const Expansion *e, const GameState *s,
 NetPlayer *net_player_new(const Net *n) {
     NetPlayer *p = alloc_aligned(sizeof *p);
     p->net = n;
+    p->bearoff = NULL;
     p->e = expansion_new();
     p->turned = alloc_aligned(PLAYS_MAX * sizeof *p->turned);
     p->values = alloc_aligned(PLAYS_MAX * sizeof *p->values);
@@ -1182,13 +1184,24 @@ void net_player_free(NetPlayer *p) {
     free(p);
 }
 
+void net_player_use_bearoff(NetPlayer *p, const Bearoff *b) {
+    p->bearoff = b != NULL && b->rules == p->net->rules ? b : NULL;
+}
+
+/* The net's values, and the database's where it covers a state. */
+static void player_values(const NetPlayer *p, const GameState *states, int n,
+                          float *values) {
+    net_values(p->net, states, n, values);
+    bearoff_values(p->bearoff, states, n, values);
+}
+
 static int net_move(const Game *g, const Expansion *e, int roll, void *ctx) {
     NetPlayer *p = ctx;
     (void)g;
     int n = roll_plays(e, roll);
     for (int i = 0; i < n; i++)
         p->turned[i] = *roll_state(e, roll, i);
-    net_values(p->net, p->turned, n, p->batch);
+    player_values(p, p->turned, n, p->batch);
     for (int i = 0; i < n; i++)
         p->values[roll_state_index(e, roll, i)] = p->batch[i];
     return net_best_play(e, p->values, roll);
@@ -1196,13 +1209,15 @@ static int net_move(const Game *g, const Expansion *e, int roll, void *ctx) {
 
 void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
                        float *owned) {
+    if (bearoff_cube_equities(p->bearoff, s, hold, owned))
+        return;
     Expansion *e = p->e;
     expand(s, e);
-    net_values(p->net, e->states, e->nstates, p->values);
+    player_values(p, e->states, e->nstates, p->values);
     *hold = net_backup(e, p->values);
 
     turned_states(e, s, p->turned);
-    net_values(p->net, p->turned, e->nstates, p->values);
+    player_values(p, p->turned, e->nstates, p->values);
     *owned = net_backup(e, p->values);
 }
 

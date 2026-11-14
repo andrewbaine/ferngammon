@@ -115,6 +115,12 @@ static int best_of(const Expansion *e, const float *values, int roll,
     return best;
 }
 
+void rollout_values(const RolloutSettings *set, const GameState *states,
+                    int n, float *values) {
+    net_values(set->net, states, n, values);
+    bearoff_values(set->bearoff, states, n, values);
+}
+
 double rollout_game(Rollout *r, int worker, const GameState *start,
                     bool mover_on_roll, uint64_t key, long g) {
     const RolloutSettings *set = &r->set;
@@ -136,6 +142,9 @@ double rollout_game(Rollout *r, int worker, const GameState *start,
 
     for (int ply = 1;; ply++) {
         double cube = (double)(1 << t.cube_turns);
+        float exact;
+        if (bearoff_value(set->bearoff, &t, &exact))
+            return side * (double)exact * cube - luck;
         if (set->truncate > 0 && ply > set->truncate)
             return side * (double)net_value(net, &t) * cube - luck;
 
@@ -153,7 +162,7 @@ double rollout_game(Rollout *r, int worker, const GameState *start,
         GameState next;
         if (set->vr || doubling) {
             expand(&t, e);
-            net_values(net, e->states, e->nstates, w->values);
+            rollout_values(set, e->states, e->nstates, w->values);
             const GameState *succ = e->states;
             const float *vals = w->values;
             float mean = net_backup(e, w->values);
@@ -161,7 +170,8 @@ double rollout_game(Rollout *r, int worker, const GameState *start,
                 /* The 1-ply cube action of net_player, on the same
                  * expansion. */
                 turn_cube(e, &t, w->turned);
-                net_values(net, w->turned, e->nstates, w->turned_values);
+                rollout_values(set, w->turned, e->nstates,
+                               w->turned_values);
                 float owned = net_backup(e, w->turned_values), value;
                 CubeAction a = cube_action(mean, 2 * owned, &value);
                 if (a == CUBE_DROPPED)
@@ -184,7 +194,7 @@ double rollout_game(Rollout *r, int worker, const GameState *start,
             int count = roll_plays(e, roll);
             for (int i = 0; i < count; i++)
                 w->plays[i] = *roll_state(e, roll, i);
-            net_values(net, w->plays, count, w->values);
+            rollout_values(set, w->plays, count, w->values);
             int best = 0;
             for (int i = 1; i < count; i++)
                 if (-w->values[i] > -w->values[best])
@@ -577,6 +587,16 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
     h.build = bench_build_hash(h.build_lanes, h.build_cc, h.build_cpu);
     h.shard = shard;
     h.shards = shards;
+    if (set->bearoff != NULL) {
+        if (set->bearoff->rules != set->net->rules) {
+            snprintf(err, size, "the bearoff database is of other rules "
+                     "than the net's");
+            goto done;
+        }
+        h.bearoff_checkers = set->bearoff->checkers;
+        h.bearoff_points = set->bearoff->points;
+        h.bearoff_hash = set->bearoff->hash;
+    }
     FILE *mem = open_memstream(&header, &header_len);
     bench_write_header(mem, &h);
     fclose(mem);

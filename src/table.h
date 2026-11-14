@@ -36,6 +36,13 @@ void table_seed(Table *t, uint64_t seed);
  * The net must stay alive until the next call. */
 void table_use_net(Table *t, const Net *net);
 
+struct Bearoff;
+
+/* A bearoff database for the computer and hint, or NULL for none. Its
+ * exact values replace the net's in the races it covers, when it is of the
+ * game's rules. It must stay alive until the next call. */
+void table_use_bearoff(Table *t, const struct Bearoff *b);
+
 /* new game, or with session also a new session, which clears the score: the
  * opening roll, then whatever the computer does before a human must act. A
  * game in progress is abandoned. */

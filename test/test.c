@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+#include "bearoff.h"
 #include "bench.h"
 #include "expand.h"
 #include "net.h"
@@ -2085,6 +2086,7 @@ static void test_bench_round_trip(void) {
     if (err[0] != '\0')
         printf("  %s\n", err);
     CHECK(back.truncate == 0 && back.shards == 0);
+    CHECK(back.bearoff_checkers == 0 && strstr(text, "rollout.bearoff") == NULL);
 
     /* The benchmark copies its sample's part byte for byte, comments and
      * padding included, and its own records' comment follows. */
@@ -2105,6 +2107,24 @@ static void test_bench_round_trip(void) {
     free(copy);
     free(sample);
     bench_header_free(&back);
+    free(text);
+
+    /* With a bearoff database, rollout.bearoff names it, after the seed. */
+    h.bearoff_checkers = 6;
+    h.bearoff_points = 7;
+    h.bearoff_hash = 0x0123456789abcdefULL;
+    text = bench_text(&h, recs, 2);
+    CHECK(strstr(text, "\nrollout.bearoff          6 7 0123456789abcdef\n"
+                       "rollout.build ") != NULL);
+    CHECK(bench_parse(text, &back, err, recs, 2));
+    CHECK(back.bearoff_checkers == 6 && back.bearoff_points == 7 &&
+          back.bearoff_hash == h.bearoff_hash);
+    bench_header_free(&back);
+    char *bad = bench_edit(text, "6 7 0123456789abcdef",
+                           "6 13 0123456789abcdef");
+    CHECK(!bench_parse(bad, &back, err, recs, 2) &&
+          strstr(err, "rollout.bearoff is <checkers> <points> <hash>") != NULL);
+    free(bad);
     free(text);
 
     bench_record_free(move);
@@ -3198,6 +3218,369 @@ static void test_score(void) {
     remove(games);
     remove(details);
     rmdir(dir);
+
+
+/* ---- bearoff databases ---- */
+
+/* A race of a side's counts on points 1..6 against the opponent's, each
+ * counted from their own ace. */
+static GameState race(const int *mine, const int *theirs) {
+    GameState s = {.cube = CUBE_CENTERED, .can_double = true};
+    for (int i = 0; i < 6; i++) {
+        s.checkers[i + 1] = (int8_t)mine[i];
+        s.checkers[BAR - 1 - i] = (int8_t)-theirs[i];
+    }
+    return s;
+}
+
+static void test_bearoff_rank(void) {
+    /* Ranks are a bijection onto 0..N-1, and the empty side is 0. */
+    char err[256];
+    Bearoff *b = bearoff_build(DMP, 4, 5, 1, err, sizeof err);
+    CHECK(b != NULL && b->positions == 126); /* C(9, 5) */
+    uint8_t *seen = calloc(126, 1);
+    int8_t c[5];
+    long n = 0;
+    for (c[0] = 0; c[0] <= 4; c[0]++)
+        for (c[1] = 0; c[0] + c[1] <= 4; c[1]++)
+            for (c[2] = 0; c[0] + c[1] + c[2] <= 4; c[2]++)
+                for (c[3] = 0; c[0] + c[1] + c[2] + c[3] <= 4; c[3]++)
+                    for (c[4] = 0; c[0] + c[1] + c[2] + c[3] + c[4] <= 4;
+                         c[4]++) {
+                        uint64_t r = bearoff_rank(b, c);
+                        CHECK(r < 126 && !seen[r]);
+                        if (r < 126)
+                            seen[r] = 1;
+                        n++;
+                    }
+    CHECK(n == 126);
+    int8_t zero[5] = {0};
+    CHECK(bearoff_rank(b, zero) == 0);
+    free(seen);
+    bearoff_free(b);
+    CHECK(bearoff_positions(15, 6) == 54264); /* gnubg's one-sided count */
+    CHECK(bearoff_check(0, 6) != NULL && bearoff_check(16, 6) != NULL);
+    CHECK(bearoff_check(3, 0) != NULL && bearoff_check(3, 13) != NULL);
+    CHECK(bearoff_build(DMP, 3, 13, 1, err, sizeof err) == NULL &&
+          strstr(err, "points") != NULL);
+}
+
+static void test_bearoff_cover(void) {
+    /* The invariant: nothing on a bar or above P, at most C a side, and
+     * the game not over. */
+    char err[256];
+    Bearoff *b = bearoff_build(CUBELESS, 3, 4, 2, err, sizeof err);
+    float v;
+    GameState s = STATE([1] = 2, [4] = 1, [24] = -3);
+    CHECK(bearoff_index(b, &s) >= 0);
+    s = STATE([1] = 2, [5] = 1, [24] = -3); /* above P */
+    CHECK(!bearoff_value(b, &s, &v));
+    s = STATE([1] = 2, [25] = 1, [24] = -3); /* on the bar */
+    CHECK(!bearoff_value(b, &s, &v));
+    s = STATE([1] = 2, [4] = 1, [20] = -3); /* the opponent above P */
+    CHECK(!bearoff_value(b, &s, &v));
+    s = STATE([1] = 2, [4] = 1, [24] = -2, [0] = -1); /* theirs on the bar */
+    CHECK(!bearoff_value(b, &s, &v));
+    s = STATE([1] = 3, [4] = 1, [24] = -3); /* more than C */
+    CHECK(!bearoff_value(b, &s, &v));
+    s = STATE([1] = 2, [4] = 1, [24] = -4);
+    CHECK(!bearoff_value(b, &s, &v));
+    s = STATE([1] = 2); /* over: the opponent is off */
+    CHECK(!bearoff_value(b, &s, &v));
+    CHECK(!bearoff_value(NULL, &s, &v));
+    /* The start of the game, and a contact position, are not races. */
+    s = state_start(P1);
+    CHECK(!bearoff_value(b, &s, &v));
+    /* The cube's place does not matter without the cube. */
+    s = STATE([1] = 2, [4] = 1, [24] = -3);
+    GameState o = s;
+    o.cube = P2;
+    o.turn = P1;
+    CHECK(bearoff_index(b, &s) == bearoff_index(b, &o));
+    bearoff_free(b);
+}
+
+/* The 1-ply backup of s from the database's own values and the rules'
+ * scoring, through expand: what the solver should have stored. hold is
+ * the player's equity if they do not double, as rules_points and
+ * state_next see the successors. */
+static double bearoff_backup(const Bearoff *b, const GameState *s,
+                             Expansion *x) {
+    expand(s, x);
+    double sum = 0;
+    for (int hi = 1; hi <= 6; hi++)
+        for (int lo = 1; lo <= hi; lo++) {
+            int roll = roll_index(hi, lo);
+            double best = -1e9;
+            for (int i = 0; i < roll_plays(x, roll); i++) {
+                const GameState *t = roll_state(x, roll, i);
+                int points = rules_points(b->rules, t);
+                float v = 0;
+                double value = points > 0 ? points
+                               : bearoff_value(b, t, &v) ? -(double)v
+                                                         : 1e9;
+                if (value > best)
+                    best = value;
+            }
+            sum += (hi == lo ? 1 : 2) * best;
+        }
+    return sum / 36;
+}
+
+static void test_bearoff_bellman(void) {
+    /* Every covered pair of a database with gammons, under each rules,
+     * satisfies the Bellman equation by the generator's moves and
+     * rules_points' scoring, which the solver uses neither of directly:
+     * so gammons, Jacoby and the cube are scored as the game scores them.
+     * 15 checkers on 2 points and every state of the cube. */
+    char err[256];
+    Expansion *x = expansion_new();
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Bearoff *b = bearoff_build(rules, 15, 2, 3, err, sizeof err);
+        CHECK(b != NULL);
+        double worst = 0;
+        bool gammon = false, covered = true;
+        for (int a0 = 0; a0 <= 15; a0++)
+            for (int a1 = 0; a0 + a1 <= 15; a1++)
+                for (int b0 = 0; b0 <= 15; b0++)
+                    for (int b1 = 0; b0 + b1 <= 15; b1++) {
+                        if (a0 + a1 == 0 || b0 + b1 == 0)
+                            continue;
+                        GameState s = race((int[6]){a0, a1},
+                                           (int[6]){b0, b1});
+                        s.turn = P1;
+                        /* By the cube's place: centred, the player's, the
+                         * opponent's; each before the roll and after. */
+                        for (int c = 0; c < (rules_has_cube(rules) ? 3 : 1);
+                             c++) {
+                            s.cube = (int8_t)(c == 0 ? CUBE_CENTERED
+                                              : c == 1 ? P1
+                                                       : P2);
+                            s.can_double = false;
+                            float v = 0;
+                            covered &= bearoff_value(b, &s, &v);
+                            double hold = bearoff_backup(b, &s, x);
+                            double d = fabs(hold - v);
+                            if (d > worst)
+                                worst = d;
+                            if (v > 1.0001 || v < -1.0001)
+                                gammon = true;
+                            if (c == 2 || !rules_has_cube(rules))
+                                continue;
+                            /* May double: hold or the cube action. */
+                            s.can_double = true;
+                            GameState dbl = state_double(&s);
+                            double owned = bearoff_backup(b, &dbl, x);
+                            float value;
+                            cube_action((float)hold, (float)(2 * owned),
+                                        &value);
+                            covered &= bearoff_value(b, &s, &v);
+                            if (fabs(value - v) > worst)
+                                worst = fabs(value - v);
+                            float h = 0, o = 0;
+                            covered &= bearoff_cube_equities(b, &s, &h, &o);
+                            if (fabs(h - hold) > worst)
+                                worst = fabs(h - hold);
+                            if (fabs(o - owned) > worst)
+                                worst = fabs(o - owned);
+                        }
+                    }
+        CHECK(covered && worst < 1e-5);
+        /* Gammons count under cubeless and cubeful, never under dmp, and
+         * under jacoby only once the cube is turned: then a value can pass
+         * 1 only with the cube owned. */
+        CHECK(gammon == (rules == CUBELESS || rules == CUBEFUL ||
+                         rules == JACOBY));
+        if (worst >= 1e-5)
+            printf("  %s: worst %g\n", rules_name(rules), worst);
+        bearoff_free(b);
+    }
+    expansion_free(x);
+}
+
+static void test_bearoff_known(void) {
+    /* Values checked against gnubg 1.07's two-sided database by eval:
+     * cubeless equity, then no double and double, take. Under dmp and
+     * jacoby, gammons are impossible with 6 checkers, so they equal
+     * cubeless and cubeful. */
+    static const struct {
+        const char *id;
+        double cubeless, nd, dt;
+    } known[] = {
+        {"EAAAgAAAAAAAAA", +0.569, +0.500, +1.000},
+        {"EAAAOBUAAAAAAA", -0.987, -1.000, -2.000},
+        {"CgAAoDkAAAAAAA", -0.988, -1.000, -2.000},
+        {"aQAAwAAAAAAAAA", +0.954, +0.954, +1.907},
+        {"SAAAkAAAAAAAAA", +0.839, +0.839, +1.679},
+        {"KgEAQNkAAAAAAA", -0.688, -0.905, -1.831},
+        {"wwIAQCMAAAAAAA", +0.931, +0.970, +1.863},
+        {"QgAAEAMAAAAAAA", -0.075, -0.081, -0.325},
+    };
+    char err[256];
+    Bearoff *db[4];
+    for (int k = 0; k < 4; k++)
+        db[k] = bearoff_build((Rules)k, 6, 6, 4, err, sizeof err);
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) {
+        GameState s;
+        CHECK(state_from_id(known[i].id, &s));
+        float v, h, o;
+        CHECK(bearoff_value(db[CUBELESS], &s, &v) &&
+              fabs(v - known[i].cubeless) < 6e-4);
+        CHECK(bearoff_value(db[DMP], &s, &v) &&
+              fabs(v - known[i].cubeless) < 6e-4);
+        for (int k = 0; k < 2; k++) {
+            Bearoff *b = db[k == 0 ? CUBEFUL : JACOBY];
+            CHECK(bearoff_cube_equities(b, &s, &h, &o));
+            CHECK(fabs(h - known[i].nd) < 6e-4 &&
+                  fabs(2 * o - known[i].dt) < 1.1e-3);
+            float want = 2 * o < 1 ? 2 * o : 1;
+            if (want < h)
+                want = h;
+            CHECK(bearoff_value(b, &s, &v) && v == want);
+        }
+    }
+    for (int k = 0; k < 4; k++)
+        bearoff_free(db[k]);
+}
+
+static void test_bearoff_file(void) {
+    /* Any thread count builds the same database, and a file maps back to
+     * the same values and hash. A damaged file is refused. */
+    char err[256], path[] = "/tmp/fern-bearoff-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    Bearoff *one = bearoff_build(JACOBY, 5, 5, 1, err, sizeof err);
+    Bearoff *four = bearoff_build(JACOBY, 5, 5, 4, err, sizeof err);
+    size_t bytes = (size_t)(one->positions * one->positions) *
+                   BEAROFF_CUBE_VALUES * sizeof(float);
+    CHECK(one->hash == four->hash &&
+          memcmp(one->values, four->values, bytes) == 0);
+    CHECK(bearoff_save(one, path));
+    Bearoff *back = bearoff_load(path, err, sizeof err);
+    CHECK(back != NULL && back->rules == JACOBY && back->checkers == 5 &&
+          back->points == 5 && back->hash == one->hash &&
+          memcmp(back->values, one->values, bytes) == 0);
+    GameState s = STATE([2] = 2, [5] = 1, [23] = -3, [20] = -1);
+    CHECK(bearoff_index(back, &s) == bearoff_index(one, &s));
+    bearoff_free(back);
+
+    FILE *f = fopen(path, "r+b");
+    CHECK(f != NULL && ftruncate(fileno(f), 100) == 0);
+    fclose(f);
+    CHECK(bearoff_load(path, err, sizeof err) == NULL &&
+          strstr(err, "truncated") != NULL);
+    f = fopen(path, "wb");
+    fputs("not a database at all, not at all, nothing like one at all..."
+          "........", f);
+    fclose(f);
+    CHECK(bearoff_load(path, err, sizeof err) == NULL &&
+          strstr(err, "not a bearoff database") != NULL);
+    remove(path);
+    CHECK(bearoff_load(path, err, sizeof err) == NULL &&
+          strstr(err, "cannot load") != NULL);
+    bearoff_free(one);
+    bearoff_free(four);
+}
+
+static void test_bearoff_play(void) {
+    /* A net player with a database decides covered races by the database:
+     * its cube equities are the database's, and its play is the one the
+     * database prefers. One of other rules is ignored. */
+    char err[256];
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Net *n = rollout_net(rules, 13);
+        Bearoff *b = bearoff_build(rules, 4, 6, 2, err, sizeof err);
+        Bearoff *other = bearoff_build(rules == DMP ? CUBELESS : DMP, 2, 2,
+                                       1, err, sizeof err);
+        NetPlayer *np = net_player_new(n);
+        net_player_use_bearoff(np, other);
+        CHECK(np->bearoff == NULL);
+        net_player_use_bearoff(np, b);
+        CHECK(np->bearoff == b);
+        GameState s = STATE([6] = 2, [5] = 1, [2] = 1, [19] = -2, [23] = -1);
+        s.can_double = true;
+        if (rules_has_cube(rules)) {
+            float h, o, bh, bo;
+            net_cube_equities(np, &s, &h, &o);
+            CHECK(bearoff_cube_equities(b, &s, &bh, &bo) && h == bh &&
+                  o == bo);
+        }
+        /* Each roll's play is one of those the database values best. */
+        Game g = {.rules = rules, .state = s, .winner = -1};
+        Player p = net_player(np);
+        for (int roll = 0; roll < ROLLS; roll++) {
+            expand_roll(&s, roll, e);
+            int i = p.move(&g, e, roll, p.ctx);
+            float best = -1e9, got = 0;
+            for (int j = 0; j < roll_plays(e, roll); j++) {
+                const GameState *t = roll_state(e, roll, j);
+                float v = 0;
+                int points = rules_points(rules, t);
+                if (points == 0)
+                    CHECK(bearoff_value(b, t, &v));
+                float value = points > 0 ? (float)points : -v;
+                if (value > best)
+                    best = value;
+                if (j == i)
+                    got = value;
+            }
+            CHECK(got == best);
+        }
+        net_player_free(np);
+        bearoff_free(b);
+        bearoff_free(other);
+        net_free(n);
+    }
+}
+
+static void test_bearoff_rollout(void) {
+    /* A rollout from a covered race stops at once with the exact value,
+     * every game, so its mean is the database's and its error 0. */
+    char err[256];
+    double *res = malloc(BENCH_BLOCK * sizeof *res);
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Net *n = rollout_net(rules, 17);
+        Bearoff *b = bearoff_build(rules, 5, 6, 4, err, sizeof err);
+        Bearoff *big = bearoff_build(rules, 5, 7, 4, err, sizeof err);
+        for (int vr = 0; vr < 2; vr++) {
+            RolloutSettings set = {.net = n, .games = BENCH_BLOCK, .vr = vr,
+                                   .seed = 3, .threads = 3, .bearoff = b};
+            Rollout *r = rollout_new(&set);
+            GameState s = STATE([6] = 2, [3] = 2, [1] = 1, [19] = -3,
+                                [22] = -2);
+            s.can_double = rules_has_cube(rules);
+            float v;
+            CHECK(bearoff_value(b, &s, &v));
+            rollout_alternative(r, &s, true, 1, res);
+            for (long g = 0; g < BENCH_BLOCK; g++)
+                CHECK(res[g] == v);
+            /* The opponent on roll: the mover's result is minus theirs. */
+            rollout_alternative(r, &s, false, 1, res);
+            CHECK(res[0] == -v);
+
+            /* A checker on 7 is outside P = 6, but every play of every
+             * roll moves it inside, since the checker on the ace takes at
+             * most one die. The stratified first roll throws each roll
+             * its share of a block, and the player then chooses by the
+             * database alone, so the mean is the exact value from the
+             * database of P = 7, with variance reduction or without. */
+            GameState w = STATE([7] = 1, [1] = 1, [19] = -2, [22] = -1);
+            w.can_double = false;
+            CHECK(!bearoff_value(b, &w, &v) && bearoff_value(big, &w, &v));
+            rollout_alternative(r, &w, true, 1, res);
+            double mean = sum_of(res, BENCH_BLOCK) / BENCH_BLOCK;
+            CHECK(fabs(mean - v) < 1e-5);
+            rollout_free(r);
+        }
+        bearoff_free(b);
+        bearoff_free(big);
+        net_free(n);
+    }
+    free(res);
 }
 
 int main(void) {
@@ -3249,6 +3632,13 @@ int main(void) {
     test_rollout_invariants();
     test_rollout_file();
     test_score();
+    test_bearoff_rank();
+    test_bearoff_cover();
+    test_bearoff_bellman();
+    test_bearoff_known();
+    test_bearoff_file();
+    test_bearoff_play();
+    test_bearoff_rollout();
 
     expansion_free(e);
     expansion_free(single);

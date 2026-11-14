@@ -287,10 +287,15 @@ typedef enum { CUBE_HOLD, CUBE_TAKEN, CUBE_DROPPED } CubeAction;
 
 CubeAction cube_action(float hold, float doubled, float *value);
 
+struct Bearoff;
+
 /* The net as a side in game_run: the best play by value, and the cube by the
- * same one-ply backups training uses. */
+ * same one-ply backups training uses. With a bearoff database of the net's
+ * rules, its exact values replace the net's wherever it covers a position,
+ * so the side plays the races it covers perfectly. */
 typedef struct {
     const Net *net;
+    const struct Bearoff *bearoff; /* NULL, or of the net's rules */
     Expansion *e;
     GameState *turned; /* the states of e with the cube turned */
     float *values;
@@ -299,12 +304,16 @@ typedef struct {
 
 NetPlayer *net_player_new(const Net *n);
 void net_player_free(NetPlayer *p);
+
+/* Gives the player a bearoff database, or takes it away with NULL. One of
+ * other rules than the net's is ignored. b must outlive its use. */
+void net_player_use_bearoff(NetPlayer *p, const struct Bearoff *b);
 Player net_player(NetPlayer *p);
 
 /* The equities of the player on turn of s, by the one-ply backups the net
  * plays with: hold without doubling, and owned with the cube turned and in
  * the opponent's hands, which is half the equity of a double that is
- * taken. */
+ * taken. Where the player's bearoff database covers s, its exact ones. */
 void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
                        float *owned);
 

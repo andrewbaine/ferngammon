@@ -70,6 +70,11 @@ typedef struct {
     char build_cc[BENCH_TEXT_MAX];
     char build_cpu[BENCH_TEXT_MAX];
     int shard, shards; /* shard of shards; shards is 0 if not a shard */
+    /* The bearoff database the rollout ended games with, if any: its
+     * checkers, points and hash (bearoff.h). bearoff_checkers is 0 if
+     * none, and then the header has no rollout.bearoff. */
+    int bearoff_checkers, bearoff_points;
+    uint64_t bearoff_hash;
 
     /* The sample part as read: every line from the first through
      * sample.records. A benchmark copies it byte for byte. NULL in a header

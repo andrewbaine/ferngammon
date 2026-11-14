@@ -99,6 +99,13 @@ one-ply values, so they are labelled 0-ply, as gnubg labels the same thing.
 
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
+`bearoff build <C> <P> <file>` solves a bearoff database under the
+session's rules: the exact equity of every race in which each side has at
+most `C` checkers left, all on its own points 1 to `P` (`P` at most 12, so
+the sides never meet). `load bearoff <file>` puts it to use in the game at
+the prompt, `hint` and `rollout`, and `unload bearoff` takes it away. See
+"Bearoff databases" below.
+
 `sample <games> <out>` starts a rollout benchmark of the loaded net
 (`docs/rollouts.md`): self-play at `set sample ply` (default 2) that writes
 every hard decision it meets to `out`, a fernbm 1 sample file, and the games
@@ -138,6 +145,7 @@ provenance is beside the benchmark.
 | `src/table.*`   | The game at the prompt, as in gnubg                 |
 | `src/match.*`   | Two nets head to head on paired dice, over threads  |
 | `src/bench.*`   | Rollout benchmark files (`docs/rollouts.md`)        |
+| `src/bearoff.*` | Bearoff databases: exact values of small races      |
 | `src/search.*`  | The n-ply search, with the cube at every node       |
 | `src/sample.*`  | Self-play that writes hard decisions (`sample`)     |
 | `src/rollout.*` | Rollouts of a sample's decisions (`rollout`)        |
@@ -374,6 +382,48 @@ adds a layer after the hidden layer given, as wide, with identity weights,
 zero biases and relu; that is exact only after a relu layer, so it refuses
 any other. The grown net keeps its game count, and its run records the
 checkpoint it came from as `from`.
+
+## Bearoff databases
+
+A database covers the positions where an invariant holds for both sides:
+no checker on the bar or above point `P`, and at most `C` on the board.
+Every play keeps it, since checkers only move down and off, so the
+successors of a covered position are covered or end the game. The
+database is solved from its own values and the rules alone, with no net at
+its edge: the pairs are taken in order of the sum of the two pip counts,
+which every play lowers, and each is the Bellman backup over the 21 rolls
+of its successors, which come from `expand`, so the bearing-off rules are
+the generator's own. The result does not depend on the thread count.
+
+A side's counts on points 1 to `P` are ranked by the combinatorial number
+system, so a side has `N = C(C + P, P)` positions and a pair is stored at
+`mover * N + opponent`. dmp and cubeless store one float a pair. Cubeful
+and jacoby store five, by the cube's position and whether the player on
+turn may double: centred or theirs, each before the roll and after it, and
+the opponent's. The cube is decided as everywhere else in fern; a double is
+taken when `2 * owned < 1`. Values are like the net's, the equity of the
+player on turn per unit of the cube, and the cube's level does not enter.
+Under jacoby a gammon counts in every slot but the centred one. Values
+agree with gnubg's own two-sided database to the three places it prints.
+
+Lookup must be fast, for rollouts and play. One vector test checks the
+invariant, a table read per point ranks each side, and one read gets the
+value: 25 to 50 ns a position on this laptop, most of it the cache miss.
+The file, a 64-byte header and the floats, is mapped with `mmap`, so a
+run reads only the pages it touches. A file holds `N^2` values: with the
+cube, C=6 P=6 is 17 MB and builds in a tenth of a second; C=9 P=6 without
+it is 100 MB and 2 s; C=8 P=8 jacoby is 3.3 GB and 70 s; C=15 P=6
+cubeless, every one-sided gnubg position against every other, is 12 GB
+and 20 minutes, and the build needs that much memory.
+
+A loaded database must be of the net's rules. The net as a player takes
+the database's value of any covered successor in place of the net's, and
+its cube equities in a covered position, so it plays those races
+perfectly. A rollout stops a game at the first covered position and scores
+it by the exact value. That changes no expectation, since the player would
+play on perfectly, and it removes the noise and the net's error from the
+rest of the game. The benchmark's header names the database by
+`rollout.bearoff`, its checkers, points and hash.
 
 ## Checkpoints
 

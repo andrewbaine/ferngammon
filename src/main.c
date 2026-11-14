@@ -20,6 +20,7 @@
 #include <histedit.h>
 #endif
 
+#include "bearoff.h"
 #include "expand.h"
 #include "game.h"
 #include "match.h"
@@ -119,6 +120,18 @@ static const char HELP_NET[] =
     "quit | exit\n"
     "\n";
 
+/* The fourth part, the bearoff databases. */
+static const char HELP_BEAROFF[] =
+    "\n"
+    "Bearoff databases: exact values of races, under one of the rules.\n"
+    "bearoff build <C> <P> <file>   solve the races of up to C checkers a\n"
+    "                               side, all on points 1 to P (P <= 12),\n"
+    "                               under the session's rules; uses threads\n"
+    "load bearoff <file>            exact values for the races it covers, in\n"
+    "                               the game, hint and rollout\n"
+    "unload bearoff                 back to the net alone\n"
+    ;
+
 /* The third part, the rollout benchmarks. */
 static const char HELP_BENCH[] =
     "Rollout benchmarks (docs/rollouts.md), of the loaded net.\n"
@@ -190,6 +203,8 @@ typedef struct {
     long rollout_games;
     int rollout_truncate; /* 0 for off */
     bool rollout_vr;
+    Bearoff *bearoff;   /* load bearoff's, or NULL */
+    char bearoff_path[1024];
 } Session;
 
 static volatile sig_atomic_t stopping;
@@ -1460,11 +1475,60 @@ static const char *cmd_rollout(Session *s, const char *sample, const char *out,
                            .vr = s->rollout_vr,
                            .seed = s->seed,
                            .threads = s->threads,
+                           .bearoff = s->bearoff,
                            .stop = &stopping};
     stopping = 0;
     if (!rollout_file(&set, s->net_hash, sample, out, shard, shards, msg,
                       sizeof msg))
         return msg;
+    return NULL;
+}
+
+/* Solves a bearoff database under the session's rules and writes it. */
+static const char *cmd_bearoff_build(Session *s, long checkers, long points,
+                                     const char *path) {
+    static char msg[1200];
+    Rules rules;
+    const char *err = rules_of(s, &rules);
+    if (err != NULL)
+        return err;
+    err = bearoff_check((int)checkers, (int)points);
+    if (err != NULL)
+        return err;
+    double start = now();
+    char why[256];
+    Bearoff *b = bearoff_build(rules, (int)checkers, (int)points, s->threads,
+                               why, sizeof why);
+    if (b == NULL) {
+        snprintf(msg, sizeof msg, "%s", why);
+        return msg;
+    }
+    if (!bearoff_save(b, path)) {
+        snprintf(msg, sizeof msg, "cannot write %s: %s", path,
+                 strerror(errno));
+        bearoff_free(b);
+        return msg;
+    }
+    log_line(stdout, "bearoff %s: %s, %d checkers on %d points, %llu "
+             "positions a side, hash %016llx  %.1fs", path, rules_name(rules),
+             b->checkers, b->points, (unsigned long long)b->positions,
+             (unsigned long long)b->hash, now() - start);
+    bearoff_free(b);
+    return NULL;
+}
+
+static const char *cmd_load_bearoff(Session *s, const char *path) {
+    static char msg[1200];
+    Bearoff *b = bearoff_load(path, msg, sizeof msg);
+    if (b == NULL)
+        return msg;
+    table_use_bearoff(s->table, b);
+    bearoff_free(s->bearoff);
+    s->bearoff = b;
+    snprintf(s->bearoff_path, sizeof s->bearoff_path, "%s", path);
+    log_line(stdout, "loaded bearoff %s: %s, %d checkers on %d points, hash "
+             "%016llx", path, rules_name(b->rules), b->checkers, b->points,
+             (unsigned long long)b->hash);
     return NULL;
 }
 
@@ -1487,6 +1551,7 @@ static const char *run(Session *s, char *line) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
         fputs(HELP_BENCH, stdout);
+        fputs(HELP_BEAROFF, stdout);
         return NULL;
     }
     if (strcmp(cmd, "new") == 0)
@@ -1519,10 +1584,28 @@ static const char *run(Session *s, char *line) {
         return n >= 3 ? cmd_set(s, key, words[n - 1])
                       : "usage: set <setting> <value>";
     }
-    if (strcmp(cmd, "load") == 0)
+    if (strcmp(cmd, "load") == 0) {
+        if (n >= 2 && strcmp(words[1], "bearoff") == 0)
+            return n == 3 ? cmd_load_bearoff(s, words[2])
+                          : "usage: load bearoff <file>";
         return n == 3 && strcmp(words[1], "weights") == 0
                    ? cmd_load(s, words[2])
                    : "usage: load weights <file>";
+    }
+    if (strcmp(cmd, "unload") == 0) {
+        if (n != 2 || strcmp(words[1], "bearoff") != 0)
+            return "usage: unload bearoff";
+        table_use_bearoff(s->table, NULL);
+        bearoff_free(s->bearoff);
+        s->bearoff = NULL;
+        return NULL;
+    }
+    if (strcmp(cmd, "bearoff") == 0)
+        return n == 5 && strcmp(words[1], "build") == 0 &&
+                       parse_long(words[2], 0, &a) &&
+                       parse_long(words[3], 0, &b)
+                   ? cmd_bearoff_build(s, a, b, words[4])
+                   : "usage: bearoff build <checkers> <points> <file>";
     if (strcmp(cmd, "save") == 0)
         return n == 3 && strcmp(words[1], "weights") == 0
                    ? cmd_save(s, words[2])
@@ -1769,6 +1852,7 @@ int main(int argc, char **argv) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
         fputs(HELP_BENCH, stdout);
+        fputs(HELP_BEAROFF, stdout);
         return 0;
     }
     if (argc > 2 && strcmp(argv[1], "--exec") == 0) {
@@ -1831,6 +1915,7 @@ int main(int argc, char **argv) {
     if (in != stdin)
         fclose(in);
     table_free(s.table);
+    bearoff_free(s.bearoff);
     if (s.net != NULL)
         net_free(s.net);
     return status;

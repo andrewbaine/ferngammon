@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bearoff.h"
 #include "expand.h"
 #include "rng.h"
 #include "state.h"
@@ -40,6 +41,7 @@ struct Table {
     int games;
     Rng dice, pick;    /* the dice, and the random mover's choices */
     const Net *net;
+    const Bearoff *bearoff;
     NetPlayer *np;
     Expansion *e;
     char msg[160];     /* a refusal that needs a name in it */
@@ -505,6 +507,14 @@ void table_use_net(Table *t, const Net *net) {
         net_player_free(t->np);
     t->net = net;
     t->np = net != NULL ? net_player_new(net) : NULL;
+    if (t->np != NULL)
+        net_player_use_bearoff(t->np, t->bearoff);
+}
+
+void table_use_bearoff(Table *t, const Bearoff *b) {
+    t->bearoff = b;
+    if (t->np != NULL)
+        net_player_use_bearoff(t->np, b);
 }
 
 void table_new_game(Table *t, Rules rules, bool session) {
@@ -673,8 +683,11 @@ static void hint_moves(Table *t, int count) {
     if (order == NULL || eq == NULL)
         abort();
     for (int i = 0; i < n; i++) {
+        const GameState *next = roll_state(t->e, roll, i);
+        float v = net_value(t->net, next);
+        bearoff_value(t->np->bearoff, next, &v);
         order[i] = i;
-        eq[i] = -net_value(t->net, roll_state(t->e, roll, i));
+        eq[i] = -v;
     }
     /* An insertion sort keeps equal plays in the generator's order. */
     for (int i = 1; i < n; i++)
