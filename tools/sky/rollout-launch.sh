@@ -17,6 +17,9 @@
 #   aws s3 sync s3://fern-runs/rollouts/<run>/ <dir>/
 #   fern --exec merge <dir>/bench.bm <dir>/sample.bm <dir>/shard-%d-of-<k>.bm <k>
 #
+# INSTANCE names another instance type than rollout.yaml's c7i.48xlarge,
+# for small runs; every shard of a run must use the same one.
+#
 # Runs from the worktree's top level, with the worktree clean: SkyPilot
 # uploads it, and the shards record the commit they ran.
 set -eu
@@ -67,6 +70,7 @@ while [ "$i" -lt "$k" ]; do
     if $want; then
         echo "launching $run shard $i/$k"
         sky jobs launch -y -d -n "fern-rollout-$run-$i" tools/sky/rollout.yaml \
+            ${INSTANCE:+--instance-type "$INSTANCE"} \
             --config jobs.bucket=s3://fern-runs/sky-tmp \
             --env RUN="$run" --env SHARD="$i/$k" < /dev/null
     fi
