@@ -452,12 +452,14 @@ between `D` and `G x ℓ(T)` can be chosen rather than guessed.
 under the net's rules, both sides at `sample.ply`, and writes the close
 decisions met in any of them.
 
-What is usually wanted is a number of decisions `D`, not of games. A later
-version will take `D` and play games until `D` records are kept, finishing
-the game it is in so that every game is whole; `sample.games` then records
-how many it took. Each game's dice depend only on its index ("Determinism"
-below), so the result is the file a run of that many games would write,
-with at least `D` records.
+What is usually wanted is a number of decisions `D`, not of games. With
+`set sample decisions <D>`, `sample` plays games in order until their
+records number at least `D`, finishing the game that gets there, and
+`<games>` is the most it may play. `sample.games` records how many it took.
+Games run in parallel, but are counted in order and any begun past the one
+that got there are left out, so the result is exactly the file a run of
+that many games writes, at any thread count. If `<games>` games do not
+reach `D`, nothing is written.
 
 ### The sampler's play
 
@@ -922,6 +924,7 @@ performance ratings are scaled differently; this is plain equity.
 | `set sample candidates <N>`            | 8       | `sample.candidates`      |
 | `set sample delta <equity>`            | 0.16    | `sample.delta`           |
 | `set sample cube-delta <equity>`       | 0.16    | `sample.cube-delta`      |
+| `set sample decisions <D>\|off`        | off     | (`sample.games` it took) |
 | `set rollout games <G>`                | 1296    | `rollout.games`          |
 | `set rollout truncate <T>\|off`        | off     | `rollout.truncate`       |
 | `set rollout vr on\|off`               | on, until the pilot decides | `rollout.vr` |

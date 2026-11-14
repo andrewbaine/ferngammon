@@ -471,6 +471,10 @@ grep -q "^net.file                 $dir/cubeful/latest.net$" "$dir/s1.bm"
 test -s "$dir/s1.bm.games" && ! test -e "$dir/s1.bm.tmp"
 printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 3\nset sample ply 1\nsample 3 %s/s3.bm\n' "$dir" "$dir" | $fern > /dev/null
 cmp -s "$dir/s1.bm" "$dir/s3.bm" && cmp -s "$dir/s1.bm.games" "$dir/s3.bm.games"
+printf 'load weights %s/cubeful/latest.net\nset seed 3\nset sample ply 0\nset sample decisions 50\nsample 100 %s/sd.bm\n' "$dir" "$dir" | $fern > "$dir/sample4"
+grep -q "^${ts}sample $dir/sd.bm: cubeful, ply 0, seed 3, [0-9]* games, .* \([5-9][0-9]\|[1-9][0-9][0-9]\) records  [0-9.]*s$" "$dir/sample4"
+if printf 'set sample decisions 0\n' | $fern 2> "$dir/err41"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: sample decisions is off or a positive number$" "$dir/err41"
 if printf 'sample 3 %s/x.bm\n' "$dir" | $fern 2> "$dir/err22"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: sample needs a net: load weights <file>$" "$dir/err22"
 if printf 'load weights %s/cubeful/latest.net\nwiden 32\nsample 3 %s/x.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err23"; then echo "expected an error"; exit 1; fi

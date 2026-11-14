@@ -125,6 +125,8 @@ static const char HELP_BENCH[] =
     "sample <games> <out>           self-play that writes the hard decisions\n"
     "                               it meets to out, and the games that met\n"
     "                               them to out.games; uses seed and threads\n"
+    "set sample decisions <n>|off   play games until n records are kept,\n"
+    "                               games then the most (default off)\n"
     "set sample ply <n>             the sampler's search depth, 0..4 (default 2)\n"
     "set sample play-candidates <n> plays its search considers (default 8)\n"
     "set sample play-delta <eq>     ... within this of the best (default 0.16)\n"
@@ -181,6 +183,7 @@ typedef struct {
     bool net_hashed;    /* the loaded net is a checkpoint, not trained here */
     Table *table;       /* the game at the prompt */
     int sample_ply, sample_play_candidates, sample_candidates;
+    long sample_decisions; /* 0 for off */
     double sample_play_delta, sample_delta, sample_cube_delta;
     int score_ply, score_play_candidates;
     double score_play_delta;
@@ -1254,6 +1257,13 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (!parse_long(value, 1, &n) || n > ROLL_PLAYS_MAX)
             return "score play-candidates is a positive number";
         s->score_play_candidates = (int)n;
+    } else if (strcmp(key, "sample decisions") == 0) {
+        if (strcmp(value, "off") == 0)
+            s->sample_decisions = 0;
+        else if (!parse_long(value, 1, &n))
+            return "sample decisions is off or a positive number";
+        else
+            s->sample_decisions = n;
     } else if (strcmp(key, "sample ply") == 0) {
         if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
             return "sample ply is 0..4";
@@ -1348,6 +1358,7 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
         .cube_delta = s->sample_cube_delta,
         .seed = s->seed,
         .games = games,
+        .decisions = s->sample_decisions,
         .threads = s->threads,
         .progress = true,
     };

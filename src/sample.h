@@ -29,7 +29,11 @@ typedef struct {
     double delta;
     double cube_delta;
     uint64_t seed;
-    long games;
+    long games; /* games to play; with decisions, the most to play */
+    /* If positive, play games in order until their records number at least
+     * this many, finishing the game that gets there: the file is then the
+     * one a run of that many games writes. */
+    long decisions;
     int threads;
     bool progress; /* log a line now and then */
 } SampleSettings;
@@ -38,7 +42,7 @@ typedef struct {
  * a line "<record> <game>" each time a decision is met and kept, to games.
  * h has the net's part filled in; the rest is filled in here. Returns false
  * with err set if nothing was kept, since a file with no records says
- * nothing. */
+ * nothing, or if set->games games did not reach set->decisions. */
 bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
                 FILE *games, char *err, size_t size);
 

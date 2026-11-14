@@ -2616,6 +2616,50 @@ static void test_sample(void) {
         sample_out_free(&a);
         sample_out_free(&b);
 
+        /* Until D records: the file a run of the games it took writes,
+         * however many threads, and at least D records; asked for more
+         * than the games give, refused. */
+        set.ply = 0;
+        set.games = 2;
+        set.threads = 1;
+        CHECK(sample_to(&set, n, &a));
+        long want = a.h.records + 1; /* so it takes at least 3 games */
+        sample_out_free(&a);
+        set.games = 40;
+        set.decisions = want;
+        set.threads = 3;
+        CHECK(sample_to(&set, n, &a));
+        CHECK(a.h.records >= want && a.h.games >= 3 && a.h.games < 40);
+        long took = a.h.games;
+        set.threads = 1;
+        CHECK(sample_to(&set, n, &b));
+        CHECK(strcmp(a.file, b.file) == 0 && strcmp(a.games, b.games) == 0);
+        sample_out_free(&b);
+        set.decisions = 0;
+        set.games = took;
+        CHECK(sample_to(&set, n, &b));
+        CHECK(strcmp(a.file, b.file) == 0 && strcmp(a.games, b.games) == 0);
+        /* One game fewer has fewer than D. */
+        sample_out_free(&b);
+        set.games = took - 1;
+        CHECK(sample_to(&set, n, &b));
+        CHECK(b.h.records < want);
+        sample_out_free(&a);
+        sample_out_free(&b);
+        set.games = 2;
+        set.decisions = 100000;
+        char e2[256];
+        BenchHeader hh = {0};
+        hh.rules = n->rules;
+        hh.shape = n->shape;
+        FILE *f1 = fopen("/dev/null", "w"), *f2 = fopen("/dev/null", "w");
+        CHECK(!sample_run(&set, &hh, f1, f2, e2, sizeof e2));
+        CHECK(strstr(e2, "2 games kept only") != NULL);
+        fclose(f1);
+        fclose(f2);
+        set.decisions = 0;
+        set.ply = 1;
+
         /* Nothing kept is refused, not written as an empty file. */
         set.delta = 0;
         set.cube_delta = 0;

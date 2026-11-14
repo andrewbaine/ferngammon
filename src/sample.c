@@ -1,7 +1,6 @@
 #include "sample.h"
 
 #include <pthread.h>
-#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -27,14 +26,28 @@ typedef struct {
     long plies, cube_met, cube_kept, move_met, move_kept;
 } GameLog;
 
+enum { BLOCK = 1024 }; /* games' logs are kept in blocks of this many */
+
 typedef struct {
     const SampleSettings *set;
-    atomic_long next; /* the next game to play */
-    atomic_long done;
-    GameLog *logs;    /* [games] */
+    pthread_mutex_t lock; /* for everything below but start and caller */
+    long next;            /* the next game to play */
+    long limit;           /* games past this are not played */
+    GameLog **blocks;     /* [games / BLOCK + 1], made as games start */
+    /* Games done are merged into the count of records in order, so that
+     * the count after g games is the same however the games ran. */
+    unsigned char *done;  /* [games] */
+    long merged;          /* games merged */
+    char (*keys)[KEY_MAX]; /* the records so far, by hash */
+    size_t slots;
+    long records;
     double start, last; /* the last progress line, which the caller writes */
     pthread_t caller;
 } Sampler;
+
+static GameLog *log_of(Sampler *s, long g) {
+    return &s->blocks[g / BLOCK][g % BLOCK];
+}
 
 static double now(void) {
     struct timespec t;
@@ -153,6 +166,36 @@ static void play_game(const SampleSettings *set, Search *search, long g,
     free(tail);
 }
 
+static uint64_t hash_key(const char *key) {
+    return bench_fnv1a(BENCH_FNV_OFFSET, key, strlen(key));
+}
+
+/* Adds a key to the set of records; the lock is held. */
+static void count_key(Sampler *s, const char *key) {
+    if (2 * (size_t)(s->records + 1) > s->slots) {
+        size_t slots = s->slots ? 2 * s->slots : 1024;
+        char (*keys)[KEY_MAX] = must(calloc(slots, KEY_MAX));
+        for (size_t i = 0; i < s->slots; i++) {
+            if (s->keys[i][0] == '\0')
+                continue;
+            size_t at = (size_t)hash_key(s->keys[i]) & (slots - 1);
+            while (keys[at][0] != '\0')
+                at = (at + 1) & (slots - 1);
+            memcpy(keys[at], s->keys[i], KEY_MAX);
+        }
+        free(s->keys);
+        s->keys = keys;
+        s->slots = slots;
+    }
+    size_t at = (size_t)hash_key(key) & (s->slots - 1);
+    while (s->keys[at][0] != '\0' && strcmp(s->keys[at], key) != 0)
+        at = (at + 1) & (s->slots - 1);
+    if (s->keys[at][0] == '\0') {
+        snprintf(s->keys[at], KEY_MAX, "%s", key);
+        s->records++;
+    }
+}
+
 static void *sample_worker(void *arg) {
     Sampler *s = arg;
     const SampleSettings *set = s->set;
@@ -162,20 +205,47 @@ static void *sample_worker(void *arg) {
     bool reporter = pthread_equal(pthread_self(), s->caller);
 
     for (;;) {
-        long g = atomic_fetch_add(&s->next, 1);
-        if (g >= set->games)
+        pthread_mutex_lock(&s->lock);
+        long g = s->next;
+        if (g >= s->limit) {
+            pthread_mutex_unlock(&s->lock);
             break;
-        play_game(set, search, g, &s->logs[g], plays, values);
-        long done = atomic_fetch_add(&s->done, 1) + 1;
+        }
+        s->next++;
+        if (s->blocks[g / BLOCK] == NULL)
+            s->blocks[g / BLOCK] = must(calloc(BLOCK, sizeof(GameLog)));
+        GameLog *log = log_of(s, g);
+        pthread_mutex_unlock(&s->lock);
+
+        play_game(set, search, g, log, plays, values);
+
+        pthread_mutex_lock(&s->lock);
+        s->done[g] = 1;
+        while (s->merged < s->limit && s->done[s->merged]) {
+            GameLog *m = log_of(s, s->merged++);
+            if (set->decisions > 0) {
+                for (int i = 0; i < m->nkept; i++)
+                    count_key(s, m->kept[i].key);
+                if (s->records >= set->decisions)
+                    s->limit = s->merged; /* enough: no more games */
+            }
+        }
         double t = now();
         if (set->progress && reporter && t - s->last >= 30) {
             s->last = t;
             double secs = t - s->start;
-            log_line(stdout, "sample: %ld of %ld games, %.1f s a game, "
-                     "%.0f s to go", done, set->games,
-                     secs / (double)done,
-                     secs / (double)done * (double)(set->games - done));
+            if (set->decisions > 0)
+                log_line(stdout, "sample: %ld games, %ld of %ld records, "
+                         "%.1f s a game", s->merged, s->records,
+                         set->decisions, secs / (double)s->merged);
+            else
+                log_line(stdout, "sample: %ld of %ld games, %.1f s a game, "
+                         "%.0f s to go", s->merged, set->games,
+                         secs / (double)s->merged,
+                         secs / (double)s->merged *
+                             (double)(set->games - s->merged));
         }
+        pthread_mutex_unlock(&s->lock);
     }
     search_free(search);
     free(plays);
@@ -190,17 +260,14 @@ typedef struct {
     long weight;
 } Merged;
 
-static uint64_t hash_key(const char *key) {
-    return bench_fnv1a(BENCH_FNV_OFFSET, key, strlen(key));
-}
-
 bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
                 FILE *games, char *err, size_t size) {
-    Sampler s = {.set = set, .start = now(), .caller = pthread_self()};
+    Sampler s = {.set = set, .start = now(), .caller = pthread_self(),
+                 .limit = set->games};
     s.last = s.start;
-    atomic_init(&s.next, 0);
-    atomic_init(&s.done, 0);
-    s.logs = must(calloc((size_t)set->games, sizeof *s.logs));
+    pthread_mutex_init(&s.lock, NULL);
+    s.blocks = must(calloc((size_t)(set->games / BLOCK + 1), sizeof *s.blocks));
+    s.done = must(calloc((size_t)set->games, 1));
 
     int threads = set->threads;
     if (threads > set->games)
@@ -216,11 +283,15 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
     for (int i = 0; i < started; i++)
         pthread_join(workers[i], NULL);
     free(workers);
+    /* The games played, in order; with decisions, those that reached them.
+     * Games begun past that are left out, so the file is the same however
+     * the games ran. */
+    long played = s.limit;
 
     /* Merged in order of game, then ply. */
     long kept = 0;
-    for (long g = 0; g < set->games; g++)
-        kept += s.logs[g].nkept;
+    for (long g = 0; g < played; g++)
+        kept += log_of(&s, g)->nkept;
     size_t slots = 64;
     while (slots < 2 * (size_t)kept + 2)
         slots *= 2;
@@ -230,8 +301,8 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
     Merged *recs = must(malloc(((size_t)kept + 1) * sizeof *recs));
     long nrecs = 0;
     h->plies = h->cube_met = h->cube_kept = h->move_met = h->move_kept = 0;
-    for (long g = 0; g < set->games; g++) {
-        GameLog *log = &s.logs[g];
+    for (long g = 0; g < played; g++) {
+        GameLog *log = log_of(&s, g);
         h->plies += log->plies;
         h->cube_met += log->cube_met;
         h->cube_kept += log->cube_kept;
@@ -254,10 +325,13 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
         }
     }
 
-    bool ok = nrecs > 0;
-    if (!ok) {
+    bool ok = nrecs > 0 && (set->decisions <= 0 || nrecs >= set->decisions);
+    if (nrecs == 0) {
         snprintf(err, size, "no decision was close enough to keep in %ld "
-                 "games; play more, or widen the deltas", set->games);
+                 "games; play more, or widen the deltas", played);
+    } else if (!ok) {
+        snprintf(err, size, "%ld games kept only %ld of the %ld decisions "
+                 "asked for", played, nrecs, set->decisions);
     } else {
         h->rolled = false;
         h->ply = set->ply;
@@ -267,7 +341,7 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
         h->delta = set->delta;
         h->cube_delta = set->cube_delta;
         h->sample_seed = set->seed;
-        h->games = set->games;
+        h->games = played;
         h->records = nrecs;
         bench_write_header(out, h);
         for (long i = 0; i < nrecs; i++) {
@@ -278,12 +352,21 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
         }
     }
 
-    for (long g = 0; g < set->games; g++) {
-        for (int i = 0; i < s.logs[g].nkept; i++)
-            free(s.logs[g].kept[i].tail);
-        free(s.logs[g].kept);
+    for (long b = 0; b <= set->games / BLOCK; b++) {
+        if (s.blocks[b] == NULL)
+            continue;
+        for (int i = 0; i < BLOCK; i++) {
+            GameLog *log = &s.blocks[b][i];
+            for (int k = 0; k < log->nkept; k++)
+                free(log->kept[k].tail);
+            free(log->kept);
+        }
+        free(s.blocks[b]);
     }
-    free(s.logs);
+    free(s.blocks);
+    free(s.done);
+    free(s.keys);
+    pthread_mutex_destroy(&s.lock);
     free(table);
     free(recs);
     return ok;
