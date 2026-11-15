@@ -30,4 +30,10 @@ const char *match_check(long pairs, int threads);
 MatchResult match_play(const Net *a, const Net *b, Rules rules, long pairs,
                        uint64_t seed, int threads);
 
+/* As match_play, but cancellation between plies returns games == 0 and
+ * errno == EINTR. No partial match is reported as a complete one. */
+MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
+                            long pairs, uint64_t seed, int threads,
+                            const StopFlag *stop);
+
 #endif

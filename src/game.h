@@ -5,6 +5,7 @@
 #include "expand.h"
 #include "rng.h"
 #include "state.h"
+#include "stop.h"
 
 /* What a game is worth. Equities are always for the player on turn with the
  * cube at 1; the cube's level only scales the final score. */
@@ -63,5 +64,10 @@ int game_drop(Game *g);
 
 /* Plays g to the end and returns the points won. e is scratch space. */
 int game_run(Game *g, Rng *r, const Player players[2], Expansion *e);
+
+/* As game_run, but returns 0 without declaring a winner if cancelled
+ * between plies. */
+int game_run_stop(Game *g, Rng *r, const Player players[2], Expansion *e,
+                  const StopFlag *stop);
 
 #endif

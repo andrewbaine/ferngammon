@@ -50,6 +50,8 @@ SUCC_OBJ    := $(call objs,obj,test/successors.c $(LIB))
 PROBE_OBJ   := $(call objs,obj,test/bearoff_probe.c $(LIB))
 ASAN_OBJ    := $(call objs,asan,test/test.c $(REF) $(LIB))
 TSAN_OBJ    := $(call objs,tsan,test/test.c $(REF) $(LIB))
+ASAN_FERN   := $(call objs,asan,src/main.c $(LIB))
+TSAN_FERN   := $(call objs,tsan,src/main.c $(LIB))
 
 ASAN_FLAGS := -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
 TSAN_FLAGS := -O1 -fsanitize=thread
@@ -75,6 +77,16 @@ build/test-asan: $(ASAN_OBJ)
 
 build/test-tsan: $(TSAN_OBJ)
 	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(LIBM)
+
+build/test-session: test/session.c
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic $< -o $@
+
+build/fern-asan: $(ASAN_FERN)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^ $(FERN_LIBS) $(LIBM)
+
+build/fern-tsan: $(TSAN_FERN)
+	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(FERN_LIBS) $(LIBM)
 
 # Record the actual flags and target macros. Changing flags must rebuild
 # objects too, not just claim a new identity for stale objects. cmp keeps a
@@ -121,17 +133,23 @@ build/tsan/%.o: %.c build/tsan/flags
 
 GOLDEN := test/data/successors-golden.10-games.jsonl.gz
 
-test: build/test build/test-successors build/fern
+test: build/test build/test-successors build/fern build/test-session
 	./build/test
 	gzip -dc $(GOLDEN) | ./build/test-successors
 	sh test/smoke.sh
+	sh test/signals.sh
+	sh test/pbt-signals.sh
 	sh test/fingerprint.sh
 
-asan: build/test-asan
+asan: build/test-asan build/fern-asan
 	./build/test-asan
+	FERN=./build/fern-asan sh test/smoke.sh
+	FERN=./build/fern-asan sh test/signals.sh
 
-tsan: build/test-tsan
+tsan: build/test-tsan build/fern-tsan
 	./build/test-tsan
+	FERN=./build/fern-tsan sh test/smoke.sh
+	FERN=./build/fern-tsan sh test/signals.sh
 
 clean:
 	rm -rf build

@@ -33,7 +33,7 @@ typedef enum {
 struct Table {
     FILE *out;
     bool colour;
-    const volatile sig_atomic_t *stop;
+    const StopFlag *stop;
     Phase phase;
     Game g;            /* while DOUBLED, the state from before the double */
     bool end;          /* end game: the computer plays both sides */
@@ -73,7 +73,7 @@ static const char *plural(int n) {
 }
 
 static bool stopped(const Table *t) {
-    return t->stop != NULL && *t->stop;
+    return stop_requested(t->stop);
 }
 
 /* ---- drawing ---- */
@@ -465,7 +465,7 @@ static void advance(Table *t) {
 
 /* ---- the table ---- */
 
-Table *table_new(FILE *out, bool colour, const volatile sig_atomic_t *stop,
+Table *table_new(FILE *out, bool colour, const StopFlag *stop,
                  const char *human) {
     /* GameState's alignment applies to the containing table too. */
     Table *t = aligned_alloc(alignof(Table), sizeof *t);

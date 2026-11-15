@@ -36,13 +36,15 @@ typedef struct {
     long decisions;
     int threads;
     bool progress; /* log a line now and then */
+    const StopFlag *stop; /* cancellation between plies; NULL to run to the end */
 } SampleSettings;
 
 /* Plays the games and writes the sample file to out and its provenance,
  * a line "<record> <game>" each time a decision is met and kept, to games.
  * h has the net's part filled in; the rest is filled in here. Returns false
  * with err set if nothing was kept, since a file with no records says
- * nothing, or if set->games games did not reach set->decisions. */
+ * nothing, or if set->games games did not reach set->decisions. Cancellation
+ * returns false; the caller discards both output files. */
 bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
                 FILE *games, char *err, size_t size);
 

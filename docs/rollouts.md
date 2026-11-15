@@ -515,6 +515,13 @@ game, then ply. A record's weight is its number of lines. A scorer uses the
 file to resample whole games, which is what makes its error bars honest.
 The file is not needed by `rollout`, and copies of it go with the benchmark.
 
+Both output paths must be new. The sampler writes unique temporary files,
+then publishes provenance before the sample, without replacing any existing
+path. Failed publication removes its newly published provenance. A process
+killed between publications can leave an orphan `.games` file but no sample;
+remove that orphan before retrying with the same name. Cancellation during
+sampling discards both temporary files.
+
 ### Determinism
 
 Game `g` takes its dice from a PCG32 seeded by a splitmix64 mix of

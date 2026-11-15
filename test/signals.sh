@@ -1,0 +1,98 @@
+#!/bin/sh
+# Only signal children owned by this test, never a process group.
+set -eu
+fern=${FERN:-./build/fern}
+dir=$(mktemp -d)
+child=
+cleanup() {
+    if [ -n "$child" ]; then
+        kill -TERM "$child" 2>/dev/null || :
+        wait "$child" 2>/dev/null || :
+    fi
+    rm -rf "$dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+await() {
+    tries=0
+    until "$@"; do
+        if ! kill -0 "$child" 2>/dev/null || [ "$tries" -ge 400 ]; then
+            echo "child did not become ready: $*" >&2
+            exit 1
+        fi
+        tries=$((tries + 1))
+        sleep 0.05
+    done
+}
+stop_child() {
+    signal=$1 expected=$2
+    kill -"$signal" "$child"
+    tries=0
+    while kill -0 "$child" 2>/dev/null; do
+        if [ "$tries" -ge 400 ]; then
+            kill -KILL "$child" 2>/dev/null || :
+            wait "$child" 2>/dev/null || :
+            child=
+            echo "child ignored $signal" >&2
+            exit 1
+        fi
+        tries=$((tries + 1))
+        sleep 0.05
+    done
+    status=0
+    wait "$child" || status=$?
+    child=
+    if [ "$status" -ne "$expected" ]; then
+        echo "signal $signal: expected exit $expected, got $status" >&2
+        exit 1
+    fi
+}
+
+# Training checkpoints even an unfinished first game, and does not execute
+# the following command. Reuse that checkpoint for the other jobs.
+printf 'set hidden 16\nset activation relu\nset encoding tesauro\nset backup sampled\nset seed 1\nset threads 2\nset episodes 10000000\nset checkpoint-every 10000000\nset checkpoints %s/run\ntrain\nsave weights %s/after-train.net\n' "$dir" "$dir" > "$dir/train.fern"
+"$fern" "$dir/train.fern" > "$dir/train.out" 2> "$dir/train.err" & child=$!
+await grep -q 'training to 10000000 games' "$dir/train.out"
+stop_child TERM 143
+test -s "$dir/run/latest.net"
+test ! -e "$dir/after-train.net"
+grep -q 'stopped by signal' "$dir/train.out"
+
+sample_started() {
+    set -- "$dir"/sample.bm.tmp.*
+    test -f "$1"
+}
+printf 'load weights %s/run/latest.net\nset threads 2\nset sample ply 0\nsample 10000000 %s/sample.bm\nsave weights %s/after-sample.net\n' "$dir" "$dir" "$dir" > "$dir/sample.fern"
+"$fern" "$dir/sample.fern" > "$dir/sample.out" 2> "$dir/sample.err" & child=$!
+await sample_started
+sleep 0.1
+stop_child TERM 143
+test ! -e "$dir/sample.bm"
+test ! -e "$dir/sample.bm.games"
+test ! -e "$dir/after-sample.net"
+for f in "$dir"/sample.bm.tmp.* "$dir"/sample.bm.games.tmp.*; do
+    test ! -e "$f"
+done
+
+printf 'load weights %s/run/latest.net\nset threads 2\nmatch %s/run/latest.net %s/run/latest.net 10000000\nsave weights %s/after-match.net\n' "$dir" "$dir" "$dir" "$dir" > "$dir/match.fern"
+"$fern" "$dir/match.fern" > "$dir/match.out" 2> "$dir/match.err" & child=$!
+await grep -q 'loaded ' "$dir/match.out"
+sleep 0.1
+stop_child TERM 143
+test ! -e "$dir/after-match.net"
+
+# --exec also returns a signal status, including Ctrl-C in a script.
+"$fern" --exec selfplay 1000000000 > "$dir/selfplay.out" 2> "$dir/selfplay.err" & child=$!
+sleep 0.1
+stop_child INT 130
+
+# SIGTERM interrupts a blocked read, rather than waiting for another line.
+mkfifo "$dir/input"
+exec 3<> "$dir/input"
+"$fern" < "$dir/input" > "$dir/input.out" 2> "$dir/input.err" & child=$!
+sleep 0.1
+stop_child TERM 143
+exec 3>&-
+echo 'signals ok'

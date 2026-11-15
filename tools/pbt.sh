@@ -88,9 +88,53 @@ match_threads=${match_threads:-$threads}
 [ "$members" -ge 2 ] || die "members: at least 2"
 [ "$parallel" -ge 1 ] || die "parallel: at least 1"
 
-# A stop stops every member; they checkpoint on SIGTERM, and the
-# generation they were in is trained again on the next run.
-trap 'trap - INT TERM; kill 0 2>/dev/null; exit 130' INT TERM
+# Own only the workers we started, not the caller's process group. Each
+# worker forwards TERM to its one fern process and waits for its checkpoint.
+pids=
+stop_children() {
+    trap '' INT TERM
+    for p in $pids; do kill -TERM "$p" 2>/dev/null || :; done
+    for p in $pids; do wait "$p" 2>/dev/null || :; done
+    exit "$1"
+}
+launching=0
+parent_signal=0
+signal_parent() {
+    parent_signal=$1
+    [ "$launching" -ne 0 ] || stop_children "$parent_signal"
+}
+trap 'signal_parent 130' INT
+trap 'signal_parent 143' TERM
+
+# A trap may run between launching fern and assigning $!, so remember the
+# signal as well as forwarding it. No live child is hidden in a pipeline
+# or command substitution.
+worker_signal=0
+worker_pid=
+signal_worker() {
+    worker_signal=$1
+    if [ -n "$worker_pid" ]; then
+        kill -TERM "$worker_pid" 2>/dev/null || :
+    fi
+}
+run_fern() {
+    [ "$worker_signal" -eq 0 ] || exit "$worker_signal"
+    sh -c 'exec "$1" "$2" > "$3" 2>&1' fern "$FERN" "$1" "$2" &
+    worker_pid=$!
+    if [ "$worker_signal" -ne 0 ]; then
+        kill -TERM "$worker_pid" 2>/dev/null || :
+    fi
+    fern_status=0
+    wait "$worker_pid" 2>/dev/null || fern_status=$?
+    if [ "$worker_signal" -ne 0 ]; then
+        kill -TERM "$worker_pid" 2>/dev/null || :
+        wait "$worker_pid" 2>/dev/null || :
+        worker_pid=
+        exit "$worker_signal"
+    fi
+    worker_pid=
+    return "$fern_status"
+}
 
 gname() { printf 'g%03d' "$1"; }
 mname() { printf 'm%02d' "$1"; }
@@ -222,8 +266,7 @@ train_member() {
     } > "$gd/$mm.fern"
     # The subshell keeps the shell's own "Abort trap" report out of sight;
     # the log says why.
-    if sh -c '"$1" "$2" > "$3" 2>&1' fern "$FERN" "$gd/$mm.fern" \
-        "$gd/$mm.log" 2>/dev/null &&
+    if run_fern "$gd/$mm.fern" "$gd/$mm.log" &&
         [ -f "$md/$target.net" ]; then
         return 0
     fi
@@ -244,16 +287,17 @@ evaluate_member() {
     mm=$2
     gd=$dir/$(gname "$g")
     [ -f "$gd/$mm.fit" ] && return 0
-    out=$(printf 'set seed %s\nset threads %s\nmatch %s %s %s\n' \
+    printf 'set seed %s\nset threads %s\nmatch %s %s %s\n' \
         "$((seed * 7919 + g))" "$match_threads" "$gd/$mm/latest.net" \
-        "$reference" "$match_games" | "$FERN" 2>&1) || {
-        say "$(gname "$g") $mm: match failed: $out"
+        "$reference" "$match_games" > "$gd/$mm.match.fern"
+    if ! run_fern "$gd/$mm.match.fern" "$gd/$mm.match.log"; then
+        say "$(gname "$g") $mm: match failed; see $gd/$mm.match.log"
         return 1
-    }
-    echo "$out" | sed -n 's/.* ppg \([-+0-9.]*\)  se \([0-9.]*\) .*/\1 \2/p' \
-        > "$gd/$mm.fit.tmp"
+    fi
+    sed -n 's/.* ppg \([-+0-9.]*\)  se \([0-9.]*\) .*/\1 \2/p' \
+        "$gd/$mm.match.log" > "$gd/$mm.fit.tmp"
     [ -s "$gd/$mm.fit.tmp" ] || {
-        say "$(gname "$g") $mm: cannot read the match: $out"
+        say "$(gname "$g") $mm: cannot read the match: $gd/$mm.match.log"
         return 1
     }
     mv "$gd/$mm.fit.tmp" "$gd/$mm.fit"
@@ -270,14 +314,28 @@ each_member() {
         pids=
         b=0
         while [ $b -lt "$parallel" ] && [ $m -lt "$members" ]; do
-            $fn "$g" "$(mname $m)" &
+            launching=1
+            (
+                worker_pid=
+                worker_signal=0
+                trap 'signal_worker 130' INT
+                trap 'signal_worker 143' TERM
+                job_status=0
+                $fn "$g" "$(mname $m)" || job_status=$?
+                [ "$worker_signal" -eq 0 ] || exit "$worker_signal"
+                exit "$job_status"
+            ) &
             pids="$pids $!"
+            launching=0
+            [ "$parent_signal" -eq 0 ] || stop_children "$parent_signal"
             m=$((m + 1))
             b=$((b + 1))
         done
         for p in $pids; do
             wait "$p" || status=1
+            pids=${pids#*"$p"}
         done
+        pids=
     done
     return $status
 }
@@ -318,6 +376,10 @@ collect() {
     # columns.
     extra=0
     head -1 "$dir/lineage.tsv" | grep -q 'step_max' && extra=1
+    # Replace this generation rather than append: a signal after publishing
+    # lineage but before results.tsv must be safe to repeat on restart.
+    awk -F '\t' -v g="$g" 'NR == 1 || $1 != g' "$dir/lineage.tsv" \
+        > "$dir/lineage.tmp"
     awk -F '\t' -v g="$g" -v games="$games" -v extra=$extra '
         FILENAME == ARGV[1] { p[$1] = $2; a[$1] = $3; h[$1] = $4; next }
         FILENAME == ARGV[2] { m[$1] = "\t" $2 "\t" $3 "\t" $4; next }
@@ -325,7 +387,8 @@ collect() {
                  g, $1, p[$1], h[$1], a[$1], games, $2, $3, $4,
                  extra ? m[$1] : "" }' \
         "$gd/plan.tsv" "$gd/measures.tmp" "$gd/results.tmp" \
-        >> "$dir/lineage.tsv"
+        >> "$dir/lineage.tmp"
+    mv "$dir/lineage.tmp" "$dir/lineage.tsv"
     rm -f "$gd/measures.tmp"
     mv "$gd/results.tmp" "$gd/results.tsv"
     best=$(sort -t "$(printf '\t')" -k4,4r -k2,2gr "$gd/results.tsv" | head -1)
@@ -372,10 +435,11 @@ while [ $g -lt "$generations" ]; do
         if [ ! -f "$gd/plan.tsv" ]; then
             if [ $g -eq 0 ]; then plan_first; else plan_next $g; fi
         fi
-        say "$(gname $g): training to $(((g + 1) * interval)) games"
-        each_member train_member $g || die "$(gname $g): training failed"
-        each_member evaluate_member $g || die "$(gname $g): evaluation failed"
-        collect $g
+        say "$(gname "$g"): training to $(((g + 1) * interval)) games"
+        each_member train_member "$g" || die "$(gname "$g"): training failed"
+        each_member evaluate_member "$g" ||
+            die "$(gname "$g"): evaluation failed"
+        collect "$g"
     fi
     g=$((g + 1))
 done

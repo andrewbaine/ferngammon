@@ -202,6 +202,18 @@ static void test_count_limits(void) {
     CHECK(match_check(1, 1025) != NULL);
     CHECK(match_play(NULL, NULL, CUBELESS, LONG_MAX, 0, 1).games == 0);
     CHECK(errno == EINVAL);
+    StopFlag stop = 1;
+    CHECK(match_play_stop(NULL, NULL, CUBELESS, 1, 2, 3, &stop).games == 0);
+    CHECK(errno == EINTR);
+    SampleSettings sample = {.stop = &stop};
+    char err[128];
+    CHECK(!sample_run(&sample, NULL, NULL, NULL, err, sizeof err));
+    CHECK(strstr(err, "stopped") != NULL);
+    Game game;
+    Rng rng = rng_seed(1);
+    game_new(&game, &rng, CUBELESS);
+    CHECK(game_run_stop(&game, &rng, NULL, NULL, &stop) == 0);
+    CHECK(game.winner == -1 && game.plies == 0);
     RolloutSettings set = {.games = BENCH_BLOCK, .threads = 1};
     CHECK(rollout_check(&set) == NULL);
     set.games = LONG_MAX / BENCH_BLOCK * BENCH_BLOCK;
@@ -3274,7 +3286,7 @@ static void test_rollout_file(void) {
     set.truncate = 3;
     /* Stopped before a record, it says so and leaves what it had. */
     remove(s0);
-    volatile sig_atomic_t stop = 1;
+    StopFlag stop = 1;
     set.stop = &stop;
     CHECK(!rollout_file(&set, hash, sample, s0, 0, 0, err, sizeof err));
     CHECK(strstr(err, "stopped after 0 of") != NULL);

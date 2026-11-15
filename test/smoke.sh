@@ -318,6 +318,14 @@ grep -q ", momentum 0.9 batch 2, " "$dir/pop/g001/m00.log"
 sh tools/pbt.sh "$dir/pop" > "$dir/pbt2.out"
 not grep -q "training to" "$dir/pbt2.out"
 grep -q "the line of g001" "$dir/pbt2.out"
+# Simulate a stop after lineage was published but before the completion
+# marker: collection is repeated, with no duplicate generation rows.
+cp "$dir/pop/lineage.tsv" "$dir/lineage.before"
+cp "$dir/pop/schedule.tsv" "$dir/schedule.before"
+rm "$dir/pop/g001/results.tsv"
+sh tools/pbt.sh "$dir/pop" > "$dir/pbt3.out"
+cmp -s "$dir/lineage.before" "$dir/pop/lineage.tsv"
+cmp -s "$dir/schedule.before" "$dir/pop/schedule.tsv"
 if sh tools/pbt.sh "$dir/nopop" 2> "$dir/err24"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}pbt: $dir/nopop/pbt.conf: missing" "$dir/err24"
 
@@ -649,6 +657,26 @@ cp "$dir/tpd/latest.net" "$odd"
 printf 'load weights %s\nset episodes 2\nset checkpoints %s/escaped\ntrain\nresume %s/escaped\n' "$odd" "$dir" "$dir" |
     $fern > "$dir/escaped.out"
 grep -q 'already trained to 2 games' "$dir/escaped.out"
+
+# Publishing a sample must not replace an old output or leave a new sample
+# without its provenance, even when the .games path is a directory.
+printf 'original sample\n' > "$dir/preserve.bm"
+cp "$dir/preserve.bm" "$dir/preserve.original"
+mkdir "$dir/preserve.bm.games"
+if printf 'load weights %s/tpd/latest.net\nsample 1 %s/preserve.bm\n' "$dir" "$dir" |
+    $fern > /dev/null 2> "$dir/publish.err"; then
+    echo 'expected existing sample to be refused'; exit 1
+fi
+grep -q "^${ts}line 2: sample output already exists:" "$dir/publish.err"
+cmp -s "$dir/preserve.bm" "$dir/preserve.original"
+mkdir "$dir/orphan.bm.games"
+if printf 'load weights %s/tpd/latest.net\nsample 1 %s/orphan.bm\n' "$dir" "$dir" |
+    $fern > /dev/null 2> "$dir/publish.err"; then
+    echo 'expected existing provenance to be refused'; exit 1
+fi
+grep -q "^${ts}line 2: sample output already exists: .*orphan.bm.games" "$dir/publish.err"
+test ! -e "$dir/orphan.bm"
+test -d "$dir/orphan.bm.games"
 
 # Reject numeric input before narrowing or multiplying it.
 while IFS='|' read -r command message; do

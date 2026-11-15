@@ -25,7 +25,7 @@ extern const char TABLE_UNKNOWN[];
 /* A table with no game in progress that draws to out, in colour if colour
  * is set. The computer stops between turns once *stop is set. human is the
  * name X starts with. */
-Table *table_new(FILE *out, bool colour, const volatile sig_atomic_t *stop,
+Table *table_new(FILE *out, bool colour, const StopFlag *stop,
                  const char *human);
 void table_free(Table *t);
 

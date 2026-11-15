@@ -719,7 +719,7 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
             continue;
         if (seen++ < done)
             continue;
-        if (set->stop != NULL && *set->stop) {
+        if (stop_requested(set->stop)) {
             snprintf(err, size, "rollout %s: stopped after %ld of %ld "
                      "records; run the same again to continue", out,
                      seen - 1, total);

@@ -95,7 +95,7 @@ static void play_game(const SampleSettings *set, Search *search, long g,
     game_new(&game, &rng, net->rules);
     char key[KEY_MAX], *tail = must(malloc(ROLL_PLAYS_MAX * 16 + 64));
 
-    for (;;) {
+    while (!stop_requested(set->stop)) {
         log->plies++;
         GameState *t = &game.state;
 
@@ -208,7 +208,7 @@ static void *sample_worker(void *arg) {
     for (;;) {
         pthread_mutex_lock(&s->lock);
         long g = s->next;
-        if (g >= s->limit) {
+        if (g >= s->limit || stop_requested(set->stop)) {
             pthread_mutex_unlock(&s->lock);
             break;
         }
@@ -219,6 +219,8 @@ static void *sample_worker(void *arg) {
         pthread_mutex_unlock(&s->lock);
 
         play_game(set, search, g, log, plays, values);
+        if (stop_requested(set->stop))
+            break;
 
         pthread_mutex_lock(&s->lock);
         s->done[g] = 1;
@@ -232,7 +234,7 @@ static void *sample_worker(void *arg) {
             }
         }
         double t = now();
-        if (set->progress && reporter && t - s->last >= 30) {
+        if (set->progress && reporter && s->merged > 0 && t - s->last >= 30) {
             s->last = t;
             double secs = t - s->start;
             if (set->decisions > 0)
@@ -263,6 +265,10 @@ typedef struct {
 
 bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
                 FILE *games, char *err, size_t size) {
+    if (stop_requested(set->stop)) {
+        snprintf(err, size, "sample stopped by signal");
+        return false;
+    }
     Sampler s = {.set = set, .start = now(), .caller = pthread_self(),
                  .limit = set->games};
     s.last = s.start;
@@ -284,6 +290,13 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
     for (int i = 0; i < started; i++)
         pthread_join(workers[i], NULL);
     free(workers);
+    long *table = NULL;
+    Merged *recs = NULL;
+    bool ok = false;
+    if (stop_requested(set->stop)) {
+        snprintf(err, size, "sample stopped by signal");
+        goto done;
+    }
     /* The games played, in order; with decisions, those that reached them.
      * Games begun past that are left out, so the file is the same however
      * the games ran. */
@@ -296,13 +309,15 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
     size_t slots = 64;
     while (slots < 2 * (size_t)kept + 2)
         slots *= 2;
-    long *table = must(malloc(slots * sizeof *table));
+    table = must(malloc(slots * sizeof *table));
     for (size_t i = 0; i < slots; i++)
         table[i] = -1;
-    Merged *recs = must(malloc(((size_t)kept + 1) * sizeof *recs));
+    recs = must(malloc(((size_t)kept + 1) * sizeof *recs));
     long nrecs = 0;
     h->plies = h->cube_met = h->cube_kept = h->move_met = h->move_kept = 0;
     for (long g = 0; g < played; g++) {
+        if (stop_requested(set->stop))
+            goto done;
         GameLog *log = log_of(&s, g);
         h->plies += log->plies;
         h->cube_met += log->cube_met;
@@ -326,7 +341,7 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
         }
     }
 
-    bool ok = nrecs > 0 && (set->decisions <= 0 || nrecs >= set->decisions);
+    ok = nrecs > 0 && (set->decisions <= 0 || nrecs >= set->decisions);
     if (nrecs == 0) {
         snprintf(err, size, "no decision was close enough to keep in %ld "
                  "games; play more, or widen the deltas", played);
@@ -353,6 +368,11 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
         }
     }
 
+done:
+    if (stop_requested(set->stop)) {
+        snprintf(err, size, "sample stopped by signal");
+        ok = false;
+    }
     for (long b = 0; b <= set->games / BLOCK; b++) {
         if (s.blocks[b] == NULL)
             continue;

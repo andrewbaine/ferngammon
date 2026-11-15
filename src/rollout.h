@@ -41,7 +41,7 @@ typedef struct {
     const Bearoff *bearoff; /* NULL, or of the net's rules */
     /* When set and nonzero, rollout_file stops after the record it is on,
      * as a signal handler asks; the file is complete to that record. */
-    const volatile sig_atomic_t *stop;
+    const StopFlag *stop;
 } RolloutSettings;
 
 typedef struct Rollout Rollout;

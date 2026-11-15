@@ -44,6 +44,8 @@ static const char HELP[] =
     "fern                           commands from stdin, one per line\n"
     "fern <file>                    commands from a file\n"
     "fern --exec <command>          one command\n"
+    "Scripts stop on errors or signals; signal exit status is 128 + signal.\n"
+    "Ctrl-C returns to an interactive prompt; SIGTERM exits.\n"
     "\n"
     "The game, as in gnubg. You are X, player 1; fern is O, player 0, playing\n"
     "the loaded net, or without one a random mover.\n"
@@ -146,6 +148,7 @@ static const char HELP_BENCH[] =
     "sample <games> <out>           self-play that writes the hard decisions\n"
     "                               it meets to out, and the games that met\n"
     "                               them to out.games; uses seed and threads\n"
+    "                               both output paths must be new\n"
     "set sample decisions <n>|off   play games until n records are kept,\n"
     "                               games then the most (default off)\n"
     "set sample ply <n>             the sampler's search depth, 0..4 (default 2)\n"
@@ -215,11 +218,10 @@ typedef struct {
     char bearoff_path[1024];
 } Session;
 
-static volatile sig_atomic_t stopping;
+static StopFlag stopping;
 
 static void on_signal(int sig) {
-    (void)sig;
-    stopping = 1;
+    atomic_store_explicit(&stopping, sig, memory_order_relaxed);
 }
 
 static double now(void) {
@@ -335,13 +337,18 @@ static const char *cmd_selfplay(Session *s, long games) {
     for (long i = 0; i < games; i++) {
         Game g;
         game_new(&g, &rng, rules);
-        points += game_run(&g, &rng, players, e);
+        int won = game_run_stop(&g, &rng, players, e, &stopping);
+        if (won == 0)
+            break;
+        points += won;
         by_kind[state_win_value(&g.state)]++; /* 0 means a dropped cube */
         wins[g.winner]++;
         plies += g.plies;
     }
     double secs = now() - start;
     expansion_free(e);
+    if (stopping)
+        return "selfplay stopped by signal";
     double n = (double)games;
 
     log_line(stdout, "%s, seed %llu, %ld games in %.2fs (%.0f games/s, %.0f plies/s)",
@@ -407,7 +414,7 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
 
     game_new(&g, &rng, rules);
     double start = now();
-    for (long i = 0; i < plies; i++) {
+    for (long i = 0; i < plies && !stopping; i++) {
         if (trainer_ply(t, &g, &rng) > 0) {
             game_new(&g, &rng, rules);
             games++;
@@ -415,6 +422,11 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     }
     double secs = now() - start;
 
+    if (stopping) {
+        trainer_free(t);
+        net_free(net);
+        return "bench stopped by signal";
+    }
     log_line(stdout, "%s, %s backup, %d threads: %.1f us/ply, %.0f plies/s, "
              "%ld games",
            rules_name(rules), backup_name(s->backup), threads, secs * 1e6 / (double)plies,
@@ -453,8 +465,9 @@ static const char *cmd_match(Session *s, const char *path_a,
         err = "the nets were trained under different rules";
     } else {
         double start = now();
-        MatchResult r = match_play(net[0], net[1], net[0]->rules, games / 2,
-                                   s->seed, s->threads);
+        MatchResult r = match_play_stop(net[0], net[1], net[0]->rules,
+                                        games / 2, s->seed, s->threads,
+                                        &stopping);
         if (r.games == 0) {
             snprintf(msg, sizeof msg, "cannot run match: %s", strerror(errno));
             err = msg;
@@ -488,7 +501,9 @@ static void probe(const Net *net, Rules rules, int games, double *win_rate,
 
         Game g;
         game_new(&g, &rng, rules);
-        int p = game_run(&g, &rng, players, e);
+        int p = game_run_stop(&g, &rng, players, e, &stopping);
+        if (p == 0)
+            break;
         if (g.winner == side) {
             wins++;
             points += p;
@@ -665,8 +680,8 @@ static const char *cmd_compare(Session *s, const char *target, long n,
             err = msg;
         } else {
             double start = now();
-            MatchResult r = match_play(head, opp, head->rules, pairs,
-                                       s->seed, s->threads);
+            MatchResult r = match_play_stop(head, opp, head->rules, pairs,
+                                            s->seed, s->threads, &stopping);
             if (r.games == 0) {
                 snprintf(msg, sizeof msg, "cannot run match: %s",
                          strerror(errno));
@@ -1055,11 +1070,13 @@ static const char *train_run(Session *s, Rules rules) {
             s->net_hashed = false;
             points = trainer_ply(t, &g, &rng);
             plies++;
-        } while (points == 0);
-        s->games++;
-        since++;
-        drops += state_win_value(&g.state) == 0;
-        game_new(&g, &rng, rules);
+        } while (points == 0 && !stopping);
+        if (points > 0) {
+            s->games++;
+            since++;
+            drops += state_win_value(&g.state) == 0;
+            game_new(&g, &rng, rules);
+        }
 
         bool last = s->games == (uint64_t)s->episodes || stopping;
         if (since < s->checkpoint_every && !last)
@@ -1068,15 +1085,17 @@ static const char *train_run(Session *s, Rules rules) {
         /* The weights saved have learned from every update so far. */
         trainer_flush(t);
         double secs = now() - start;
-        double win_rate, ppg;
-        probe(s->net, rules, 200, &win_rate, &ppg);
+        double win_rate = 0, ppg = 0;
+        if (!stopping)
+            probe(s->net, rules, 200, &win_rate, &ppg);
         /* td is the rms TD error and step how far each update moved V(s),
          * as a fraction of td (net_update): over 1 overshoots. */
         double n_up = t->updates > 0 ? (double)t->updates : 1;
         log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%  vs random: "
                  "win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f",
                  (unsigned long long)s->games, (double)plies / secs,
-                 100.0 * (double)drops / (double)since, 100 * win_rate, ppg,
+                 100.0 * (double)drops / (double)(since ? since : 1),
+                 100 * win_rate, ppg,
                  sqrt(t->td_sq / n_up), t->step_sum / n_up, t->step_max);
         trainer_stats_reset(t);
 
@@ -1458,7 +1477,9 @@ static const char *cmd_new(Session *s, bool session) {
 
 /* Self-play by the loaded net that writes the hard decisions it meets
  * (sample.h), to out and their provenance to out.games, each written to a
- * temporary file and renamed into place. The net must be a checkpoint as
+ * temporary file and linked into place without replacing either output.
+ * The sample is published last, once its provenance exists. The net must be a
+ * checkpoint as
  * loaded, since a benchmark names its net by the hash of the file. */
 static const char *cmd_sample(Session *s, long games, const char *out) {
     static char msg[1200];
@@ -1472,16 +1493,41 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
     if (strlen(out) > 1000)
         return "sample: the output path is too long";
     snprintf(games_path, sizeof games_path, "%s.games", out);
-    snprintf(tmp, sizeof tmp, "%s.tmp", out);
-    snprintf(games_tmp, sizeof games_tmp, "%s.games.tmp", out);
-    FILE *f = fopen(tmp, "w"), *g = f ? fopen(games_tmp, "w") : NULL;
-    if (f == NULL || g == NULL) {
-        snprintf(msg, sizeof msg, "cannot write %s: %s", f ? games_tmp : tmp,
-                 strerror(errno));
-        if (f != NULL) {
-            fclose(f);
-            remove(tmp);
+    const char *targets[] = {out, games_path};
+    for (int i = 0; i < 2; i++) {
+        struct stat st;
+        if (lstat(targets[i], &st) == 0) {
+            snprintf(msg, sizeof msg, "sample output already exists: %s; "
+                     "choose another name", targets[i]);
+            return msg;
         }
+        if (errno != ENOENT) {
+            snprintf(msg, sizeof msg, "%s: %s", targets[i], strerror(errno));
+            return msg;
+        }
+    }
+    snprintf(tmp, sizeof tmp, "%s.tmp.XXXXXX", out);
+    snprintf(games_tmp, sizeof games_tmp, "%s.games.tmp.XXXXXX", out);
+    int fd = mkstemp(tmp), gd = -1;
+    FILE *f = fd < 0 ? NULL : fdopen(fd, "w"), *g = NULL;
+    if (f != NULL) {
+        gd = mkstemp(games_tmp);
+        g = gd < 0 ? NULL : fdopen(gd, "w");
+    }
+    if (f == NULL || g == NULL) {
+        int saved = errno;
+        if (f != NULL)
+            fclose(f);
+        else if (fd >= 0)
+            close(fd);
+        if (fd >= 0)
+            remove(tmp);
+        if (gd >= 0) {
+            close(gd);
+            remove(games_tmp);
+        }
+        snprintf(msg, sizeof msg, "cannot write sample %s: %s", out,
+                 strerror(saved));
         return msg;
     }
 
@@ -1504,10 +1550,15 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
         .decisions = s->sample_decisions,
         .threads = s->threads,
         .progress = true,
+        .stop = &stopping,
     };
     double start = now();
     char err[256];
     bool ok = sample_run(&set, &h, f, g, err, sizeof err);
+    if (ok && stopping) {
+        snprintf(err, sizeof err, "sample stopped by signal");
+        ok = false;
+    }
     bool written = fflush(f) == 0 && !ferror(f) && fflush(g) == 0 && !ferror(g);
     written = (fclose(f) == 0) & written;
     written = (fclose(g) == 0) & written;
@@ -1521,10 +1572,23 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
             snprintf(msg, sizeof msg, "%s", err);
         return msg;
     }
-    if (rename(tmp, out) != 0 || rename(games_tmp, games_path) != 0) {
-        snprintf(msg, sizeof msg, "cannot write %s: %s", out, strerror(errno));
+    /* link is no-clobber even if another writer appeared after preflight.
+     * On a failed second link, undo only the provenance we just published.
+     * A crash between links can leave an orphan .games, but never a new
+     * sample with missing provenance or a replaced old sample. */
+    bool linked = link(games_tmp, games_path) == 0;
+    if (!linked || link(tmp, out) != 0) {
+        int saved = errno;
+        if (linked)
+            remove(games_path);
+        remove(tmp);
+        remove(games_tmp);
+        snprintf(msg, sizeof msg, "cannot publish sample %s: %s", out,
+                 strerror(saved));
         return msg;
     }
+    remove(tmp);
+    remove(games_tmp);
     log_line(stdout, "sample %s: %s, ply %d, seed %llu, %ld games, %ld plies; "
              "cube %ld of %ld kept, move %ld of %ld; %ld records  %.1fs",
              out, rules_name(h.rules), h.ply, (unsigned long long)h.sample_seed,
@@ -1605,7 +1669,6 @@ static const char *cmd_rollout(Session *s, const char *sample, const char *out,
                            .threads = s->threads,
                            .bearoff = s->bearoff,
                            .stop = &stopping};
-    stopping = 0;
     if (!rollout_file(&set, s->net_hash, sample, out, shard, shards, msg,
                       sizeof msg))
         return msg;
@@ -1985,8 +2048,10 @@ int main(int argc, char **argv) {
                  .score_play_delta = 0.16,
                  .rollout_games = BENCH_BLOCK,
                  .rollout_vr = true};
-    signal(SIGINT, on_signal);
-    signal(SIGTERM, on_signal);
+    struct sigaction action = {.sa_handler = on_signal};
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGINT, &action, NULL);
+    sigaction(SIGTERM, &action, NULL);
     const char *user = getenv("USER");
     s.table = table_new(stdout, isatty(STDOUT_FILENO), &stopping, user);
     table_seed(s.table, s.seed);
@@ -1994,19 +2059,21 @@ int main(int argc, char **argv) {
     char line[4096];
     FILE *in = stdin;
     const char *name = "line";
+    int status = 0;
     if (argc > 1 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
         fputs(HELP_BENCH, stdout);
         fputs(HELP_BEAROFF, stdout);
-        return 0;
+        goto done;
     }
     if (argc > 2 && strcmp(argv[1], "--exec") == 0) {
         line[0] = '\0';
         for (int i = 2; i < argc; i++) {
             if (strlen(line) + strlen(argv[i]) + 2 > sizeof line) {
                 log_line(stderr, "command too long");
-                return 2;
+                status = 2;
+                goto done;
             }
             strcat(line, argv[i]);
             strcat(line, " ");
@@ -2014,35 +2081,41 @@ int main(int argc, char **argv) {
         const char *err = run(&s, line);
         if (err != NULL && strcmp(err, "quit") != 0) {
             log_line(stderr, "%s", err);
-            return 2;
+            status = 2;
         }
-        return 0;
+        goto done;
     }
     if (argc > 2 || (argc == 2 && argv[1][0] == '-')) {
-        fputs("usage: fern [<file> | --exec <command> | --help]\n", stderr);
-        return 2;
+        log_line(stderr, "usage: fern [<file> | --exec <command> | --help]");
+        status = 2;
+        goto done;
     }
     if (argc == 2) {
         name = argv[1];
         if ((in = fopen(name, "r")) == NULL) {
             log_line(stderr, "%s: %s", name, strerror(errno));
-            return 2;
+            status = 2;
+            goto done;
         }
     }
 
     bool interactive = in == stdin && isatty(STDIN_FILENO);
-    int status = 0;
     if (interactive)
         prompt_open(argv[0]);
     for (int lineno = 1;; lineno++) {
+        if (stopping) {
+            if (!interactive || stopping != SIGINT)
+                break;
+            stopping = 0; /* Ctrl-C returns to the prompt; TERM exits. */
+            clearerr(in);
+        }
         table_prompt(s.table, prompt_text, sizeof prompt_text);
-        if (interactive ? !prompt_line(line, sizeof line)
-                        : fgets(line, sizeof line, in) == NULL)
+        bool got = interactive ? prompt_line(line, sizeof line)
+                               : fgets(line, sizeof line, in) != NULL;
+        if (interactive && stopping == SIGINT)
+            continue;
+        if (!got || stopping)
             break;
-        /* Ctrl-C at the prompt only clears the line; it must not stop the
-         * next training run before it starts. */
-        if (interactive)
-            stopping = 0;
         const char *err = run(&s, line);
         if (err == NULL)
             continue;
@@ -2055,14 +2128,14 @@ int main(int argc, char **argv) {
             status = 1;
             break;
         }
-        if (stopping)
-            break;
     }
-    if (in != stdin)
+
+done:
+    if (in != NULL && in != stdin)
         fclose(in);
     table_free(s.table);
     bearoff_free(s.bearoff);
     if (s.net != NULL)
         net_free(s.net);
-    return status;
+    return stopping ? 128 + stopping : status;
 }

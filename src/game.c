@@ -57,7 +57,12 @@ int game_drop(Game *g) {
 }
 
 int game_run(Game *g, Rng *r, const Player players[2], Expansion *e) {
-    for (;;) {
+    return game_run_stop(g, r, players, e, NULL);
+}
+
+int game_run_stop(Game *g, Rng *r, const Player players[2], Expansion *e,
+                  const StopFlag *stop) {
+    while (!stop_requested(stop)) {
         int turn = g->state.turn;
         const Player *p = &players[turn], *opp = &players[!turn];
 
@@ -79,4 +84,5 @@ int game_run(Game *g, Rng *r, const Player players[2], Expansion *e) {
         g->dice[0] = rng_die(r);
         g->dice[1] = rng_die(r);
     }
+    return 0;
 }

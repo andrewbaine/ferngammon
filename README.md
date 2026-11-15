@@ -44,8 +44,11 @@ and the weights from `latest.net`. The JSON must be complete and have no
 duplicate or unknown keys; the checkpoint's rules, encoding, widths and
 activations must match it. A failed resume leaves the live net and settings
 unchanged. To extend a finished run, raise `episodes` in `config.json` and
-resume. SIGINT or SIGTERM makes training checkpoint and
-stop. `load weights <file>` gives the game at the prompt a net to play and
+resume. SIGINT or SIGTERM makes training checkpoint after its current ply
+and stop. Match and sampling jobs cancel between plies, discarding incomplete
+results. A signal stops further script commands and exits with `128 + signal`
+(130 for SIGINT, 143 for SIGTERM). At the interactive prompt, Ctrl-C instead
+returns to the prompt; SIGTERM still exits. `load weights <file>` gives the game at the prompt a net to play and
 hint with, or starts a new run from its weights. `help` lists the rest:
 `save weights`, `selfplay`, `bench`, `match`, `moves`, and the game's commands.
 
@@ -113,7 +116,9 @@ bearoff` takes it away. See
 `sample <games> <out>` starts a rollout benchmark of the loaded net
 (`docs/rollouts.md`): self-play at `set sample ply` (default 2) that writes
 every hard decision it meets to `out`, a fernbm 1 sample file, and the games
-that met each one to `out.games`. A move decision is hard when another play
+that met each one to `out.games`. Both paths must be new: neither is ever
+overwritten. Provenance is published first and the sample last, so a visible
+sample always has its provenance. A move decision is hard when another play
 is within `set sample delta` of the best at 0-ply, and a cube decision when
 its 1-ply equities are within `set sample cube-delta` of a different action.
 The file is the same at any thread count, and more games or wider deltas
