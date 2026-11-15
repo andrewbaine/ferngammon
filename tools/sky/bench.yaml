@@ -1,0 +1,27 @@
+# Times fern's training on a spot VM: tools/sky/bench.sh, whose table goes
+# to s3://fern-runs/bench/<instance type>.tsv. Pick the VM with
+# --instance-type:
+#
+#   sky jobs launch -y -d -n fern-bench-c7i.4xlarge tools/sky/bench.yaml \
+#       --instance-type c7i.4xlarge --config jobs.bucket=s3://fern-runs/sky-tmp
+name: fern-bench
+
+resources:
+  infra: aws/us-east-2
+  instance_type: c7i.2xlarge
+  use_spot: true
+
+workdir: .
+
+envs:
+  HIDDEN: "256,256"
+  ENCODING: "tesauro"
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  sh tools/sky/bench.sh

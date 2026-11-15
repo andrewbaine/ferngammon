@@ -13,15 +13,20 @@
 #              reference/cubeless128-tes-1000000.net; empty for a new net of
 #              HIDDEN, ACTIVATION and ENCODING (fern's settings), whose
 #              first stage's seed also sets its starting weights
-#   STAGES     name:rules:games ..., as "cubeful:cubeful:1000000
-#              money:jacoby:1000000"; rules is dmp, cubeless, cubeful or
-#              jacoby, each a stage of fern's curriculum, so each stage's
-#              rules must be at least as rich as the one before's
+#   STAGES     name:rules:phases ..., as "cubeful:cubeful:1000000
+#              money:jacoby:sampled/250000,sextet/500000,bellman/250000";
+#              rules is dmp, cubeless, cubeful or jacoby, each a stage of
+#              fern's curriculum, so each stage's rules must be at least as
+#              rich as the one before's. phases is backup/games,... : the
+#              games each backup trains in turn, multiples of EVERY; a bare
+#              number is bellman alone
 #   SEED       the first stage's seed; stage i's is SEED + i
 #   ALPHA, THREADS, EVERY   fern's alpha, threads and checkpoint-every
 #
 # Stage <name> is the fern run $RUN/<name>, with config.json and the
-# checkpoints; it is done when <games>.net is there. Beside the stages:
+# checkpoints. A phase is done when the checkpoint at its end is there, and
+# the stage with its last phase; a phase after the first resumes the run
+# with config.json's backup and episodes changed. Beside the stages:
 # train.log, fern's output; machines, each VM the run was on; commit; and
 # done, when every stage is.
 #
@@ -63,14 +68,55 @@ rules_settings() {
     esac
 }
 
+# A stage's phases as "backup end" lines, end the cumulative games at the
+# phase's end. Fails on a bad spec.
+phases() {
+    end=0
+    for p in $(echo "$1" | tr , ' '); do
+        case $p in
+        */*) b=${p%%/*} g=${p#*/} ;;
+        *) b=bellman g=$p ;;
+        esac
+        case $b in bellman | sextet | sampled) ;; *) return 1 ;; esac
+        case $g in '' | *[!0-9]* | 0) return 1 ;; esac
+        [ $((g % EVERY)) -eq 0 ] || return 1
+        end=$((end + g))
+        echo "$b $end"
+    done
+}
+
+# config.json with this phase's backup and episodes. fern writes "backup"
+# only when it is not bellman, last, and resume takes both from the file.
+set_phase() {
+    awk -v b="$2" -v e="$3" '
+        /"backup":/ { next }
+        { sub(/"episodes": [0-9]+,/, "\"episodes\": " e ","); line[n++] = $0 }
+        END {
+            for (i = 0; i < n - 1; i++) {
+                l = line[i]
+                if (i == n - 2) {
+                    sub(/,$/, "", l)
+                    if (b != "bellman")
+                        l = l ","
+                }
+                print l
+            }
+            if (b != "bellman")
+                printf "  \"backup\": \"%s\"\n", b
+            print line[n - 1]
+        }' "$1/config.json" > "$1/config.tmp"
+    mv "$1/config.tmp" "$1/config.json"
+}
+
 # Check the stages before anything runs.
 for s in $STAGES; do
-    IFS=: read -r name rules games <<EOF
+    IFS=: read -r name rules spec <<EOF
 $s
 EOF
     case $name in '' | *[!a-z0-9-]*) say "bad stage name in $s"; exit 2 ;; esac
     rules_settings "$rules" > /dev/null || { say "bad rules in $s"; exit 2; }
-    case $games in '' | *[!0-9]*) say "bad games in $s"; exit 2 ;; esac
+    phases "$spec" > /dev/null ||
+        { say "bad phases in $s: backup/games, the games multiples of $EVERY"; exit 2; }
 done
 
 make -j"$CPUS" build/fern > /dev/null
@@ -93,20 +139,24 @@ if [ -n "$FROM" ]; then
 fi
 i=0
 for s in $STAGES; do
-    IFS=: read -r name rules games <<EOF
+    IFS=: read -r name rules spec <<EOF
 $s
 EOF
     R=$D/$name
-    if [ -f "$R/$games.net" ]; then
-        say "$name: done"
-    else
+    phases "$spec" > "$D/phases.tmp"
+    while read -r backup games; do
+        if [ -f "$R/$games.net" ]; then
+            say "$name: $backup to $games games: done"
+            continue
+        fi
         if [ -f "$R/config.json" ]; then
-            say "$name: resuming"
+            say "$name: $backup to $games games: resuming"
+            set_phase "$R" "$backup" "$games"
             printf 'set threads %s\nresume %s\n' "$THREADS" "$R" > "$D/next.tmp"
         else
             # A stage with no config.json never started: start it afresh.
             rm -rf "$R"
-            say "$name: $rules for $games games"
+            say "$name: $rules, $backup to $games games"
             {
                 if [ -n "$from" ]; then
                     echo "load weights $from"
@@ -117,6 +167,7 @@ EOF
                 fi
                 rules_settings "$rules"
                 echo "set alpha $ALPHA"
+                echo "set backup $backup"
                 echo "set episodes $games"
                 echo "set checkpoint-every $EVERY"
                 echo "set threads $THREADS"
@@ -130,13 +181,13 @@ EOF
         ( while sleep 300; do sync_up; done ) >> "$D/train.log" 2>&1 &
         ticker=$!
         status=0
-        "$FERN" "$D/next.tmp" >> "$D/train.log" 2>&1 || status=$?
+        "$FERN" "$D/next.tmp" >> "$D/train.log" 2>&1 < /dev/null || status=$?
         kill "$ticker" 2>/dev/null || :
         wait "$ticker" 2>/dev/null || :
         sync_up
-        # A run already at its games says so and writes nothing: the final
-        # checkpoint was lost, but latest.net holds it. Keep it under its
-        # name, so the next stage can start from it.
+        # A run already at its games says so and writes nothing: the
+        # phase's last checkpoint was lost, but latest.net holds it. Keep it
+        # under its name, so the next phase or stage can go on from it.
         if [ "$status" -eq 0 ] && [ ! -f "$R/$games.net" ] &&
             tail -n 1 "$D/train.log" | grep -q "already trained to $games games"; then
             cp "$R/latest.net" "$R/$games.net"
@@ -147,9 +198,11 @@ EOF
             say "$name: fern stopped with status $status"
             exit 1
         fi
-        say "$name: done"
-    fi
-    from=$R/$games.net
+        say "$name: $backup to $games games: done"
+    done < "$D/phases.tmp"
+    # The loop ran in a subshell of the redirect in some shells, so the
+    # stage's end is read again from its phases.
+    from=$R/$(tail -n 1 "$D/phases.tmp" | cut -d' ' -f2).net
     i=$((i + 1))
 done
 stamp > "$D/done"
