@@ -3207,6 +3207,66 @@ static void test_rollout_file(void) {
     CHECK(strcmp(again, whole) == 0);
     free(again);
 
+    /* A complete corrupt record is not a completed rollout, even when its
+     * identifying prefix is untouched. Failed resume leaves it untouched. */
+    char *bad = strdup(whole);
+    char *payload = strstr(bad, "\nend\n") + 5;
+    for (int i = 0; i < 5; i++)
+        payload = strchr(payload, ' ') + 1;
+    *payload = 'B';
+    spit(out, bad);
+    CHECK(!rollout_file(&set, hash, sample, out, 0, 0, err, sizeof err));
+    again = slurp(out);
+    CHECK(strcmp(again, bad) == 0);
+    free(again);
+    free(bad);
+    spit(out, whole);
+
+    /* A different but legal alternative is also corruption: parsing the
+     * completed record is not enough without comparing its candidate set. */
+    f = fopen(out, "r");
+    BenchReader rd;
+    bench_reader_init(&rd, f);
+    CHECK(bench_read_header(&rd, &back, err, sizeof err));
+    BenchRecord *record = bench_record_new();
+    bad = strdup(whole);
+    char *line = strstr(bad, "\nend\n") + 5;
+    bool changed = false;
+    while (!changed && bench_read_record(&rd, &back, record,
+                                         err, sizeof err) > 0) {
+        int roll = roll_index(record->dice[0], record->dice[1]);
+        expand_roll(&record->state, roll, e);
+        for (int i = 0; i < roll_plays(e, roll) && !changed; i++) {
+            const GameState *alternative = roll_state(e, roll, i);
+            int j = 0;
+            while (j < record->ncand &&
+                   !state_equal(alternative, &record->cand[j]))
+                j++;
+            if (j < record->ncand)
+                continue;
+            char id[STATE_ID_LEN + 1];
+            state_to_id(alternative, id);
+            payload = line;
+            for (int k = 0; k < 6; k++)
+                payload = strchr(payload, ' ') + 1;
+            memcpy(payload, id, STATE_ID_LEN);
+            changed = true;
+        }
+        line = strchr(line, '\n') + 1;
+    }
+    CHECK(changed);
+    bench_record_free(record);
+    bench_reader_free(&rd);
+    bench_header_free(&back);
+    fclose(f);
+    CHECK(bench_parse(bad, &back, err, NULL, 0));
+    bench_header_free(&back);
+    spit(out, bad);
+    CHECK(!rollout_file(&set, hash, sample, out, 0, 0, err, sizeof err));
+    CHECK(strstr(err, "not the sample's") != NULL);
+    free(bad);
+    spit(out, whole);
+
     /* Another setting, net or file is refused, and leaves the file. */
     set.truncate = 4;
     CHECK(!rollout_file(&set, hash, sample, out, 0, 0, err, sizeof err));
@@ -3839,7 +3899,7 @@ static void test_bearoff_rollout(void) {
             GameState s = STATE([6] = 2, [3] = 2, [1] = 1, [19] = -3,
                                 [22] = -2);
             s.can_double = rules_has_cube(rules);
-            float v;
+            float v = NAN;
             CHECK(bearoff_value(b, &s, &v));
             rollout_alternative(r, &s, true, 1, res);
             for (long g = 0; g < BENCH_BLOCK; g++)

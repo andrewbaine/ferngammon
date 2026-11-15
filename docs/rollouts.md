@@ -818,12 +818,22 @@ The keys:
 | `rollout.bearoff`          | `<C> <P> <hash>` of the bearoff database that ended games, only when one was loaded |
 | `rollout.build`            | FNV-1a 64 over the three build keys below                      |
 | `rollout.build-lanes`      | `NET_LANES`                                                    |
-| `rollout.build-cc`         | the compiler and its version, then ` fp-contract=fast` if the build fuses multiply-adds (the Makefile's default) |
+| `rollout.build-cc`         | `build <hash>;` then compiler/version and floating-point mode |
 | `rollout.build-cpu`        | the CPU's model name                                           |
 | `rollout.shard`            | `<i>/<k>`, only in a shard's output                            |
 
 Every rollout setting that can change an equity is a `rollout.` key, fixed
-or not.
+or not. The build hash in `rollout.build-cc` covers the source files, the
+Makefile, compiler options (including `FPFLAGS`), and compiler predefined
+macros for the target. It includes uncommitted changes and works in source
+archives; it is independent of the worktree path. Changing compile flags
+also rebuilds the objects, so an identity cannot describe stale objects.
+Old files without this identity remain readable, but cannot be continued
+by a newly identified build.
+
+Resuming parses every completed record, including all numbers and legal
+alternatives, and compares its candidate set with the sample. Merge makes
+the same checks. A matching prefix alone is not enough.
 
 ### The cube field
 

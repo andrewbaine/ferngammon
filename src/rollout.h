@@ -77,7 +77,8 @@ void rollout_record(Rollout *r, BenchRecord *rec);
  * shard of shards (shards 0 for all), into out, appending each record when
  * it is done. A whole rollout, when finished, copies <sample>.games to
  * <out>.games if it exists, as merge does. An out that exists is continued
- * if its header is the one this would write, and refused otherwise; the
+ * if its header is the one this would write and every completed record is
+ * valid and has the sample's alternatives; it is refused otherwise. The
  * header names the bearoff database, if there is one, by its hash. net_hash
  * must be the loaded
  * net's checkpoint's. False with err set on failure, and when stopped
@@ -93,7 +94,8 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
 bool rollout_merge(const char *out, const char *sample, char *const *shards,
                    int nshards, char *err, size_t size);
 
-/* The build as the header records it. */
+/* The build as the header records it: source/options identity, compiler
+ * version, floating-point mode and CPU. */
 void rollout_build(char *cc, size_t cc_size, char *cpu, size_t cpu_size);
 
 #endif

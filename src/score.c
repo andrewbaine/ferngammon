@@ -158,8 +158,20 @@ static Decision *read_bench(const char *path, BenchHeader *h, long *count,
     int got = 0;
     while (ok && (got = bench_read_record(&rd, h, rec, why, sizeof why)) > 0) {
         if (n == cap) {
+            if ((uintmax_t)cap > PTRDIFF_MAX / (2 * sizeof *dec)) {
+                snprintf(why, sizeof why, "too many benchmark records");
+                ok = false;
+                break;
+            }
             cap = cap ? 2 * cap : 256;
-            dec = must(realloc(dec, (size_t)cap * sizeof *dec));
+            /* Decision contains a GameState; realloc need not preserve its
+             * extended alignment, even when the original was aligned. */
+            Decision *grown = must(aligned_alloc(alignof(Decision),
+                                                 (size_t)cap * sizeof *dec));
+            if (n > 0)
+                memcpy(grown, dec, (size_t)n * sizeof *dec);
+            free(dec);
+            dec = grown;
         }
         Decision *d = &dec[n++];
         memset(d, 0, sizeof *d);

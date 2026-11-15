@@ -23,7 +23,7 @@ CCACHE  ?= $(shell command -v ccache 2>/dev/null)
 # differently, so rollouts record it in their build (src/rollout.c).
 FPFLAGS ?= -ffp-contract=fast -DFERN_FP_CONTRACT_FAST
 TOPS    := $(CURDIR) $(shell pwd -L)
-COMPILE  = $(CCACHE) $(CC) $(CFLAGS) $(FPFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
+COMPILE  = $(CCACHE) $(CC) $(CPPFLAGS) $(CFLAGS) $(FPFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
 
 LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/tpd.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/config.c
 REF  := test/reference.c
@@ -76,20 +76,48 @@ build/test-asan: $(ASAN_OBJ)
 build/test-tsan: $(TSAN_OBJ)
 	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(LIBM)
 
-# Only main.c sees the libedit switch.
-build/obj/src/main.o: CFLAGS += $(FERN_DEFS)
-
-build/obj/%.o: %.c
+# Record the actual flags and target macros. Changing flags must rebuild
+# objects too, not just claim a new identity for stale objects. cmp keeps a
+# no-change build incremental. Only rollout.c includes the source identity.
+quote = '$(subst ','"'"',$(1))'
+build/asan/flags: FLAVOR_FLAGS = $(ASAN_FLAGS)
+build/tsan/flags: FLAVOR_FLAGS = $(TSAN_FLAGS)
+build/obj/flags build/asan/flags build/tsan/flags: FORCE
 	@mkdir -p $(dir $@)
-	$(COMPILE) -Isrc -Itest -c $< -o $@
+	@set -e; printf '%s\n' $(call quote,$(CC)) $(call quote,$(CPPFLAGS)) \
+	    $(call quote,$(CFLAGS)) $(call quote,$(FPFLAGS)) \
+	    $(call quote,$(FLAVOR_FLAGS)) \
+	    $(call quote,$(FERN_DEFS)) > $@.tmp; \
+	    $(CC) $(CPPFLAGS) $(CFLAGS) $(FPFLAGS) $(FLAVOR_FLAGS) -dM -E -x c /dev/null >> $@.tmp; \
+	    cmp -s $@.tmp $@ || mv $@.tmp $@; rm -f $@.tmp
 
-build/asan/%.o: %.c
-	@mkdir -p $(dir $@)
-	$(COMPILE) $(ASAN_FLAGS) -Isrc -Itest -c $< -o $@
+BUILD_SOURCES := $(wildcard src/*.[ch]) Makefile tools/fingerprint.c
+build/fingerprint: tools/fingerprint.c src/hash.h
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc $< -o $@
 
-build/tsan/%.o: %.c
+build/obj/build-id.h: build/obj/flags
+build/asan/build-id.h: build/asan/flags
+build/tsan/build-id.h: build/tsan/flags
+build/obj/build-id.h build/asan/build-id.h build/tsan/build-id.h: build/fingerprint $(BUILD_SOURCES)
+	@set -e; ./build/fingerprint $(BUILD_SOURCES) < $(dir $@)flags > $@.tmp; \
+	    cmp -s $@.tmp $@ || mv $@.tmp $@; rm -f $@.tmp
+
+build/obj/src/rollout.o: build/obj/build-id.h
+build/asan/src/rollout.o: build/asan/build-id.h
+build/tsan/src/rollout.o: build/tsan/build-id.h
+
+build/obj/%.o: %.c build/obj/flags
 	@mkdir -p $(dir $@)
-	$(COMPILE) $(TSAN_FLAGS) -Isrc -Itest -c $< -o $@
+	$(COMPILE) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/obj -Isrc -Itest -c $< -o $@
+
+build/asan/%.o: %.c build/asan/flags
+	@mkdir -p $(dir $@)
+	$(COMPILE) $(ASAN_FLAGS) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/asan -Isrc -Itest -c $< -o $@
+
+build/tsan/%.o: %.c build/tsan/flags
+	@mkdir -p $(dir $@)
+	$(COMPILE) $(TSAN_FLAGS) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/tsan -Isrc -Itest -c $< -o $@
 
 GOLDEN := test/data/successors-golden.10-games.jsonl.gz
 
@@ -97,6 +125,7 @@ test: build/test build/test-successors build/fern
 	./build/test
 	gzip -dc $(GOLDEN) | ./build/test-successors
 	sh test/smoke.sh
+	sh test/fingerprint.sh
 
 asan: build/test-asan
 	./build/test-asan
@@ -107,7 +136,8 @@ tsan: build/test-tsan
 clean:
 	rm -rf build
 
-.PHONY: all test asan tsan clean
+FORCE:
+.PHONY: all test asan tsan clean FORCE
 
 # The header dependencies that -MMD wrote.
 -include $(shell find build -name '*.d' 2>/dev/null)

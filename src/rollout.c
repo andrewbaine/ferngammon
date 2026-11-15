@@ -4,6 +4,7 @@
 #endif
 
 #include "rollout.h"
+#include "build-id.h"
 
 #include <errno.h>
 #include <math.h>
@@ -394,11 +395,12 @@ static void trim(char *s) {
 
 void rollout_build(char *cc, size_t cc_size, char *cpu, size_t cpu_size) {
 #if defined(__clang__)
-    snprintf(cc, cc_size, "clang %s", __clang_version__);
+    snprintf(cc, cc_size, "build %s; clang %s", FERN_BUILD_ID,
+             __clang_version__);
 #elif defined(__GNUC__)
-    snprintf(cc, cc_size, "gcc %s", __VERSION__);
+    snprintf(cc, cc_size, "build %s; gcc %s", FERN_BUILD_ID, __VERSION__);
 #else
-    snprintf(cc, cc_size, "unknown");
+    snprintf(cc, cc_size, "build %s; unknown compiler", FERN_BUILD_ID);
 #endif
     trim(cc);
 #ifdef FERN_FP_CONTRACT_FAST
@@ -512,14 +514,29 @@ static long records_done(const char *out, const char *want, size_t want_len,
     return lines;
 }
 
-/* The record's leading fields and weight, as a benchmark writes them. */
-static int record_prefix(const BenchRecord *rec, char *buf, size_t size) {
-    int n = bench_decision_text(rec->type, &rec->state, rec->dice, buf, size);
-    return n + snprintf(buf + n, size - (size_t)n, " %ld ", rec->weight);
+/* A rollout may reorder the candidates, but must neither add nor drop
+ * one. Cube actions are allowed to change: the rollout decides afresh. */
+static bool same_decision(const BenchRecord *a, const BenchRecord *b) {
+    if (a->type != b->type || !state_equal(&a->state, &b->state) ||
+        a->weight != b->weight || a->ncand != b->ncand)
+        return false;
+    if (a->type == BENCH_CUBE)
+        return true;
+    if (a->dice[0] != b->dice[0] || a->dice[1] != b->dice[1] ||
+        a->legal != b->legal)
+        return false;
+    for (int i = 0; i < a->ncand; i++) {
+        int j = 0;
+        while (j < b->ncand && !state_equal(&a->cand[i], &b->cand[j]))
+            j++;
+        if (j == b->ncand)
+            return false;
+    }
+    return true;
 }
 
 /* Checks that out's first done records are the shard's first. */
-static bool check_done(const char *out, size_t header_len, const char *sample,
+static bool check_done(const char *out, const char *sample,
                        const BenchHeader *sh, long done, int shard,
                        int shards, char *err, size_t size) {
     FILE *s = fopen(sample, "r"), *o = fopen(out, "r");
@@ -531,36 +548,45 @@ static bool check_done(const char *out, size_t header_len, const char *sample,
             fclose(o);
         return false;
     }
-    fseek(o, (long)header_len, SEEK_SET);
-    BenchReader rd;
+    BenchReader rd, ord;
     bench_reader_init(&rd, s);
-    BenchHeader h;
-    BenchRecord *rec = bench_record_new();
-    char why[300], prefix[128], *line = NULL;
-    size_t cap = 0;
-    bool ok = bench_read_header(&rd, &h, why, sizeof why);
+    bench_reader_init(&ord, o);
+    BenchHeader h = {0}, oh = {0};
+    BenchRecord *rec = bench_record_new(), *have = bench_record_new();
+    char why[300] = "";
+    bool ok = bench_read_header(&rd, &h, why, sizeof why) &&
+              bench_read_header(&ord, &oh, why, sizeof why);
     for (long i = 0, seen = 0; ok && seen < done; i++) {
-        if (bench_read_record(&rd, sh, rec, why, sizeof why) <= 0) {
+        int got = bench_read_record(&rd, sh, rec, why, sizeof why);
+        if (got <= 0) {
+            if (got == 0)
+                snprintf(why, sizeof why, "more records than its sample");
             ok = false;
             break;
         }
         if (shards > 0 && i % shards != shard)
             continue;
-        int n = record_prefix(rec, prefix, sizeof prefix);
-        if (getline(&line, &cap, o) < 0 ||
-            strncmp(line, prefix, (size_t)n) != 0) {
-            snprintf(why, sizeof why, "its record %ld is not the sample's",
-                     seen + 1);
+        got = bench_read_record(&ord, &oh, have, why, sizeof why);
+        if (got != 1 || !same_decision(rec, have)) {
+            if (got >= 0)
+                snprintf(why, sizeof why, "its record %ld is not the sample's",
+                         seen + 1);
             ok = false;
         }
         seen++;
     }
+    if (ok && bench_read_record(&ord, &oh, have, why, sizeof why) != 0) {
+        snprintf(why, sizeof why, "unexpected records after the completed part");
+        ok = false;
+    }
     if (!ok)
         snprintf(err, size, "%s: %s", out, why);
-    free(line);
     bench_header_free(&h);
+    bench_header_free(&oh);
     bench_record_free(rec);
+    bench_record_free(have);
     bench_reader_free(&rd);
+    bench_reader_free(&ord);
     fclose(s);
     fclose(o);
     return ok;
@@ -638,7 +664,7 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
     struct stat st;
     if (stat(out, &st) == 0) {
         done = records_done(out, header, header_len, err, size);
-        if (done < 0 || !check_done(out, header_len, sample, &in, done,
+        if (done < 0 || !check_done(out, sample, &in, done,
                                     shard, shards, err, size))
             goto done;
         f = fopen(out, "a");
@@ -792,6 +818,10 @@ static char *header_text(const BenchHeader *h, size_t *len) {
 
 bool rollout_merge(const char *out, const char *sample, char *const *paths,
                    int nshards, char *err, size_t size) {
+    if (nshards < 1) {
+        snprintf(err, size, "merge needs at least one shard");
+        return false;
+    }
     BenchHeader sh;
     if (!read_sample(sample, &sh, err, size))
         return false;
@@ -888,8 +918,7 @@ bool rollout_merge(const char *out, const char *sample, char *const *paths,
                      "records", paths[d - sd], d->rd.nrecords);
             goto done;
         }
-        if (bench_decision_key(rec) != bench_decision_key(want) ||
-            rec->weight != want->weight || rec->ncand != want->ncand) {
+        if (!same_decision(rec, want)) {
             snprintf(err, size, "%s: record %ld is not the sample's",
                      paths[d - sd], d->rd.nrecords);
             goto done;
