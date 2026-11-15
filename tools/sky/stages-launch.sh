@@ -3,9 +3,10 @@
 #
 #   tools/sky/stages-launch.sh jobs/sky/money128.sh
 #
-# The file is sh that sets EXP, RUN, FROM, STAGES and SEED, and may set
-# ALPHA, THREADS and EVERY; tools/sky/stages.sh says what they mean. FROM
-# must be in s3://fern-runs already. A curriculum already done in the
+# The file is sh that sets EXP, RUN, STAGES and SEED, and may set FROM,
+# HIDDEN, ACTIVATION, ENCODING, ALPHA, THREADS and EVERY;
+# tools/sky/stages.sh says what they mean. FROM, if set, must be in
+# s3://fern-runs already. A curriculum already done in the
 # bucket is skipped by stages.sh itself, so launching again is safe.
 #
 # Runs from the worktree's top level, with the worktree clean and its
@@ -21,18 +22,22 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
     { echo "commit first: the run records the commit it trained" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 
-ALPHA=0.003 THREADS=4 EVERY=50000
+ALPHA=0.003 THREADS=4 EVERY=50000 FROM=
+HIDDEN=128 ACTIVATION=relu ENCODING=tesauro
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUN:?the experiment sets RUN}"
-: "${FROM:?the experiment sets FROM}" "${STAGES:?the experiment sets STAGES}"
-: "${SEED:?the experiment sets SEED}"
-aws s3 ls "s3://fern-runs/$FROM" > /dev/null ||
-    { echo "s3://fern-runs/$FROM: not in the bucket" >&2; exit 1; }
+: "${STAGES:?the experiment sets STAGES}" "${SEED:?the experiment sets SEED}"
+if [ -n "$FROM" ]; then
+    aws s3 ls "s3://fern-runs/$FROM" > /dev/null ||
+        { echo "s3://fern-runs/$FROM: not in the bucket" >&2; exit 1; }
+fi
 
-echo "launching $EXP/$RUN: from $FROM, $STAGES"
+echo "launching $EXP/$RUN: from ${FROM:-a new net $HIDDEN $ACTIVATION $ENCODING}, $STAGES"
 sky jobs launch -y -d -n "fern-$EXP-$RUN" tools/sky/stages.yaml \
     --config jobs.bucket=s3://fern-runs/sky-tmp \
     --env EXP="$EXP" --env RUN="$RUN" --env FROM="$FROM" \
+    --env HIDDEN="$HIDDEN" --env ACTIVATION="$ACTIVATION" \
+    --env ENCODING="$ENCODING" \
     --env STAGES="$STAGES" --env SEED="$SEED" --env ALPHA="$ALPHA" \
     --env THREADS="$THREADS" --env EVERY="$EVERY" --env COMMIT="$COMMIT" \
     < /dev/null

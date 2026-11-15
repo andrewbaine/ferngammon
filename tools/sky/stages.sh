@@ -10,7 +10,9 @@
 #
 #   EXP, RUN   where the curriculum lives: $BUCKET/$EXP/$RUN
 #   FROM       the net in the bucket the first stage starts from, as
-#              reference/cubeless128-tes-1000000.net
+#              reference/cubeless128-tes-1000000.net; empty for a new net of
+#              HIDDEN, ACTIVATION and ENCODING (fern's settings), whose
+#              first stage's seed also sets its starting weights
 #   STAGES     name:rules:games ..., as "cubeful:cubeful:1000000
 #              money:jacoby:1000000"; rules is dmp, cubeless, cubeful or
 #              jacoby, each a stage of fern's curriculum, so each stage's
@@ -28,7 +30,11 @@
 # checkpoints every EVERY games.
 set -eu
 
-: "${EXP:?}" "${RUN:?}" "${FROM:?}" "${STAGES:?}" "${SEED:?}"
+: "${EXP:?}" "${RUN:?}" "${STAGES:?}" "${SEED:?}"
+FROM=${FROM:-}
+HIDDEN=${HIDDEN:-128}
+ACTIVATION=${ACTIVATION:-relu}
+ENCODING=${ENCODING:-tesauro}
 BUCKET=${BUCKET:-s3://fern-runs}
 ALPHA=${ALPHA:-0.003}
 THREADS=${THREADS:-4}
@@ -80,8 +86,11 @@ fi
 [ -f "$D/commit" ] || echo "${COMMIT:-unknown}" > "$D/commit"
 echo "$(stamp) $(uname -m), $CPUS cpus, $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2)" >> "$D/machines"
 
-from=$D/from.net
-[ -f "$from" ] || aws s3 cp "$BUCKET/$FROM" "$from" --only-show-errors
+from=
+if [ -n "$FROM" ]; then
+    from=$D/from.net
+    [ -f "$from" ] || aws s3 cp "$BUCKET/$FROM" "$from" --only-show-errors
+fi
 i=0
 for s in $STAGES; do
     IFS=: read -r name rules games <<EOF
@@ -99,7 +108,13 @@ EOF
             rm -rf "$R"
             say "$name: $rules for $games games"
             {
-                echo "load weights $from"
+                if [ -n "$from" ]; then
+                    echo "load weights $from"
+                else
+                    echo "set hidden $HIDDEN"
+                    echo "set activation $ACTIVATION"
+                    echo "set encoding $ENCODING"
+                fi
                 rules_settings "$rules"
                 echo "set alpha $ALPHA"
                 echo "set episodes $games"
