@@ -83,10 +83,14 @@ sleep 0.1
 stop_child TERM 143
 test ! -e "$dir/after-match.net"
 
-# --exec also returns a signal status, including Ctrl-C in a script.
-"$fern" --exec selfplay 1000000000 > "$dir/selfplay.out" 2> "$dir/selfplay.err" & child=$!
-sleep 0.1
+# --exec also returns a signal status, including Ctrl-C in a script. Wait
+# for the log line: a background job starts with SIGINT ignored until fern
+# installs its handler, which a sanitizer build is slow to reach.
+"$fern" --exec resume "$dir/run" > "$dir/exec.out" 2> "$dir/exec.err" &
+child=$!
+await grep -q 'training to 10000000 games' "$dir/exec.out"
 stop_child INT 130
+grep -q 'stopped by signal' "$dir/exec.out"
 
 # SIGTERM interrupts a blocked read, rather than waiting for another line.
 mkfifo "$dir/input"
