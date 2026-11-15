@@ -21,13 +21,34 @@
 #   verdict     at the last hour every run reached: a against b for each
 #               seed, the mean difference and its t over seeds
 #
-# The verdict, fixed before the results: a wins if the mean difference is
-# positive with t >= 2 and every seed has the same sign, b wins likewise
-# the other way, and anything else is a wash. A difference under 0.02 ppg
-# is reported as no meaningful difference even when it clears t >= 2.
+# The verdict. The question is whether arm a's schedule beats arm b's, so
+# the unit is the seed: each seed gives one paired difference, a's net
+# against b's, and seed-to-seed variation is noise more games cannot
+# remove. With two or more seeds the verdict is the mean difference and
+# its 95% interval by Student's t on seeds - 1 degrees of freedom:
 #
-# Every match is duplicate games on one seed, so the luck of the dice is
-# shared across all of them; -n games (default 16000) sets their length.
+#   a better   the interval is above 0
+#   b better   the interval is below 0
+#   wash       it contains 0
+#
+# and, separately, whether the difference is meaningful: the interval
+# wholly above 0.02 ppg in size, wholly below it, or neither. With one seed
+# there is no spread to measure, so nothing is said about the schedules:
+# the line reports those two nets against each other, by the match's own
+# interval.
+#
+# Amended 2026-11-15, after schedule256's interim readings at 2, 11.25 and
+# 12 hours and before its final one, from a rule of t >= 2 with every seed
+# the same sign. A fixed 2 ignores the seeds: at 3 seeds 95% needs 4.30,
+# so the old rule was weaker than it read, and at 1 seed it could only
+# say wash. Requiring every seed to agree grows stricter with more seeds,
+# where a test needs no such crutch. And the head-to-head matches shared
+# one dice seed, so luck common to all of them stayed in their mean
+# without showing in their spread: each seed's match now has its own.
+#
+# The trajectory's matches share one dice seed on purpose, so the cells
+# of a column differ by the nets and not by luck. -n games (default 16000)
+# sets the length of every match.
 set -eu
 
 games=16000
@@ -75,10 +96,11 @@ at() {
         "$local/$1/timeline.tsv"
 }
 
-# ppg and se of a against b over the match.
+# ppg and se of a against b over the match, on the dice of seed $3, or of
+# SEED when not given.
 play() {
     printf 'set seed %s\nset threads %s\nmatch %s %s %s\n' \
-        "$SEED" "$threads" "$1" "$2" "$games" | "$FERN" |
+        "${3:-$SEED}" "$threads" "$1" "$2" "$games" | "$FERN" |
         sed -n 's/.* ppg \([-+0-9.]*\)  se \([0-9.]*\) .*/\1 \2/p'
 }
 
@@ -123,28 +145,62 @@ done
 h=$(echo "$marks" | awk '{ print $NF }')
 echo
 echo "== verdict at $h training hours: $a against $b, paired by seed, $games games each"
-diffs=
+results=
 for k in $seeds; do
     set -- $(at "$a-s$k" "$(echo "$h * 3600" | bc -l)")
     ga=$1
     set -- $(at "$b-s$k" "$(echo "$h * 3600" | bc -l)")
     gb=$1
-    set -- $(play "$local/$a-s$k/run/$ga.net" "$local/$b-s$k/run/$gb.net")
+    # Each seed's match on dice of its own, so the differences are
+    # independent and their spread measures all their noise.
+    set -- $(play "$local/$a-s$k/run/$ga.net" "$local/$b-s$k/run/$gb.net" \
+        $((SEED + 1000 * k)))
     printf 'seed %s: %s at %s games vs %s at %s games: %+.4f se %.4f\n' \
         "$k" "$a" "$ga" "$b" "$gb" "$1" "$2"
-    diffs="$diffs $1"
+    results="$results $1 $2"
 done
-echo "$diffs" | awk '{
-    n = NF
-    for (i = 1; i <= n; i++) { s += $i; pos += $i > 0; neg += $i < 0 }
-    m = s / n
-    for (i = 1; i <= n; i++) v += ($i - m) ^ 2
-    se = n > 1 ? sqrt(v / (n - 1) / n) : 0
+echo "$results" | awk -v a="$a" -v b="$b" '
+# The two-sided 95% point of Student t, and of the normal past 30.
+function tq(df) {
+    split("12.706 4.303 3.182 2.776 2.571 2.447 2.365 2.306 2.262 2.228 " \
+          "2.201 2.179 2.160 2.145 2.131 2.120 2.110 2.101 2.093 2.086 " \
+          "2.080 2.074 2.069 2.064 2.060 2.056 2.052 2.048 2.045 2.042", q, " ")
+    return df <= 30 ? q[df] : 1.96
+}
+function size(lo, hi) {
+    if (lo >= 0.02 || hi <= -0.02) return "meaningful: wholly beyond 0.02 ppg"
+    if (lo > -0.02 && hi < 0.02) return "not meaningful: wholly within 0.02 ppg"
+    return "may or may not be meaningful: the interval crosses 0.02 ppg"
+}
+{
+    n = NF / 2
+    for (i = 1; i <= n; i++) { d[i] = $(2 * i - 1); e[i] = $(2 * i) }
+}
+END {
+    if (n == 1) {
+        lo = d[1] - 1.96 * e[1]; hi = d[1] + 1.96 * e[1]
+        printf "one seed: %+.4f, 95%% interval [%+.4f, %+.4f], by the match alone\n", d[1], lo, hi
+        if (lo > 0) r = a " net stronger"
+        else if (hi < 0) r = b " net stronger"
+        else r = "neither net shown stronger"
+        print "verdict: none on the schedules, which one seed cannot measure;"
+        print "  of these two nets: " r
+        exit
+    }
+    for (i = 1; i <= n; i++) { m += d[i]; noise += e[i] ^ 2 }
+    m /= n; noise /= n
+    for (i = 1; i <= n; i++) v += (d[i] - m) ^ 2
+    v /= n - 1
+    se = sqrt(v / n); w = tq(n - 1) * se
+    lo = m - w; hi = m + w
     t = se > 0 ? m / se : 0
-    printf "mean %+.4f  se over seeds %.4f  t %+.2f  signs %d+ %d-\n", m, se, t, pos, neg
-    if (m > 0 && t >= 2 && neg == 0) w = "'"$a"' wins"
-    else if (m < 0 && t <= -2 && pos == 0) w = "'"$b"' wins"
-    else w = "wash: no detectable difference"
-    if (w !~ /wash/ && (m < 0 ? -m : m) < 0.02) w = w ", but under 0.02 ppg: no meaningful difference"
-    print "verdict: " w
+    printf "mean %+.4f  se %.4f over %d seeds  95%% interval [%+.4f, %+.4f]  (t %.2f, needs %.2f)\n", m, se, n, lo, hi, t, tq(n - 1)
+    printf "spread of the differences %.4f, of which the matches account for %.4f;\n", sqrt(v), sqrt(noise)
+    between = v > noise ? sqrt(v - noise) : 0
+    printf "  seed-to-seed %.4f\n", between
+    if (lo > 0) r = a " better"
+    else if (hi < 0) r = b " better"
+    else r = "wash: no detectable difference"
+    print "verdict: " r
+    print "size: " size(lo, hi)
 }'
