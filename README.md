@@ -445,9 +445,14 @@ Lookup must be fast, for rollouts and play. One vector test checks the
 invariant, a table read per point ranks each side, two find the block and
 one gets the value: 17 to 23 ns a position on this laptop with the pages
 in memory. The file, a 64-byte header and the floats, is mapped with
-`mmap`, so a run reads only the pages it touches, and `load bearoff <file>
-<k>` asks the system to read the database of `k` checkers ahead, by
-default `C - 1`. A file holds `(N - 1)^2` pairs: with the cube, C=6 P=6 is
+`mmap`, so a run reads only the pages it touches, and the system keeps
+them. Self-play on an AWS VM with 64 GB and a local NVMe disk read 225 to
+550 MB of a (15,6) file, 12 or 35 GB, in 3,000 to 10,000 games. Looking up
+every successor of a ply took 30 to 150 us at first, from the disk, and 5
+to 35 us after a thousand games, against 500 to 800 us for the net. Asking
+the system to read the file ahead was tried and dropped: Linux read
+nothing, and games touch too little of the file for it to matter. A file
+holds `(N - 1)^2` pairs: with the cube, C=6 P=6 is
 10 MB and C=9 P=6 is 300 MB; without it C=9 P=6 is 100 MB; C=15 P=6 is 12
 GB without the cube and 35 GB with it, and the build needs that much
 memory.

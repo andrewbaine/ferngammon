@@ -19,9 +19,10 @@
  * block row by row, mover then opponent, and the blocks in shells: every
  * block whose larger count is k comes after every block whose larger count
  * is less. So for every k up to C, the database of k checkers is the start
- * of the file of C: (14,6) is the first half of (15,6), and a run that
- * keeps only that start in memory reads the rest only for the few positions
- * where a side still has all its checkers.
+ * of the file of C: (14,6) is the first half of (15,6). Within a block,
+ * one ply's successors share their opponent, so a ply's lookups fall on a
+ * few pages: in self-play, 3 to 7 on average where a side has all 15
+ * checkers, against 12 to 35 with the pairs the other way round.
  *
  * Without the cube a pair holds one value. With it, three, side by side, by
  * the cube's place, each with the player on turn not doubling now (the dice
@@ -112,11 +113,6 @@ bool bearoff_save(const Bearoff *b, const char *path);
 /* Maps a database from its file. NULL with err set if it cannot be read or
  * is not a database. */
 Bearoff *bearoff_load(const char *path, char *err, size_t size);
-
-/* Asks the operating system to read the part of b that is the database of
- * k checkers into memory, without waiting for it. Returns its size in
- * bytes; 0 for a database that was built, not mapped, or for k of 0. */
-size_t bearoff_warm(const Bearoff *b, int k);
 
 void bearoff_free(Bearoff *b);
 

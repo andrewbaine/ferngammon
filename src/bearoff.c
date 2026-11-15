@@ -132,24 +132,6 @@ size_t bearoff_floats(const Bearoff *b) {
     return (size_t)pair_count(b->checkers, b->points) * (size_t)b->nvalues;
 }
 
-size_t bearoff_warm(const Bearoff *b, int k) {
-    if (b->map == NULL || k < 1)
-        return 0;
-    if (k > b->checkers)
-        k = b->checkers;
-    /* The database of k checkers is the start of the values: every pair of
-     * sides of 1 to k checkers. */
-    uint64_t n = b->first[k + 1] - 1;
-    size_t bytes = (size_t)(n * n) * (size_t)b->nvalues * sizeof(float);
-    size_t length = HEADER_SIZE + bytes;
-    /* Only advice: if the system declines, pages are read as they are
-     * touched, which is slower but the same. */
-    (void)posix_madvise(b->map,
-                        length < b->map_size ? length : b->map_size,
-                        POSIX_MADV_WILLNEED);
-    return bytes;
-}
-
 void bearoff_free(Bearoff *b) {
     if (b == NULL)
         return;

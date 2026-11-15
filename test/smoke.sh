@@ -552,12 +552,9 @@ test -s "$dir/bo.db" && ! test -e "$dir/bo.db.tmp"
 printf 'set threads 1\nbearoff build 3 4 %s/bo1.db\n' "$dir" | $fern > /dev/null
 cmp -s "$dir/bo.db" "$dir/bo1.db"
 printf 'load bearoff %s/bo.db\nunload bearoff\n' "$dir" | $fern > "$dir/bo2"
-grep -q "^${ts}loaded bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, hash [0-9a-f]\{16\}; warming 2 checkers, 0.0 MB$" "$dir/bo2"
-printf 'load bearoff %s/bo.db 3\n' "$dir" | $fern | grep -q "warming 3 checkers, 0.0 MB$"
-if printf 'load bearoff %s/bo.db 4\n' "$dir" | $fern 2> "$dir/err44"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: $dir/bo.db has 3 checkers, so it can warm at most 3$" "$dir/err44"
-if printf 'load bearoff %s/bo.db x\n' "$dir" | $fern 2> "$dir/err45"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: usage: load bearoff <file> \[<warm checkers>\]$" "$dir/err45"
+grep -q "^${ts}loaded bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, hash [0-9a-f]\{16\}$" "$dir/bo2"
+if printf 'load bearoff %s/bo.db 3\n' "$dir" | $fern 2> "$dir/err45"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: load bearoff <file>$" "$dir/err45"
 hash=$(sed -n 's/.*hash \([0-9a-f]\{16\}\)  .*/\1/p' "$dir/bo1")
 printf "load weights %s/tpd/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/bb.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
 grep -q "^rollout.bearoff          3 4 $hash$" "$dir/bb.bm"

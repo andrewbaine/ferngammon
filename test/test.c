@@ -3531,7 +3531,7 @@ static void test_bearoff_known(void) {
 static void test_bearoff_prefix(void) {
     /* The database of k checkers is the start of the file of C, to the
      * bit, for every k, under each rules: a smaller database, built on
-     * its own, is what warming that start reads. */
+     * its own, is that start. */
     char err[256];
     for (int r = 0; r < 4; r++) {
         Bearoff *big = bearoff_build((Rules)r, 7, 5, 4, err, sizeof err);

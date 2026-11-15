@@ -6,8 +6,9 @@
  *
  * It checks the file (its hash, gnubg's values, and a database of 6
  * checkers on 6 points built here, which must be its start to the bit),
- * times warming the database of C - 1 checkers, then plays self-play games
- * two ways and counts every lookup:
+ * then plays self-play games two ways, each from the disk with nothing of
+ * the file in memory where the system allows that, and counts every
+ * lookup:
  *
  *   stop     each game ends at the first covered position, as a rollout
  *            does, and as training would that ended episodes there;
@@ -526,44 +527,25 @@ int main(int argc, char **argv) {
     }
     bool ok = verify(b);
 
-    /* Warming: the database of C - 1 checkers, from the disk. */
+    /* Each workload starts from the disk, nothing of the file in memory. */
+    size_t fast = fast_end(b);
+    Stats st;
     bearoff_free(b);
     bool evicts = evict(path);
     printf("evict %s\n", evicts ? "yes" : "unsupported here; times are warm");
     b = bearoff_load(path, err, sizeof err);
-    size_t fast = fast_end(b);
-    printf("warm.resident-before fast %.3f, slow %.3f\n",
-           resident(b, 0, fast), resident(b, fast, b->map_size));
-    double t0 = now(), r = 0;
-    bearoff_warm(b, b->checkers - 1);
-    double asked = now() - t0;
-    while ((r = resident(b, 0, fast)) < 0.99 && now() - t0 < 900)
-        usleep(250000);
-    double secs = now() - t0;
-    printf("warm.call %.3fs; fast part %.1f%% resident after %.1fs (%.0f "
-           "MB/s)\n", asked, 100 * r, secs,
-           (double)fast * r / 1e6 / (secs > 0 ? secs : 1));
-
-    /* Stop: from the disk, nothing warmed. */
-    Stats st;
-    bearoff_free(b);
-    evict(path);
-    b = bearoff_load(path, err, sizeof err);
-    t0 = now();
+    printf("resident-before fast %.3f, slow %.3f\n", resident(b, 0, fast),
+           resident(b, fast, b->map_size));
+    double t0 = now();
     workload(b, net, true, stop_games, seed, &st);
     printf("stop.seconds %.1f\n", now() - t0);
     report("stop", b, &st);
     printf("stop.resident-after fast %.3f, slow %.3f\n",
            resident(b, 0, fast), resident(b, fast, b->map_size));
 
-    /* Through: the fast part warmed first, as load bearoff does. */
     bearoff_free(b);
     evict(path);
     b = bearoff_load(path, err, sizeof err);
-    bearoff_warm(b, b->checkers - 1);
-    t0 = now();
-    while (resident(b, 0, fast) < 0.99 && now() - t0 < 900)
-        usleep(250000);
     t0 = now();
     workload(b, net, false, through_games, seed + 1, &st);
     printf("through.seconds %.1f\n", now() - t0);
