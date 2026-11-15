@@ -4,7 +4,8 @@
 #   tools/sky/stages-launch.sh jobs/sky/money128.sh
 #
 # The file is sh that sets EXP, RUN, STAGES and SEED, and may set FROM,
-# HIDDEN, ACTIVATION, ENCODING, ALPHA, THREADS and EVERY;
+# HIDDEN, ACTIVATION, ENCODING, ALPHA, THREADS, EVERY and INSTANCE, an
+# instance type other than stages.yaml's;
 # tools/sky/stages.sh says what they mean. FROM, if set, must be in
 # s3://fern-runs already. A curriculum already done in the
 # bucket is skipped by stages.sh itself, so launching again is safe.
@@ -22,7 +23,7 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
     { echo "commit first: the run records the commit it trained" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 
-ALPHA=0.003 THREADS=4 EVERY=50000 FROM=
+ALPHA=0.003 THREADS=4 EVERY=50000 FROM= INSTANCE=
 HIDDEN=128 ACTIVATION=relu ENCODING=tesauro
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUN:?the experiment sets RUN}"
@@ -34,6 +35,7 @@ fi
 
 echo "launching $EXP/$RUN: from ${FROM:-a new net $HIDDEN $ACTIVATION $ENCODING}, $STAGES"
 sky jobs launch -y -d -n "fern-$EXP-$RUN" tools/sky/stages.yaml \
+    ${INSTANCE:+--instance-type "$INSTANCE"} \
     --config jobs.bucket=s3://fern-runs/sky-tmp \
     --env EXP="$EXP" --env RUN="$RUN" --env FROM="$FROM" \
     --env HIDDEN="$HIDDEN" --env ACTIVATION="$ACTIVATION" \

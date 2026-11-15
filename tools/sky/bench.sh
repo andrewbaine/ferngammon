@@ -13,7 +13,15 @@ HIDDEN=${HIDDEN:-256,256}
 ENCODING=${ENCODING:-tesauro}
 BUCKET=${BUCKET:-s3://fern-runs}
 CPUS=$(nproc --all 2>/dev/null || sysctl -n hw.ncpu)
-NAME=${NAME:-$(curl -s -m 2 http://169.254.169.254/latest/meta-data/instance-type 2>/dev/null || hostname)}
+# The instance's type, by IMDSv2, which needs a token first.
+imds() {
+    tok=$(curl -s -m 2 -X PUT http://169.254.169.254/latest/api/token \
+        -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' 2>/dev/null) || return 1
+    curl -s -m 2 -H "X-aws-ec2-metadata-token: $tok" \
+        http://169.254.169.254/latest/meta-data/instance-type 2>/dev/null
+}
+[ -n "${NAME:-}" ] || NAME=$(imds || :)
+[ -n "$NAME" ] || NAME=$(hostname)
 if [ -z "${THREADS:-}" ]; then
     THREADS=1
     t=2
