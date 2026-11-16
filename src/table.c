@@ -695,8 +695,8 @@ static void hint_moves(Table *t, int count) {
         abort();
     for (int i = 0; i < n; i++) {
         const GameState *next = roll_state(t->e, roll, i);
-        float v = net_value(t->net, next);
-        bearoff_value(t->np->bearoff, next, &v);
+        float v;
+        net_values_exact(t->net, t->np->bearoff, next, 1, &v);
         order[i] = i;
         eq[i] = -v;
     }

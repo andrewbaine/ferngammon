@@ -31,6 +31,14 @@ typedef struct Search Search;
 Search *search_new(const Net *n);
 void search_free(Search *s);
 
+struct Bearoff;
+
+/* Gives the search a bearoff database of the net's rules, or none with
+ * NULL. A position it covers is worth its exact value at any depth, its
+ * cube decision is the database's, and plays are ranked by the exact
+ * values of the positions they reach. b must outlive its use. */
+void search_use_bearoff(Search *s, const struct Bearoff *b);
+
 /* En(t), for 0 <= n <= SEARCH_MAX_PLY. */
 float search_value(Search *s, const GameState *t, int n);
 

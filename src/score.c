@@ -111,6 +111,7 @@ static void score_cube(const ScoreSettings *set, Search *s, const Decision *d,
 static void *score_worker(void *arg) {
     Job *j = arg;
     Search *s = search_new(j->set->net);
+    search_use_bearoff(s, j->set->bearoff);
     GameState *plays = must(aligned_alloc(32, ROLL_PLAYS_MAX * sizeof *plays));
     float *values = must(malloc(ROLL_PLAYS_MAX * sizeof *values));
     for (;;) {

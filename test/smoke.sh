@@ -628,6 +628,48 @@ grep -q "^${ts}line 1: cannot load $dir/tes2/latest.net: not a bearoff database$
 if printf 'unload weights\n' | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: unload bearoff$" "$dir/err43"
 
+# Training with a database: backup trains on through it; stop ends games
+# there and the net comes to need the database. Both record it in
+# config.json, and resume loads it from there.
+printf 'set threads 2\nbearoff build 4 6 %s/b46.db\n' "$dir" | $fern > /dev/null
+bo='set hidden 32\nset episodes 6\nset checkpoint-every 3\nset threads 2\nset seed 9\n'
+printf "load bearoff %s/b46.db\n${bo}set bearoff training backup\nset checkpoints %s/bkp\ntrain\n" "$dir" "$dir" > "$dir/bkp.fern"
+$fern "$dir/bkp.fern" > "$dir/bkp.out"
+grep -q "tesauro: training to 6 games from 0, .*, bearoff $dir/b46.db 4 6 by backup$" "$dir/bkp.out"
+grep -q "\"bearoff\": \"$dir/b46.db\"" "$dir/bkp/config.json"
+grep -q '"bearoff training": "backup"' "$dir/bkp/config.json"
+grep -q '"bearoff hash": "[0-9a-f]\{16\}"' "$dir/bkp/config.json"
+printf "load bearoff %s/b46.db\n${bo}set bearoff training stop\nset checkpoints %s/stp\ntrain\n" "$dir" "$dir" > "$dir/stp.fern"
+$fern "$dir/stp.fern" > "$dir/stp.out"
+grep -q "^${ts}games        6 .*  drops .*  bearoff  *[0-9.]*%  vs random" "$dir/stp.out"
+# A net trained with stop needs its database, or a bigger one.
+if printf 'load weights %s/stp/latest.net\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err50"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the loaded net was trained to need a cubeless bearoff database of at least 4 checkers on 6 points, and none is loaded: load bearoff one, or set bearoff requirement off$" "$dir/err50"
+if printf 'load weights %s/stp/latest.net\nload bearoff %s/bo.db\nnew game\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err51"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 3: .*and the one loaded has 3 checkers on 4 points: load bearoff one" "$dir/err51"
+printf 'load weights %s/stp/latest.net\nload bearoff %s/b46.db\nnew game\n' "$dir" "$dir" | $fern > /dev/null
+printf 'load weights %s/stp/latest.net\nset bearoff requirement off\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err52"
+grep -q "^${ts}warning: the loaded net was trained to need a bearoff database of 4 checkers on 6 points, and none is loaded; playing without it" "$dir/err52"
+if printf 'match %s/stp/latest.net %s/bkp/latest.net 2\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err53"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: $dir/stp/latest.net was trained to need" "$dir/err53"
+printf 'load bearoff %s/b46.db\nset seed 2\nmatch %s/stp/latest.net %s/bkp/latest.net 2\n' "$dir" "$dir" "$dir" | $fern | grep -q "^${ts}match $dir/stp/latest.net vs $dir/bkp/latest.net: cubeless"
+# resume loads the run's database, and refuses another in its place.
+sed -i.bak 's/"episodes": 6,/"episodes": 7,/' "$dir/bkp/config.json"
+$fern --exec resume "$dir/bkp" > "$dir/bkp2.out"
+grep -q "^${ts}loaded bearoff $dir/b46.db: cubeless, 4 checkers on 6 points" "$dir/bkp2.out"
+grep -q "training to 7 games from 6, .*by backup$" "$dir/bkp2.out"
+cp "$dir/bo.db" "$dir/b46.db"
+sed -i.bak 's/"episodes": 7,/"episodes": 8,/' "$dir/bkp/config.json"
+if $fern --exec resume "$dir/bkp" > /dev/null 2> "$dir/err54"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}$dir/bkp/config.json: $dir/b46.db is not the run's bearoff database: its hash is [0-9a-f]\{16\}, the run's [0-9a-f]\{16\}$" "$dir/err54"
+if printf "${bo}set bearoff training stop\nset checkpoints %s/nodb\ntrain\n" "$dir" | $fern > /dev/null 2> "$dir/err55"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 8: bearoff training needs a database: load bearoff <file>$" "$dir/err55"
+test ! -e "$dir/nodb"
+if printf 'set bearoff training on\n' | $fern 2> "$dir/err56"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: bearoff training is off, backup or stop$" "$dir/err56"
+if printf 'set bearoff requirement maybe\n' | $fern 2> "$dir/err57"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: bearoff requirement is on or off$" "$dir/err57"
+
 # Training invalidates the identity of a loaded checkpoint, for both
 # sampling and rolling out. A saved checkpoint must be loaded again.
 if printf 'load weights %s/tes/latest.net\nset episodes 2\nset threads 1\nset checkpoints %s/identity\ntrain\nsample 1 %s/stale.bm\n' "$dir" "$dir" "$dir" |

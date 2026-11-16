@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bearoff.h"
 #include "log.h"
 
 /* The working storage of one depth of the tree. A node at depth d expands
@@ -25,6 +26,7 @@ typedef struct {
 
 struct Search {
     const Net *net;
+    const Bearoff *bearoff; /* NULL, or of the net's rules */
     Level level[SEARCH_MAX_PLY];
     /* search_rank's. */
     Expansion *root;
@@ -51,6 +53,10 @@ Search *search_new(const Net *n) {
     s->raw = alloc(ROLL_PLAYS_MAX * sizeof *s->raw);
     s->sorted = alloc(ROLL_PLAYS_MAX * sizeof *s->sorted);
     return s;
+}
+
+void search_use_bearoff(Search *s, const Bearoff *b) {
+    s->bearoff = b != NULL && b->rules == s->net->rules ? b : NULL;
 }
 
 void search_free(Search *s) {
@@ -147,12 +153,14 @@ static float hold_and_double(Search *s, const GameState *t, int n, int depth,
                              float *dt) {
     Level *l = level(s, depth);
     expand(t, l->e);
-    net_values(s->net, l->e->states, l->e->nstates, l->values);
+    net_values_exact(s->net, s->bearoff, l->e->states, l->e->nstates,
+                     l->values);
     if (dt != NULL) {
         /* Both halves' 0-ply values first: the deeper searches of the first
          * reuse the levels below, never this one. */
         turn_cube(l->e, t, l->turned);
-        net_values(s->net, l->turned, l->e->nstates, l->turned_values);
+        net_values_exact(s->net, s->bearoff, l->turned, l->e->nstates,
+                         l->turned_values);
     }
     float hold = hold_over(s, l->e, l->e->states, l->values, n, depth);
     if (dt != NULL)
@@ -164,6 +172,9 @@ static float value_at(Search *s, const GameState *t, int n, int depth) {
     int points = rules_points(s->net->rules, t);
     if (points > 0)
         return (float)-points; /* the player on turn has lost */
+    float exact;
+    if (bearoff_value(s->bearoff, t, &exact))
+        return exact;
     if (n == 0)
         return net_value(s->net, t);
     if (!rules_has_cube(s->net->rules) || !t->can_double)
@@ -186,10 +197,23 @@ float search_hold(Search *s, const GameState *t, int n) {
     int points = rules_points(s->net->rules, t);
     if (points > 0)
         return (float)-points;
+    float hold, owned;
+    if (bearoff_cube_equities(s->bearoff, t, &hold, &owned))
+        return hold;
+    GameState held = *t;
+    held.can_double = false;
+    float exact;
+    if (bearoff_value(s->bearoff, &held, &exact))
+        return exact;
     return hold_and_double(s, t, n, 0, NULL);
 }
 
 void search_cube(Search *s, const GameState *t, int n, float *nd, float *dt) {
+    float owned;
+    if (bearoff_cube_equities(s->bearoff, t, nd, &owned)) {
+        *dt = 2 * owned;
+        return;
+    }
     *nd = hold_and_double(s, t, n, 0, dt);
 }
 
@@ -209,7 +233,7 @@ int search_rank(Search *s, const GameState *t, int roll, GameState *plays,
     int count = roll_plays(e, roll);
     for (int i = 0; i < count; i++)
         s->sorted[i] = *roll_state(e, roll, i);
-    net_values(s->net, s->sorted, count, s->raw);
+    net_values_exact(s->net, s->bearoff, s->sorted, count, s->raw);
     for (int i = 0; i < count; i++)
         s->ranked[i] = (Ranked){-s->raw[i], i};
     qsort(s->ranked, (size_t)count, sizeof *s->ranked, by_value);

@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+#include "bearoff.h"
 #include "bench.h"
 #include "net.h"
 
@@ -35,6 +36,11 @@ typedef struct {
      * one a run of that many games writes. */
     long decisions;
     int threads;
+    /* A bearoff database of the net's rules, or NULL. The sampler searches
+     * with it, and skips the decisions of the races it covers: it answers
+     * them exactly, so they would only make a benchmark easier. They are
+     * counted as neither met nor kept. */
+    const Bearoff *bearoff;
     bool progress; /* log a line now and then */
     const StopFlag *stop; /* cancellation between plies; NULL to run to the end */
 } SampleSettings;

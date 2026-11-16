@@ -58,6 +58,11 @@ typedef struct {
     long games, plies;
     long cube_met, cube_kept, move_met, move_kept;
     long records;
+    /* The bearoff database the sampler searched with, if any: decisions in
+     * the races it covers were skipped. checkers 0 if none, and then the
+     * header has no sample.bearoff. */
+    int sample_bearoff_checkers, sample_bearoff_points;
+    uint64_t sample_bearoff_hash;
 
     /* The rollout, when rolled. */
     uint64_t sample_hash; /* of the whole sample file */

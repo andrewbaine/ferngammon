@@ -11,6 +11,7 @@
 
 typedef struct {
     const Net *a, *b;
+    const Bearoff *bearoff;
     Rules rules;
     long pairs;
     uint64_t seed;
@@ -22,6 +23,8 @@ typedef struct {
 static void *match_worker(void *arg) {
     Match *m = arg;
     NetPlayer *a = net_player_new(m->a), *b = net_player_new(m->b);
+    net_player_use_bearoff(a, m->bearoff);
+    net_player_use_bearoff(b, m->bearoff);
     Expansion *e = expansion_new();
 
     while (!stop_requested(m->stop)) {
@@ -58,12 +61,12 @@ const char *match_check(long pairs, int threads) {
 
 MatchResult match_play(const Net *a, const Net *b, Rules rules, long pairs,
                        uint64_t seed, int threads) {
-    return match_play_stop(a, b, rules, pairs, seed, threads, NULL);
+    return match_play_stop(a, b, rules, pairs, seed, threads, NULL, NULL);
 }
 
 MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
                             long pairs, uint64_t seed, int threads,
-                            const StopFlag *stop) {
+                            const Bearoff *bearoff, const StopFlag *stop) {
     if (stop_requested(stop)) {
         errno = EINTR;
         return (MatchResult){0};
@@ -72,8 +75,8 @@ MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
         errno = EINVAL;
         return (MatchResult){0};
     }
-    Match m = {.a = a, .b = b, .rules = rules, .pairs = pairs,
-               .seed = seed, .stop = stop};
+    Match m = {.a = a, .b = b, .bearoff = bearoff, .rules = rules,
+               .pairs = pairs, .seed = seed, .stop = stop};
     atomic_init(&m.next, 0);
     m.points = malloc((size_t)pairs * 2 * sizeof *m.points);
     if (m.points == NULL)

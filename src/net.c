@@ -221,8 +221,21 @@ void net_free(Net *n) {
     free(n);
 }
 
+bool net_requirement_valid(NetRequirement r) {
+    if (r.checkers == 0 && r.points == 0)
+        return true;
+    return r.checkers >= 1 && r.checkers <= CHECKERS && r.points >= 1 &&
+           r.points <= 12;
+}
+
+bool net_requirement_met(NetRequirement r, int checkers, int points) {
+    return r.checkers == 0 || (checkers >= r.checkers && points >= r.points);
+}
+
 bool net_equal(const Net *a, const Net *b) {
     return a->rules == b->rules &&
+           a->requires.checkers == b->requires.checkers &&
+           a->requires.points == b->requires.points &&
            memcmp(&a->shape, &b->shape, sizeof a->shape) == 0 &&
            memcmp(a->blob, b->blob, a->nfloats * sizeof(float)) == 0;
 }
@@ -283,6 +296,7 @@ const char *net_widen(const Net *n, const int width[], uint64_t seed,
     }
 
     Net *m = net_alloc(n->rules, &wide);
+    m->requires = n->requires;
     int rows = net_input_rows(sh);
     for (int i = 0; i < rows; i++)
         for (int j = 0; j < wide.width[0]; j++)
@@ -341,6 +355,7 @@ const char *net_deepen(const Net *n, int after, Net **out) {
         return bad;
 
     Net *m = net_alloc(n->rules, &deep);
+    m->requires = n->requires;
     memcpy(m->table, n->table,
            (size_t)net_input_rows(sh) * (size_t)sh->width[0] * sizeof(float));
     for (int t = 0; t < deep.layers; t++) {
@@ -366,7 +381,10 @@ const char *net_deepen(const Net *n, int after, Net **out) {
 
 /* Version 3 added the encoding. A version 2 file, and a version 3 one with
  * encoding 0, is a net of the retired table encoding; encoding 1 is the
- * retired tesauro+derived. Both are refused. */
+ * retired tesauro+derived. Both are refused. requires holds the net's
+ * bearoff requirement, checkers in the low byte and points in the next, in
+ * what was reserved and always written 0: a checkpoint from before it has
+ * no requirement. */
 typedef struct {
     char magic[8];
     uint32_t rules, layers;
@@ -374,7 +392,7 @@ typedef struct {
     uint32_t act[NET_MAX_LAYERS];
     uint64_t games;
     uint32_t encoding; /* version 3 on */
-    uint32_t reserved;
+    uint32_t requires;
 } NetHeader;
 
 enum { NET_HEADER_V2_SIZE = offsetof(NetHeader, encoding) };
@@ -396,7 +414,9 @@ bool net_save(const Net *n, const char *path, uint64_t games) {
     NetHeader h = {.rules = (uint32_t)n->rules,
                    .layers = (uint32_t)n->shape.layers,
                    .games = games,
-                   .encoding = (uint32_t)n->shape.encoding};
+                   .encoding = (uint32_t)n->shape.encoding,
+                   .requires = (uint32_t)n->requires.checkers |
+                               (uint32_t)n->requires.points << 8};
     memcpy(h.magic, NET_MAGIC, sizeof h.magic);
     for (int k = 0; k < n->shape.layers; k++) {
         h.width[k] = n->shape.width[k];
@@ -446,7 +466,10 @@ Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash) {
     }
     ok = ok && encoding_valid(h.encoding);
     ok = ok && h.rules <= CUBEFUL && h.layers >= 1 &&
-         h.layers <= NET_MAX_LAYERS && h.reserved == 0;
+         h.layers <= NET_MAX_LAYERS && (h.requires >> 16) == 0;
+    NetRequirement req = {(uint8_t)(h.requires & 0xff),
+                          (uint8_t)(h.requires >> 8 & 0xff)};
+    ok = ok && net_requirement_valid(req);
     if (ok) {
         shape.encoding = (Encoding)h.encoding;
         shape.layers = (int)h.layers;
@@ -458,6 +481,7 @@ Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash) {
     }
     if (ok) {
         n = net_alloc((Rules)h.rules, &shape);
+        n->requires = req;
         ok = fread(n->blob, sizeof(float), n->nfloats, f) == n->nfloats &&
              fgetc(f) == EOF && !ferror(f) && finite_weights(n);
     }
@@ -560,6 +584,8 @@ void net_set_rules(Net *n, Rules rules) {
                 memcpy(cube + (size_t)i * width, cube + (size_t)seen * width,
                        width * sizeof *cube);
     }
+    if (n->rules != rules)
+        n->requires = (NetRequirement){0, 0};
     n->rules = rules;
 }
 
@@ -1405,11 +1431,15 @@ void net_player_use_bearoff(NetPlayer *p, const Bearoff *b) {
     p->bearoff = b != NULL && b->rules == p->net->rules ? b : NULL;
 }
 
-/* The net's values, and the database's where it covers a state. */
+void net_values_exact(const Net *n, const Bearoff *b,
+                      const GameState *states, int count, float *values) {
+    net_values(n, states, count, values);
+    bearoff_values(b, states, count, values);
+}
+
 static void player_values(const NetPlayer *p, const GameState *states, int n,
                           float *values) {
-    net_values(p->net, states, n, values);
-    bearoff_values(p->bearoff, states, n, values);
+    net_values_exact(p->net, p->bearoff, states, n, values);
 }
 
 static int net_move(const Game *g, const Expansion *e, int roll, void *ctx) {
@@ -1647,6 +1677,32 @@ void trainer_free(Trainer *t) {
     free(t);
 }
 
+const char *bearoff_training_name(BearoffTraining b) {
+    static const char *const names[] = {"off", "backup", "stop"};
+    return names[b];
+}
+
+bool bearoff_training_parse(const char *name, BearoffTraining *b) {
+    for (int i = 0; i <= BEAROFF_TRAINING_STOP; i++)
+        if (strcmp(name, bearoff_training_name((BearoffTraining)i)) == 0) {
+            *b = (BearoffTraining)i;
+            return true;
+        }
+    return false;
+}
+
+void trainer_use_bearoff(Trainer *t, const Bearoff *b, BearoffTraining how) {
+    bool use = b != NULL && b->rules == t->net->rules &&
+               how != BEAROFF_TRAINING_OFF;
+    t->bearoff = use ? b : NULL;
+    t->bearoff_training = use ? (int)how : BEAROFF_TRAINING_OFF;
+}
+
+bool trainer_stops_at(const Trainer *t, const GameState *s) {
+    return t->bearoff_training == BEAROFF_TRAINING_STOP &&
+           bearoff_index(t->bearoff, s) >= 0;
+}
+
 int trainer_ply(Trainer *t, Game *g, Rng *r) {
     Expansion *e = t->e;
     const GameState *states = e->states;
@@ -1686,6 +1742,9 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
      * that do not change until it is done. */
     const GameState *first = cube ? NULL : &g->state;
     pool_eval_root(t->pool, states, e->nstates, values, first, t->fwd);
+    /* Covered successors take their exact values, on one thread and after
+     * the batch, so the result does not depend on the threads. */
+    bearoff_values(t->bearoff, states, e->nstates, values);
     float target = nrolls == 0 ? net_backup(e, values)
                                : net_backup_rolls(e, values, rolls, nrolls);
 
@@ -1698,6 +1757,7 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
         turned_states(e, &g->state, t->doubled);
         pool_eval_root(t->pool, t->doubled, e->nstates, t->doubled_values,
                        &doubled, t->fwd);
+        bearoff_values(t->bearoff, t->doubled, e->nstates, t->doubled_values);
         float owned =
             nrolls == 0 ? net_backup(e, t->doubled_values)
                         : net_backup_rolls(e, t->doubled_values, rolls, nrolls);

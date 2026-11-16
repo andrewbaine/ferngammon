@@ -473,15 +473,52 @@ memory.
 A database serves one rules. `load bearoff` refuses one of other rules
 than the loaded net's or the game's in progress, `load weights` refuses a
 net of other rules than the loaded database's, `new game` refuses to
-start a game of other rules, and `rollout` refuses too. The net as a
-player takes the database's value of any covered successor in place of
-the net's, and its cube equities in a covered position, so it plays those
-races perfectly. A rollout stops a game at the first covered position and
-scores it by the exact value. The player would play on from there
-perfectly, so this removes the noise and the net's error from the rest of
-the game; the rollout's value is then that of the net until the race is
-covered and perfect play after. The benchmark's header names the database
-by `rollout.bearoff`, its checkers, points and hash.
+start a game of other rules, and `match`, `compare` and `rollout` refuse
+too.
+
+Everything that plays or searches uses a loaded database the same way:
+the database's value of any covered position in place of the net's, and
+its cube equities in a covered position. So the player at the prompt,
+`hint`, both sides of `match` and `compare`, training's probe, and the
+search of `sample` and `score` all play those races perfectly. A rollout
+stops a game at the first covered position and scores it by the exact
+value. The player would play on from there perfectly, so this removes the
+noise and the net's error from the rest of the game; the rollout's value
+is then that of the net until the race is covered and perfect play after.
+The benchmark's header names the database by `rollout.bearoff`, its
+checkers, points and hash. `sample` skips the decisions of covered
+positions, which the database answers exactly and which would only make a
+benchmark easier, and its header names the database by `sample.bearoff`;
+a rollout of that sample needs the same database loaded.
+
+`set bearoff training` says how `train` uses the loaded database, which
+must be of the run's rules:
+
+- `off`, the default: not at all, exactly as without one.
+- `backup`: wherever a successor is covered, the target takes its exact
+  value, under every backup and for the cube's turned successors too, and
+  moves are chosen by it. Games play on through covered races, whose
+  targets are then exact, so the net learns them and plays well without
+  the database.
+- `stop`: the same targets, and each game ends at its first covered
+  position, which goes untrained. That saves the plies of the race's end,
+  but the net never learns the races the database covers, so it comes to
+  need the database. Each progress line gives the share of games that
+  ended there.
+
+A net trained by `stop` records its requirement in its checkpoint: a
+database of at least its checkers on at least its points, of its rules.
+Where two databases overlap their values agree to the bit, so a bigger one
+plays the required races exactly as the required one. `new game`, `match`,
+`compare`, `sample`, `score`, `rollout` and training's probe refuse such a
+net without one; `set bearoff requirement off` lets it play anyway, with a
+warning each time, for measuring what it loses. `save weights`, `widen`
+and `deepen` keep the requirement, and a run that starts from it under
+other rules drops it. Checkpoints from before the requirement have none.
+
+A run trained with a database records it in `config.json`, as `"bearoff"`,
+the file, `"bearoff hash"` and `"bearoff training"`. `resume` loads the
+file from there and refuses it if its hash has changed.
 
 Big databases are built on SkyPilot spot VMs, one job per rules, into
 `s3://fern-runs/bearoff/<rules>-<C>-<P>.db`:

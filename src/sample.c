@@ -98,12 +98,14 @@ static void play_game(const SampleSettings *set, Search *search, long g,
     while (!stop_requested(set->stop)) {
         log->plies++;
         GameState *t = &game.state;
+        /* A covered position's decisions are the database's, exactly. */
+        bool covered = bearoff_index(set->bearoff, t) >= 0;
 
         /* The cube, judged and decided on the state a record rebuilds, so
          * that the record depends on nothing else. It differs from the
          * game's only in the cube's level, which the net does not see. */
         if (rules_has_cube(net->rules) && t->can_double) {
-            log->cube_met++;
+            log->cube_met += !covered;
             GameState c = canonical(t, true);
             float nd, dt, value;
             search_cube(search, &c, 1, &nd, &dt);
@@ -114,7 +116,7 @@ static void play_game(const SampleSettings *set, Search *search, long g,
             if (set->ply > 1)
                 search_cube(search, &c, set->ply, &nd, &dt);
             CubeAction action = cube_action(nd, dt, &value);
-            if (close) {
+            if (close && !covered) {
                 log->cube_kept++;
                 bench_decision_text(BENCH_CUBE, &c, NULL, key, sizeof key);
                 keep(log, key, ACTION_NAMES[action == CUBE_HOLD    ? BENCH_ND
@@ -131,7 +133,7 @@ static void play_game(const SampleSettings *set, Search *search, long g,
         int roll = roll_index(game.dice[0], game.dice[1]);
         int count = search_rank(search, t, roll, plays, values);
         GameState c = canonical(t, false);
-        if (count > 1) {
+        if (count > 1 && !covered) {
             log->move_met++;
             /* The record is of the rebuilt state, whose successors differ
              * from the game's only in the cube's level. The net does not
@@ -201,6 +203,7 @@ static void *sample_worker(void *arg) {
     Sampler *s = arg;
     const SampleSettings *set = s->set;
     Search *search = search_new(set->net);
+    search_use_bearoff(search, set->bearoff);
     GameState *plays = must(aligned_alloc(32, ROLL_PLAYS_MAX * sizeof *plays));
     float *values = must(malloc(ROLL_PLAYS_MAX * sizeof *values));
     bool reporter = pthread_equal(pthread_self(), s->caller);
@@ -359,6 +362,11 @@ bool sample_run(const SampleSettings *set, BenchHeader *h, FILE *out,
         h->sample_seed = set->seed;
         h->games = played;
         h->records = nrecs;
+        if (set->bearoff != NULL) {
+            h->sample_bearoff_checkers = set->bearoff->checkers;
+            h->sample_bearoff_points = set->bearoff->points;
+            h->sample_bearoff_hash = set->bearoff->hash;
+        }
         bench_write_header(out, h);
         for (long i = 0; i < nrecs; i++) {
             /* "c <id> <cube>" or "m <id> <cube> <dice>", the weight, the

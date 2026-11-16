@@ -149,6 +149,7 @@ typedef enum {
     K_ONOFF,
     K_TRUNCATE,
     K_BEAROFF,
+    K_SAMPLE_BEAROFF,
     K_SHARD
 } KeyKind;
 
@@ -195,6 +196,7 @@ static const Key KEYS[] = {
     {"sample.cube-kept", K_LONG, F(cube_kept), 0, NULL},
     {"sample.move-met", K_LONG, F(move_met), 0, NULL},
     {"sample.move-kept", K_LONG, F(move_kept), 0, NULL},
+    {"sample.bearoff", K_SAMPLE_BEAROFF, 0, 0, NULL},
     {"sample.records", K_LONG, F(records), 0, NULL},
     {"rollout.sample-hash", K_HASH, F(sample_hash), 0,
      "#\n# The rollout: how the equities were measured.\n"},
@@ -216,12 +218,18 @@ static const Key KEYS[] = {
 
 enum {
     NKEYS = sizeof KEYS / sizeof KEYS[0],
-    KEY_RECORDS = 22,     /* sample.records, the last of the sample part */
-    KEY_SHARD = NKEYS - 1, /* rollout.shard, optional */
-    KEY_BEAROFF = 32       /* rollout.bearoff, optional */
+    KEY_SAMPLE_BEAROFF = 22, /* sample.bearoff, optional */
+    KEY_RECORDS = 23,        /* sample.records, the last of the sample part */
+    KEY_SHARD = NKEYS - 1,   /* rollout.shard, optional */
+    KEY_BEAROFF = 33         /* rollout.bearoff, optional */
 };
 
 static_assert(KEY_BEAROFF < NKEYS, "rollout.bearoff is a key");
+
+/* The keys that may be left out: written only when they say something. */
+static bool key_optional(int key) {
+    return key == KEY_SAMPLE_BEAROFF || key == KEY_BEAROFF || key == KEY_SHARD;
+}
 
 static const char SAMPLE_RECORDS[] =
     "#\n"
@@ -300,18 +308,23 @@ static void write_value(FILE *f, const BenchHeader *h, const Key *k) {
         fprintf(f, "%d %d %016" PRIx64, h->bearoff_checkers,
                 h->bearoff_points, h->bearoff_hash);
         break;
+    case K_SAMPLE_BEAROFF:
+        fprintf(f, "%d %d %016" PRIx64, h->sample_bearoff_checkers,
+                h->sample_bearoff_points, h->sample_bearoff_hash);
+        break;
     case K_SHARD:
         fprintf(f, "%d/%d", h->shard, h->shards);
         break;
     }
 }
 
-/* Only rollout.shard and rollout.bearoff may be left out. */
 static bool key_written(const BenchHeader *h, int key) {
     if (key == KEY_SHARD)
         return h->shards > 0;
     if (key == KEY_BEAROFF)
         return h->bearoff_checkers > 0;
+    if (key == KEY_SAMPLE_BEAROFF)
+        return h->sample_bearoff_checkers > 0;
     return true;
 }
 
@@ -330,7 +343,8 @@ void bench_write_header(FILE *f, const BenchHeader *h) {
         fputs("fernbm 1\n", f);
         fputs(OPENING, f);
         for (int i = 0; i <= KEY_RECORDS; i++)
-            write_key(f, h, &KEYS[i]);
+            if (key_written(h, i))
+                write_key(f, h, &KEYS[i]);
     }
     if (h->rolled)
         for (int i = KEY_RECORDS + 1; i < NKEYS; i++)
@@ -494,6 +508,7 @@ static const char *expects(const Key *k, char *buf, size_t size) {
     case K_TRUNCATE:
         return "off, or a number of plies of at least 2";
     case K_BEAROFF:
+    case K_SAMPLE_BEAROFF:
         return "<checkers> <points> <hash>";
     case K_SHARD:
         return "<i>/<k> with 0 <= i < k";
@@ -575,16 +590,21 @@ static bool parse_value(BenchHeader *h, const Key *k, const char *value) {
             return false;
         h->truncate = (int)n;
         return true;
-    case K_BEAROFF: {
+    case K_BEAROFF:
+    case K_SAMPLE_BEAROFF: {
         char c[8], p[8], hash[24], extra;
         long checkers, points;
+        uint64_t hv;
         if (sscanf(value, "%7s %7s %23s %c", c, p, hash, &extra) != 3 ||
             !parse_long(c, 1, 15, &checkers) ||
-            !parse_long(p, 1, 12, &points) ||
-            !parse_hash(hash, &h->bearoff_hash))
+            !parse_long(p, 1, 12, &points) || !parse_hash(hash, &hv))
             return false;
-        h->bearoff_checkers = (int)checkers;
-        h->bearoff_points = (int)points;
+        bool sample = k->kind == K_SAMPLE_BEAROFF;
+        *(sample ? &h->sample_bearoff_checkers : &h->bearoff_checkers) =
+            (int)checkers;
+        *(sample ? &h->sample_bearoff_points : &h->bearoff_points) =
+            (int)points;
+        *(sample ? &h->sample_bearoff_hash : &h->bearoff_hash) = hv;
         return true;
     }
     case K_SHARD: {
@@ -695,10 +715,14 @@ bool bench_read_header(BenchReader *r, BenchHeader *h, char *err,
             continue;
         }
         if (strcmp(r->text, "end") == 0) {
-            if (next == KEY_RECORDS + 1 || next == KEY_SHARD || next == NKEYS)
+            /* A sample ends after its part, a benchmark at the end of the
+             * keys; optional keys may be missing before either. */
+            int want = next;
+            while (want < NKEYS && key_optional(want))
+                want++;
+            if (want == KEY_RECORDS + 1 || want == NKEYS)
                 break;
-            fail(err, size, r->line, "missing key %s",
-                 KEYS[next == KEY_BEAROFF ? next + 1 : next].name);
+            fail(err, size, r->line, "missing key %s", KEYS[want].name);
             goto bad;
         }
 
@@ -721,8 +745,8 @@ bool bench_read_header(BenchReader *r, BenchHeader *h, char *err,
                  r->text);
             goto bad;
         }
-        if (key > next && next == KEY_BEAROFF)
-            next++; /* none was used */
+        while (key > next && key_optional(next))
+            next++; /* not written, so not used */
         if (key > next) {
             fail(err, size, r->line, "missing key %s", KEYS[next].name);
             goto bad;

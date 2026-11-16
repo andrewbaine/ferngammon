@@ -85,9 +85,18 @@ typedef float NetVec
  * for each layer its bias and (from layer 1) its weights by input unit, then
  * the output weights and bias. Rows start on 64-byte boundaries because widths
  * are multiples of 16. */
+/* A bearoff database a net cannot play without: one of at least checkers
+ * checkers on at least points points (bearoff.h). A net trained with its
+ * games ended at a database never learned the races the database covers,
+ * so without one its play there is noise. Both 0 for none. */
+typedef struct {
+    uint8_t checkers, points;
+} NetRequirement;
+
 typedef struct {
     Rules rules;
     NetShape shape;
+    NetRequirement requires; /* stored in its checkpoint */
     float *table;                  /* [net_input_rows][width[0]] */
     float *bias[NET_MAX_LAYERS];   /* [width[k]] */
     float *weight[NET_MAX_LAYERS]; /* [width[k-1]][width[k]], k >= 1 */
@@ -125,10 +134,19 @@ Net *net_new_init(uint64_t seed, Rules rules, const NetShape *shape,
 void net_free(Net *n);
 bool net_equal(const Net *a, const Net *b);
 
+/* A requirement is none, or 1..15 checkers on 1..12 points. */
+bool net_requirement_valid(NetRequirement r);
+
+/* True if a database of checkers on points meets r: it covers every race
+ * r's does. Where two databases overlap their values agree to the bit, so
+ * a bigger one plays the required races exactly as the required one. */
+bool net_requirement_met(NetRequirement r, int checkers, int points);
+
 /* Puts n under other rules, so that a run can start from a net trained under
- * simpler ones. Without the cube it is always centered, and the four inputs
- * of an owned cube keep their random weights. When the new rules have the
- * cube, those four get the weights of the centered cube with a double
+ * simpler ones. Its bearoff requirement is cleared: it was for a database
+ * of the old rules. Without the cube it is always centered, and the four
+ * inputs of an owned cube keep their random weights. When the new rules have
+ * the cube, those four get the weights of the centered cube with a double
  * available, so at first who owns the cube changes nothing. */
 void net_set_rules(Net *n, Rules rules);
 
@@ -167,6 +185,14 @@ Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash);
 
 /* V(s), or the actual result if s ends the game. */
 float net_value(const Net *n, const GameState *s);
+
+struct Bearoff;
+
+/* The values everything that plays or searches uses: the net's, and the
+ * exact value of a bearoff database wherever it covers a state. b may be
+ * NULL, which gives net_values; it must be of the net's rules. */
+void net_values_exact(const Net *n, const struct Bearoff *b,
+                      const GameState *states, int count, float *values);
 
 /* values[i] = net_value(n, &states[i]) for i below count, the same to the
  * bit. The positions go through each dense layer together, which is several
@@ -293,8 +319,6 @@ typedef enum { CUBE_HOLD, CUBE_TAKEN, CUBE_DROPPED } CubeAction;
 
 CubeAction cube_action(float hold, float doubled, float *value);
 
-struct Bearoff;
-
 /* The net as a side in game_run: the best play by value, and the cube by the
  * same one-ply backups training uses. With a bearoff database of the net's
  * rules, its exact values replace the net's wherever it covers a position,
@@ -359,6 +383,8 @@ typedef struct {
     double td_sq, step_sum, step_max;
     float recent_td[TRAINER_RECENT], recent_step[TRAINER_RECENT];
     int recent_at;
+    const struct Bearoff *bearoff; /* NULL unless training with one */
+    int bearoff_training;          /* a BearoffTraining */
 } Trainer;
 
 Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg);
@@ -378,5 +404,28 @@ void trainer_flush(Trainer *t);
  * throws the next ones. Returns the points won if that ended the game,
  * otherwise 0. */
 int trainer_ply(Trainer *t, Game *g, Rng *r);
+
+/* How training uses a bearoff database (bearoff.h), by config.json's
+ * "bearoff training": not at all; for exact targets and moves wherever a
+ * successor is covered, playing on through the races it covers; or the
+ * same with each game ended at its first covered position, which then
+ * goes untrained, so the net comes to require the database. */
+typedef enum {
+    BEAROFF_TRAINING_OFF,
+    BEAROFF_TRAINING_BACKUP,
+    BEAROFF_TRAINING_STOP
+} BearoffTraining;
+
+const char *bearoff_training_name(BearoffTraining b);
+bool bearoff_training_parse(const char *name, BearoffTraining *b);
+
+/* Gives the trainer a database of the net's rules to train with, as how
+ * says; NULL or BEAROFF_TRAINING_OFF trains as before, to the bit. */
+void trainer_use_bearoff(Trainer *t, const struct Bearoff *b,
+                         BearoffTraining how);
+
+/* True if a game under BEAROFF_TRAINING_STOP ends at s: s is covered by
+ * the trainer's database. */
+bool trainer_stops_at(const Trainer *t, const GameState *s);
 
 #endif

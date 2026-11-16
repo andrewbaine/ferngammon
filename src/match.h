@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 
+#include "bearoff.h"
 #include "game.h"
 #include "net.h"
 
@@ -30,10 +31,12 @@ const char *match_check(long pairs, int threads);
 MatchResult match_play(const Net *a, const Net *b, Rules rules, long pairs,
                        uint64_t seed, int threads);
 
-/* As match_play, but cancellation between plies returns games == 0 and
- * errno == EINTR. No partial match is reported as a complete one. */
+/* As match_play, but both sides play with the bearoff database b, which may
+ * be NULL, so that the match measures the nets as they are used; and
+ * cancellation between plies returns games == 0 and errno == EINTR. No
+ * partial match is reported as a complete one. */
 MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
                             long pairs, uint64_t seed, int threads,
-                            const StopFlag *stop);
+                            const Bearoff *bearoff, const StopFlag *stop);
 
 #endif

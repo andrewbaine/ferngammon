@@ -812,6 +812,7 @@ The keys:
 | `sample.plies`             | plies played in them                                           |
 | `sample.cube-met`, `sample.cube-kept` | cube decisions met and kept, before merging repeats |
 | `sample.move-met`, `sample.move-kept` | move decisions met and kept, before merging repeats |
+| `sample.bearoff`           | `<C> <P> <hash>` of the bearoff database the sampler searched with, whose races it skipped; only when one was loaded |
 | `sample.records`           | records written, after merging repeats                         |
 | `rollout.sample-hash`      | FNV-1a 64 of the whole sample file, for provenance             |
 | `rollout.games`            | `G`, a positive multiple of 1296                               |
@@ -948,7 +949,7 @@ performance ratings are scaled differently; this is plain equity.
 | `set rollout truncate <T>\|off`        | off     | `rollout.truncate`       |
 | `set rollout vr on\|off`               | on, until the pilot decides | `rollout.vr` |
 | `set seed <n>`                         | time    | `sample.seed`, `rollout.seed` |
-| `load bearoff <file>`                  | none    | `rollout.bearoff`        |
+| `load bearoff <file>`                  | none    | `sample.bearoff`, `rollout.bearoff` |
 | `set score ply <n>`                    | 0       | (not in a file)          |
 | `set score play-candidates <n>`        | 8       | (not in a file)          |
 | `set score play-delta <equity>`        | 0.16    | (not in a file)          |

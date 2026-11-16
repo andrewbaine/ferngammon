@@ -22,6 +22,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+#include "bearoff.h"
 #include "net.h"
 
 typedef struct {
@@ -30,6 +31,7 @@ typedef struct {
     int play_candidates; /* its play filter */
     double play_delta;
     int threads;
+    const Bearoff *bearoff; /* the engine searches with it; NULL for none */
 } ScoreSettings;
 
 enum { SCORE_MOVE, SCORE_DOUBLE, SCORE_TAKE, SCORE_ALL, SCORE_KINDS };

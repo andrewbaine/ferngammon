@@ -136,8 +136,7 @@ static int best_of(const Expansion *e, const float *values, int roll,
 
 void rollout_values(const RolloutSettings *set, const GameState *states,
                     int n, float *values) {
-    net_values(set->net, states, n, values);
-    bearoff_values(set->bearoff, states, n, values);
+    net_values_exact(set->net, set->bearoff, states, n, values);
 }
 
 double rollout_game(Rollout *r, int worker, const GameState *start,
@@ -651,6 +650,17 @@ bool rollout_file(const RolloutSettings *set, uint64_t net_hash,
         h.bearoff_checkers = set->bearoff->checkers;
         h.bearoff_points = set->bearoff->points;
         h.bearoff_hash = set->bearoff->hash;
+    }
+    /* A sample that skipped the races of a database is rolled out with
+     * it: without, its equities would be the net's in races the sample
+     * deliberately left to the database, and not what it measures. */
+    if (h.sample_bearoff_checkers > 0 &&
+        (set->bearoff == NULL || set->bearoff->hash != h.sample_bearoff_hash)) {
+        snprintf(err, size, "the sample was made with the bearoff database "
+                 "%016llx, of %d checkers on %d points; load bearoff that "
+                 "one", (unsigned long long)h.sample_bearoff_hash,
+                 h.sample_bearoff_checkers, h.sample_bearoff_points);
+        goto done;
     }
     FILE *mem = open_memstream(&header, &header_len);
     bench_write_header(mem, &h);

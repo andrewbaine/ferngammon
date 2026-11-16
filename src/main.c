@@ -135,9 +135,17 @@ static const char HELP_BEAROFF[] =
     "                               side, all on points 1 to P (P <= 12),\n"
     "                               under the session's rules; uses threads\n"
     "load bearoff <file>            exact values for the races it covers, in\n"
-    "                               the game, hint and rollout, which must be\n"
-    "                               of its rules\n"
+    "                               the game, hint, match, compare, sample,\n"
+    "                               score and rollout; it must be of their\n"
+    "                               rules\n"
     "unload bearoff                 back to the net alone\n"
+    "set bearoff training <how>     off (default); backup, exact targets\n"
+    "                               where a successor is covered; or stop,\n"
+    "                               which also ends each game at the\n"
+    "                               database, so the net comes to need it\n"
+    "set bearoff requirement on|off a net trained by stop refuses to play\n"
+    "                               without its database (default on); off\n"
+    "                               lets it, with a warning\n"
     ;
 
 /* The third part, the rollout benchmarks. */
@@ -214,9 +222,16 @@ typedef struct {
     bool rollout_vr;
     Bearoff *bearoff;   /* load bearoff's, or NULL */
     char bearoff_path[1024];
+    bool bearoff_requirement; /* a dependent net needs its database */
+    BearoffTraining bearoff_training;
 } Session;
 
 static StopFlag stopping;
+
+static const char *requirement_met(const Session *s, const Net *n,
+                                   const char *what);
+static const char *bearoff_agrees(const Bearoff *b, Rules rules,
+                                  const char *what);
 
 static void on_signal(int sig) {
     atomic_store_explicit(&stopping, sig, memory_order_relaxed);
@@ -466,13 +481,17 @@ static const char *cmd_match(Session *s, const char *path_a,
         }
     }
     const char *err = NULL;
-    if (net[0]->rules != net[1]->rules) {
+    if (net[0]->rules != net[1]->rules)
         err = "the nets were trained under different rules";
-    } else {
+    for (int k = 0; k < 2 && err == NULL; k++)
+        err = requirement_met(s, net[k], paths[k]);
+    if (err == NULL && s->bearoff != NULL)
+        err = bearoff_agrees(s->bearoff, net[0]->rules, "the nets' rules");
+    if (err == NULL) {
         double start = now();
         MatchResult r = match_play_stop(net[0], net[1], net[0]->rules,
                                         games / 2, s->seed, s->threads,
-                                        &stopping);
+                                        s->bearoff, &stopping);
         if (r.games == 0) {
             snprintf(msg, sizeof msg, "cannot run match: %s", strerror(errno));
             err = msg;
@@ -491,10 +510,11 @@ static const char *cmd_match(Session *s, const char *path_a,
 
 /* The net against a random mover, as both sides in turn. A weak yardstick,
  * but a cheap one that shows a run going wrong. */
-static void probe(const Net *net, Rules rules, int games, double *win_rate,
-                  double *points_per_game) {
+static void probe(const Net *net, const Bearoff *bearoff, Rules rules,
+                  int games, double *win_rate, double *points_per_game) {
     Rng rng = rng_seed(99);
     NetPlayer *np = net_player_new(net);
+    net_player_use_bearoff(np, bearoff);
     Expansion *e = expansion_new();
     long wins = 0, points = 0;
 
@@ -536,6 +556,38 @@ static const char *cmd_load(Session *s, const char *path);
 static void loaded(Session *s, Net *n, const char *path, uint64_t games,
                    uint64_t hash);
 
+
+/* A net trained to depend on a bearoff database (net.h) cannot play,
+ * search or roll out without one that covers what it never learned. NULL
+ * if n may be used with the loaded database, else why not. With the
+ * requirement off it may, with a warning each time, for measuring how a
+ * dependent net does alone. what names the net in the message. */
+static const char *requirement_met(const Session *s, const Net *n,
+                                   const char *what) {
+    static char msg[1400];
+    NetRequirement r = n->requires;
+    const Bearoff *b = s->bearoff;
+    if (b != NULL && net_requirement_met(r, b->checkers, b->points))
+        return NULL;
+    if (r.checkers == 0)
+        return NULL;
+    char have[96] = "none is loaded";
+    if (b != NULL)
+        snprintf(have, sizeof have, "the one loaded has %d checkers on %d "
+                 "points", b->checkers, b->points);
+    if (!s->bearoff_requirement) {
+        log_line(stderr, "warning: %s was trained to need a bearoff database "
+                 "of %d checkers on %d points, and %s; playing without it, "
+                 "as set bearoff requirement off asks", what, r.checkers,
+                 r.points, have);
+        return NULL;
+    }
+    snprintf(msg, sizeof msg, "%s was trained to need a %s bearoff database "
+             "of at least %d checkers on %d points, and %s: load bearoff "
+             "one, or set bearoff requirement off", what,
+             rules_name(n->rules), r.checkers, r.points, have);
+    return msg;
+}
 
 /* A loaded bearoff database must be of the net's rules. */
 static const char *bearoff_mismatch(const Session *s, const Net *n,
@@ -651,6 +703,15 @@ static const char *cmd_compare(Session *s, const char *target, long n,
         free(list);
         return msg;
     }
+    const char *unmet = requirement_met(s, head, path);
+    if (unmet == NULL && s->bearoff != NULL)
+        unmet = bearoff_agrees(s->bearoff, head->rules, "the checkpoint");
+    if (unmet != NULL) {
+        snprintf(msg, sizeof msg, "%s", unmet);
+        net_free(head);
+        free(list);
+        return msg;
+    }
 
     /* The opponents: the checkpoints of fewer games than the head's. */
     int first = 0;
@@ -678,14 +739,21 @@ static const char *cmd_compare(Session *s, const char *target, long n,
             err = msg;
             break;
         }
+        const char *opp_unmet = opp->rules != head->rules
+                                    ? NULL
+                                    : requirement_met(s, opp, opp_path);
         if (opp->rules != head->rules) {
             snprintf(msg, sizeof msg, "%s was trained under other rules",
                      opp_path);
             err = msg;
+        } else if (opp_unmet != NULL) {
+            snprintf(msg, sizeof msg, "%s", opp_unmet);
+            err = msg;
         } else {
             double start = now();
             MatchResult r = match_play_stop(head, opp, head->rules, pairs,
-                                            s->seed, s->threads, &stopping);
+                                            s->seed, s->threads, s->bearoff,
+                                            &stopping);
             if (r.games == 0) {
                 snprintf(msg, sizeof msg, "cannot run match: %s",
                          strerror(errno));
@@ -769,6 +837,15 @@ static const char *write_config(const Session *s) {
     if (ok && s->backup != BACKUP_BELLMAN)
         ok = fprintf(f, ",\n  \"backup\": \"%s\"",
                      backup_name(s->backup)) >= 0;
+    /* Only a run that trains with a database names one: it must have the
+     * same one to resume. */
+    if (ok && s->bearoff_training != BEAROFF_TRAINING_OFF)
+        ok = fputs(",\n  \"bearoff\": ", f) >= 0 &&
+             config_string(f, s->bearoff_path) &&
+             fprintf(f, ",\n  \"bearoff hash\": \"%016llx\",\n"
+                        "  \"bearoff training\": \"%s\"",
+                     (unsigned long long)s->bearoff->hash,
+                     bearoff_training_name(s->bearoff_training)) >= 0;
     if (ok)
         ok = fputs("\n}\n", f) >= 0;
     if (f != NULL && fclose(f) != 0)
@@ -807,7 +884,9 @@ static const char *config_types(const Config *c) {
         {"weight-decay", CONFIG_NUMBER}, {"init", CONFIG_STRING},
         {"threads", CONFIG_NUMBER}, {"seed", CONFIG_NUMBER},
         {"checkpoint-every", CONFIG_NUMBER}, {"backup", CONFIG_STRING},
-        {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER}
+        {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER},
+        {"bearoff", CONFIG_STRING}, {"bearoff hash", CONFIG_STRING},
+        {"bearoff training", CONFIG_STRING}
     };
     for (int i = 0; i < c->count; i++) {
         const ConfigField *f = &c->field[i];
@@ -924,6 +1003,42 @@ static const char *read_config(Session *s, const char *dir) {
             return msg;
         }
     }
+    /* A run trained with a database resumes with the same one, loaded from
+     * where the run says; one trained without resumes without. */
+    s->bearoff_training = BEAROFF_TRAINING_OFF;
+    if (json_field(c, "bearoff training", value, sizeof value)) {
+        char file[CONFIG_VALUE], hash[CONFIG_VALUE];
+        if (!bearoff_training_parse(value, &s->bearoff_training) ||
+            s->bearoff_training == BEAROFF_TRAINING_OFF ||
+            !json_field(c, "bearoff", file, sizeof file) ||
+            !json_field(c, "bearoff hash", hash, sizeof hash)) {
+            snprintf(msg, sizeof msg, "%s: bearoff training is backup or "
+                     "stop, with bearoff and bearoff hash", path);
+            return msg;
+        }
+        char why[1200];
+        Bearoff *b = bearoff_load(file, why, sizeof why);
+        if (b == NULL) {
+            snprintf(msg, sizeof msg, "%s: %s", path, why);
+            return msg;
+        }
+        char have[24];
+        snprintf(have, sizeof have, "%016llx", (unsigned long long)b->hash);
+        if (strcmp(have, hash) != 0) {
+            snprintf(msg, sizeof msg, "%s: %s is not the run's bearoff "
+                     "database: its hash is %s, the run's %s", path, file,
+                     have, hash);
+            bearoff_free(b);
+            return msg;
+        }
+        s->bearoff = b; /* the caller takes it over */
+        snprintf(s->bearoff_path, sizeof s->bearoff_path, "%s", file);
+    } else if (config_find(c, "bearoff") != NULL ||
+               config_find(c, "bearoff hash") != NULL) {
+        snprintf(msg, sizeof msg, "%s: bearoff without bearoff training",
+                 path);
+        return msg;
+    }
     if (strlen(dir) >= sizeof s->checkpoints)
         return "checkpoints path is too long";
     strcpy(s->checkpoints, dir);
@@ -961,6 +1076,12 @@ static const char *cmd_train(Session *s) {
         shape = s->net->shape;
     }
     err = training_of(s, &shape, &training);
+    if (err == NULL && s->bearoff_training != BEAROFF_TRAINING_OFF) {
+        if (s->bearoff == NULL)
+            err = "bearoff training needs a database: load bearoff <file>";
+        else
+            err = bearoff_agrees(s->bearoff, rules, "the run");
+    }
     if (err != NULL)
         return err;
     if (mkdir(s->checkpoints, 0777) != 0) {
@@ -1005,8 +1126,14 @@ static const char *cmd_resume(Session *s, const char *dir) {
         err = shape_of(&next, &shape);
     if (err == NULL)
         err = training_of(&next, &shape, &training);
-    if (err != NULL)
+    if (err == NULL && next.bearoff != NULL && next.bearoff != s->bearoff)
+        err = bearoff_agrees(next.bearoff, rules, "the run");
+    if (err != NULL) {
+        /* A database the run's configuration loaded goes with it. */
+        if (next.bearoff != s->bearoff)
+            bearoff_free(next.bearoff);
         return err;
+    }
 
     snprintf(path, sizeof path, "%s/latest.net", dir);
     if (strlen(path) >= sizeof s->from)
@@ -1016,6 +1143,8 @@ static const char *cmd_resume(Session *s, const char *dir) {
     if (n == NULL) {
         snprintf(msg, sizeof msg, "cannot load %s: %s", path,
                  load_error(errno));
+        if (next.bearoff != s->bearoff)
+            bearoff_free(next.bearoff);
         return msg;
     }
     bool same = n->rules == rules && n->shape.encoding == shape.encoding &&
@@ -1023,16 +1152,24 @@ static const char *cmd_resume(Session *s, const char *dir) {
     for (int k = 0; same && k < shape.layers; k++)
         same = n->shape.width[k] == shape.width[k] &&
                n->shape.act[k] == shape.act[k];
-    if (!same) {
-        net_free(n);
-        return "latest.net does not match config.json";
-    }
-    const char *bad = bearoff_mismatch(s, n, path);
+    const char *bad = same ? bearoff_mismatch(&next, n, path)
+                           : "latest.net does not match config.json";
     if (bad != NULL) {
         net_free(n);
+        if (next.bearoff != s->bearoff)
+            bearoff_free(next.bearoff);
         return bad;
     }
     next.table = s->table;
+    if (next.bearoff != s->bearoff) {
+        table_use_bearoff(s->table, next.bearoff);
+        bearoff_free(s->bearoff);
+        log_line(stdout, "loaded bearoff %s: %s, %d checkers on %d points, "
+                 "hash %016llx", next.bearoff_path,
+                 rules_name(next.bearoff->rules), next.bearoff->checkers,
+                 next.bearoff->points,
+                 (unsigned long long)next.bearoff->hash);
+    }
     loaded(&next, n, path, games, hash);
     *s = next;
     table_seed(s->table, s->seed);
@@ -1059,30 +1196,54 @@ static const char *train_run(Session *s, Rules rules) {
     Rng rng = rng_seed(s->seed ^ s->games);
     Trainer *t = trainer_new(s->net, s->threads, &training);
     t->backup = s->backup;
+    trainer_use_bearoff(t, s->bearoff, s->bearoff_training);
+    /* A net whose games end at the database never learns the races it
+     * covers, so it comes to need it: each checkpoint says so. */
+    if (s->bearoff_training == BEAROFF_TRAINING_STOP)
+        s->net->requires = (NetRequirement){(uint8_t)s->bearoff->checkers,
+                                            (uint8_t)s->bearoff->points};
+    /* The probe plays the net, which must have what it was trained on. */
+    err = requirement_met(s, s->net, "the net being trained");
+    if (err != NULL) {
+        trainer_free(t);
+        return err;
+    }
     Game g;
-    long plies = 0, drops = 0, since = 0;
+    long plies = 0, drops = 0, since = 0, ended = 0;
     double start = now();
 
     char shape[256];
     shape_format(&s->net->shape, shape, sizeof shape);
+    char with[1200] = "";
+    if (s->bearoff_training != BEAROFF_TRAINING_OFF)
+        snprintf(with, sizeof with, ", bearoff %s %d %d by %s",
+                 s->bearoff_path, s->bearoff->checkers, s->bearoff->points,
+                 bearoff_training_name(s->bearoff_training));
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
-             "backup %s, %s, %d threads, seed %llu",
+             "backup %s, %s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
              alpha, backup_name(s->backup), optimizer, s->threads,
-             (unsigned long long)s->seed);
+             (unsigned long long)s->seed, with);
 
     game_new(&g, &rng, rules);
     while (s->games < (uint64_t)s->episodes && !stopping) {
-        int points;
+        int points = 0;
+        bool covered = false;
         do {
+            /* Under stop a game ends where the database takes over. */
+            if (trainer_stops_at(t, &g.state)) {
+                covered = true;
+                break;
+            }
             s->net_hashed = false;
             points = trainer_ply(t, &g, &rng);
             plies++;
         } while (points == 0 && !stopping);
-        if (points > 0) {
+        if (points > 0 || covered) {
             s->games++;
             since++;
-            drops += state_win_value(&g.state) == 0;
+            ended += covered;
+            drops += !covered && state_win_value(&g.state) == 0;
             game_new(&g, &rng, rules);
         }
 
@@ -1095,14 +1256,18 @@ static const char *train_run(Session *s, Rules rules) {
         double secs = now() - start;
         double win_rate = 0, ppg = 0;
         if (!stopping)
-            probe(s->net, rules, 200, &win_rate, &ppg);
+            probe(s->net, s->bearoff, rules, 200, &win_rate, &ppg);
         /* td is the rms TD error and step how far each update moved V(s),
          * as a fraction of td (net_update): over 1 overshoots. */
         double n_up = t->updates > 0 ? (double)t->updates : 1;
-        log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%  vs random: "
-                 "win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f",
+        char at_db[48] = "";
+        if (s->bearoff_training == BEAROFF_TRAINING_STOP)
+            snprintf(at_db, sizeof at_db, "  bearoff %5.1f%%",
+                     100.0 * (double)ended / (double)(since ? since : 1));
+        log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%%s  vs "
+                 "random: win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f",
                  (unsigned long long)s->games, (double)plies / secs,
-                 100.0 * (double)drops / (double)(since ? since : 1),
+                 100.0 * (double)drops / (double)(since ? since : 1), at_db,
                  100 * win_rate, ppg,
                  sqrt(t->td_sq / n_up), t->step_sum / n_up, t->step_max);
         trainer_stats_reset(t);
@@ -1116,6 +1281,7 @@ static const char *train_run(Session *s, Rules rules) {
             break;
         since = 0;
         drops = 0;
+        ended = 0;
         plies = 0;
         start = now();
     }
@@ -1399,6 +1565,13 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
             return "rollout vr is on or off";
         s->rollout_vr = strcmp(value, "on") == 0;
+    } else if (strcmp(key, "bearoff training") == 0) {
+        if (!bearoff_training_parse(value, &s->bearoff_training))
+            return "bearoff training is off, backup or stop";
+    } else if (strcmp(key, "bearoff requirement") == 0) {
+        if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
+            return "bearoff requirement is on or off";
+        s->bearoff_requirement = strcmp(value, "on") == 0;
     } else if (strcmp(key, "score ply") == 0) {
         if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
             return "score ply is 0..4";
@@ -1474,6 +1647,8 @@ static const char *cmd_new(Session *s, bool session) {
     if (s->net != NULL && s->net->rules != rules)
         return "the loaded net was trained under other rules";
     err = bearoff_agrees(s->bearoff, rules, "the new game");
+    if (err == NULL && s->net != NULL)
+        err = requirement_met(s, s->net, "the loaded net");
     if (err != NULL)
         return err;
     table_use_net(s->table, s->net);
@@ -1495,6 +1670,9 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
         return "sample needs a net as loaded from a checkpoint, unchanged, "
                "since the file names it by its hash; save weights, then load "
                "them";
+    const char *unmet = requirement_met(s, s->net, "the loaded net");
+    if (unmet != NULL)
+        return unmet;
     char games_path[1100], tmp[1100], games_tmp[1100];
     if (strlen(out) > 1000)
         return "sample: the output path is too long";
@@ -1555,6 +1733,7 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
         .games = games,
         .decisions = s->sample_decisions,
         .threads = s->threads,
+        .bearoff = s->bearoff,
         .progress = true,
         .stop = &stopping,
     };
@@ -1611,6 +1790,9 @@ static const char *cmd_score(Session *s, const char *bench,
     static char msg[1400];
     if (s->net == NULL)
         return "score needs a net: load weights <file>";
+    const char *unmet = requirement_met(s, s->net, "the loaded net");
+    if (unmet != NULL)
+        return unmet;
     char games[1100] = "";
     FILE *probe;
     if (strlen(bench) < 1000) {
@@ -1630,7 +1812,8 @@ static const char *cmd_score(Session *s, const char *bench,
                          .ply = s->score_ply,
                          .play_candidates = s->score_play_candidates,
                          .play_delta = s->score_play_delta,
-                         .threads = s->threads};
+                         .threads = s->threads,
+                         .bearoff = s->bearoff};
     ScoreResult r;
     double start = now();
     bool ok = score_file(&set, bench, games[0] ? games : NULL, d, &r, msg,
@@ -1654,6 +1837,10 @@ static const char *cmd_score(Session *s, const char *bench,
                  100.0 * (double)sk->best / (double)sk->decisions, sk->misses,
                  "", sk->units, r.by_games ? "games" : "records");
     }
+    if (s->bearoff != NULL)
+        log_line(stdout, "score %s: with bearoff %s, %d checkers on %d points",
+                 bench, s->bearoff_path, s->bearoff->checkers,
+                 s->bearoff->points);
     log_line(stdout, "score %s: done  %.1fs", bench, now() - start);
     return NULL;
 }
@@ -1667,6 +1854,9 @@ static const char *cmd_rollout(Session *s, const char *sample, const char *out,
     if (!s->net_hashed)
         return "rollout needs the sample's net as loaded from its checkpoint, "
                "unchanged";
+    const char *unmet = requirement_met(s, s->net, "the loaded net");
+    if (unmet != NULL)
+        return unmet;
     RolloutSettings set = {.net = s->net,
                            .games = s->rollout_games,
                            .truncate = s->rollout_truncate,
@@ -2053,7 +2243,8 @@ int main(int argc, char **argv) {
                  .score_play_candidates = 8,
                  .score_play_delta = 0.16,
                  .rollout_games = BENCH_BLOCK,
-                 .rollout_vr = true};
+                 .rollout_vr = true,
+                 .bearoff_requirement = true};
     struct sigaction action = {.sa_handler = on_signal};
     sigemptyset(&action.sa_mask);
     sigaction(SIGINT, &action, NULL);

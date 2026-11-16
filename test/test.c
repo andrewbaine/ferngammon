@@ -203,7 +203,8 @@ static void test_count_limits(void) {
     CHECK(match_play(NULL, NULL, CUBELESS, LONG_MAX, 0, 1).games == 0);
     CHECK(errno == EINVAL);
     StopFlag stop = 1;
-    CHECK(match_play_stop(NULL, NULL, CUBELESS, 1, 2, 3, &stop).games == 0);
+    CHECK(match_play_stop(NULL, NULL, CUBELESS, 1, 2, 3, NULL, &stop).games ==
+          0);
     CHECK(errno == EINTR);
     SampleSettings sample = {.stop = &stop};
     char err[128];
@@ -3852,6 +3853,332 @@ static void test_bearoff_rollout(void) {
     free(res);
 }
 
+static void test_bearoff_requirement(void) {
+    /* A net's requirement goes through its checkpoint, through widen and
+     * deepen, and is cleared by other rules. A checkpoint from before it
+     * reads as none, and a damaged one is refused. */
+    char path[] = "/tmp/fern-req-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    NetShape shape = {2, {16, 16}, {ACT_RELU, ACT_RELU}, ENC_TESAURO};
+    Net *n = net_new(3, CUBEFUL, &shape);
+    CHECK(n->requires.checkers == 0 && n->requires.points == 0);
+    CHECK(net_save(n, path, 5));
+    Net *back = net_load(path, NULL);
+    CHECK(back != NULL && back->requires.checkers == 0 && net_equal(n, back));
+    net_free(back);
+
+    n->requires = (NetRequirement){15, 6};
+    CHECK(net_save(n, path, 5));
+    back = net_load(path, NULL);
+    CHECK(back != NULL && back->requires.checkers == 15 &&
+          back->requires.points == 6 && net_equal(n, back));
+    net_free(back);
+
+    Net *wide, *deep;
+    CHECK(net_widen(n, (int[]){32, 16}, 1, &wide) == NULL &&
+          wide->requires.checkers == 15 && wide->requires.points == 6);
+    CHECK(net_deepen(n, 1, &deep) == NULL && deep->requires.checkers == 15 &&
+          deep->requires.points == 6);
+    net_free(wide);
+    net_free(deep);
+
+    /* What meets it: a database at least as big in both. */
+    CHECK(net_requirement_met(n->requires, 15, 6));
+    CHECK(net_requirement_met(n->requires, 15, 9));
+    CHECK(!net_requirement_met(n->requires, 14, 6));
+    CHECK(!net_requirement_met(n->requires, 15, 5));
+    CHECK(net_requirement_met((NetRequirement){0, 0}, 1, 1));
+    CHECK(net_requirement_valid((NetRequirement){0, 0}) &&
+          net_requirement_valid((NetRequirement){1, 12}) &&
+          !net_requirement_valid((NetRequirement){16, 6}) &&
+          !net_requirement_valid((NetRequirement){3, 13}) &&
+          !net_requirement_valid((NetRequirement){0, 6}));
+
+    /* A file whose requirement is out of range is not a checkpoint. */
+    FILE *f = fopen(path, "r+b");
+    uint32_t bad = 16 | 6 << 8;
+    /* requires is the header's last word, before the weights. */
+    long at = 8 + 4 + 4 + 4 * NET_MAX_LAYERS * 2 + 8 + 4;
+    CHECK(f != NULL && fseek(f, at, SEEK_SET) == 0 &&
+          fwrite(&bad, sizeof bad, 1, f) == 1);
+    fclose(f);
+    errno = 0;
+    CHECK(net_load(path, NULL) == NULL && errno == EINVAL);
+
+    /* Other rules clear it; the same rules keep it. */
+    net_set_rules(n, CUBEFUL);
+    CHECK(n->requires.checkers == 15);
+    net_set_rules(n, JACOBY);
+    CHECK(n->requires.checkers == 0 && n->requires.points == 0);
+    net_free(n);
+    remove(path);
+}
+
+static void test_bearoff_search(void) {
+    /* With a database, a covered position is worth its exact value at
+     * every depth, its cube decision is the database's, and plays are
+     * ranked by exact values: a search is perfect inside the database. */
+    char err[256];
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Net *n = rollout_net(rules, 19);
+        Bearoff *b = bearoff_build(rules, 4, 6, 2, err, sizeof err);
+        Search *s = search_new(n);
+        search_use_bearoff(s, b);
+        GameState t = STATE([6] = 2, [3] = 1, [1] = 1, [19] = -2, [23] = -2);
+        t.can_double = rules_has_cube(rules);
+        float exact;
+        CHECK(bearoff_value(b, &t, &exact));
+        for (int ply = 0; ply <= 2; ply++)
+            CHECK(search_value(s, &t, ply) == exact);
+        if (rules_has_cube(rules)) {
+            float nd, dt, h, o;
+            search_cube(s, &t, 2, &nd, &dt);
+            CHECK(bearoff_cube_equities(b, &t, &h, &o) && nd == h &&
+                  dt == 2 * o);
+            CHECK(search_hold(s, &t, 1) == h);
+        }
+        /* The best play by the ranking is one the database values best. */
+        GameState plays[ROLL_PLAYS_MAX];
+        float values[ROLL_PLAYS_MAX];
+        for (int roll = 0; roll < ROLLS; roll++) {
+            int count = search_rank(s, &t, roll, plays, values);
+            float best = -1e9;
+            for (int i = 0; i < count; i++) {
+                int points = rules_points(rules, &plays[i]);
+                float v = 0;
+                if (points == 0)
+                    CHECK(bearoff_value(b, &plays[i], &v));
+                float value = points > 0 ? (float)points : -v;
+                CHECK(values[i] == value);
+                if (value > best)
+                    best = value;
+            }
+            CHECK(values[0] == best);
+        }
+        /* Another rules' database is ignored. */
+        Bearoff *other = bearoff_build(rules == DMP ? CUBELESS : DMP, 4, 6,
+                                       1, err, sizeof err);
+        search_use_bearoff(s, other);
+        CHECK(search_value(s, &t, 0) == net_value(n, &t));
+        search_free(s);
+        bearoff_free(b);
+        bearoff_free(other);
+        net_free(n);
+    }
+}
+
+static void test_bearoff_match(void) {
+    /* With a database, a net against itself still scores exactly 0, and
+     * the thread count still changes nothing. */
+    char err[256];
+    Net *a = rollout_net(CUBEFUL, 23), *c = rollout_net(CUBEFUL, 29);
+    Bearoff *b = bearoff_build(CUBEFUL, 5, 6, 2, err, sizeof err);
+    MatchResult self = match_play_stop(a, a, CUBEFUL, 20, 3, 2, b, NULL);
+    CHECK(self.games == 40 && self.points == 0);
+    MatchResult one = match_play_stop(a, c, CUBEFUL, 20, 3, 1, b, NULL);
+    MatchResult four = match_play_stop(a, c, CUBEFUL, 20, 3, 4, b, NULL);
+    CHECK(one.games == 40 && one.points == four.points &&
+          one.wins == four.wins && one.se == four.se);
+    bearoff_free(b);
+    net_free(a);
+    net_free(c);
+}
+
+/* Self-play by a trainer from start, as train_run plays it: under stop a
+ * game ends at its first covered position. Returns the plies played; ended
+ * and won count the games that ended at the database and by a win. */
+static long bearoff_train_games(Trainer *t, Rules rules, const GameState *start,
+                                Rng *r, int games, long *ended, long *won) {
+    long plies = 0;
+    *ended = *won = 0;
+    for (int k = 0; k < games; k++) {
+        Game g;
+        game_new(&g, r, rules);
+        g.state = *start;
+        for (;;) {
+            if (trainer_stops_at(t, &g.state)) {
+                (*ended)++;
+                break;
+            }
+            plies++;
+            if (trainer_ply(t, &g, r) > 0) {
+                (*won)++;
+                break;
+            }
+        }
+    }
+    return plies;
+}
+
+/* A race of 7 checkers a side, outside a database of 6 until a checker
+ * comes off each side; and one of 6 a side, inside it. */
+static GameState bearoff_race(Rules rules, bool covered) {
+    GameState s = covered ? STATE([6] = 1, [5] = 1, [4] = 2, [2] = 2,
+                                  [19] = -2, [21] = -2, [23] = -2)
+                          : STATE([7] = 1, [6] = 2, [4] = 2, [2] = 2,
+                                  [18] = -1, [19] = -2, [21] = -2, [23] = -2);
+    s.turn = P1;
+    s.can_double = rules_has_cube(rules);
+    return s;
+}
+
+static void test_bearoff_training(void) {
+    /* Training with a database, under each rules. */
+    char err[256];
+    NetTraining cfg = net_training(0.01f);
+    NetShape shape = {1, {16}, {ACT_RELU}, ENC_TESAURO};
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Bearoff *b = bearoff_build(rules, 6, 6, 2, err, sizeof err);
+
+        /* Under backup, a covered position's target is its exact value,
+         * since every successor is covered or ends the game: one update
+         * moves the net toward the database's value, and only that. */
+        Net *n = net_new(5, rules, &shape);
+        Trainer *t = trainer_new(n, 1, &cfg);
+        trainer_use_bearoff(t, b, BEAROFF_TRAINING_BACKUP);
+        Rng r = rng_seed(3);
+        Game g;
+        game_new(&g, &r, rules);
+        g.state = STATE([6] = 2, [4] = 1, [1] = 1, [19] = -3, [24] = -1);
+        g.state.turn = P1;
+        g.state.can_double = false;
+        GameState before = g.state;
+        float exact, v0 = net_value(n, &before);
+        CHECK(bearoff_value(b, &before, &exact));
+        trainer_ply(t, &g, &r);
+        CHECK(t->updates == 1 && fabs(t->td_sq - (exact - v0) * (exact - v0))
+                                     < 1e-6 * (1 + t->td_sq));
+        trainer_free(t);
+        net_free(n);
+
+        /* Under stop, a game that starts covered ends at once, untrained,
+         * and one that starts outside ends at the database or in a win:
+         * bearing off is never forced, so an untrained side may win
+         * before the other has a checker off. off and NULL change
+         * nothing. */
+        GameState inside = bearoff_race(rules, true);
+        GameState outside = bearoff_race(rules, false);
+        n = net_new(5, rules, &shape);
+        t = trainer_new(n, 1, &cfg);
+        trainer_use_bearoff(t, b, BEAROFF_TRAINING_STOP);
+        r = rng_seed(4);
+        long ended, won;
+        long plies = bearoff_train_games(t, rules, &inside, &r, 20, &ended,
+                                         &won);
+        CHECK(plies == 0 && ended == 20 && t->updates == 0);
+        plies = bearoff_train_games(t, rules, &outside, &r, 20, &ended, &won);
+        CHECK(ended + won == 20 && ended > 0 && plies >= 20);
+        trainer_free(t);
+        net_free(n);
+
+        Net *plain = net_new(5, rules, &shape), *off = net_new(5, rules, &shape);
+        Trainer *tp = trainer_new(plain, 1, &cfg), *to = trainer_new(off, 1, &cfg);
+        trainer_use_bearoff(to, b, BEAROFF_TRAINING_OFF);
+        CHECK(!trainer_stops_at(to, &before));
+        Rng r1 = rng_seed(6), r2 = rng_seed(6);
+        bearoff_train_games(tp, rules, &outside, &r1, 5, &ended, &won);
+        bearoff_train_games(to, rules, &outside, &r2, 5, &ended, &won);
+        CHECK(net_equal(plain, off));
+        trainer_free(tp);
+        trainer_free(to);
+        net_free(plain);
+        net_free(off);
+
+        /* The same weights at any thread count, under backup and stop. */
+        for (int how = BEAROFF_TRAINING_BACKUP; how <= BEAROFF_TRAINING_STOP;
+             how++) {
+            Net *nets[2];
+            int threads[2] = {1, 4};
+            for (int i = 0; i < 2; i++) {
+                nets[i] = net_new(7, rules, &NET_DEFAULT_SHAPE);
+                Trainer *tt = trainer_new(nets[i], threads[i], &cfg);
+                trainer_use_bearoff(tt, b, (BearoffTraining)how);
+                Rng rr = rng_seed(8);
+                bearoff_train_games(tt, rules, &outside, &rr, 6, &ended, &won);
+                trainer_free(tt);
+            }
+            CHECK(net_equal(nets[0], nets[1]));
+            net_free(nets[0]);
+            net_free(nets[1]);
+        }
+
+        /* A database of other rules is ignored. */
+        Bearoff *other = bearoff_build(rules == DMP ? CUBELESS : DMP, 2, 2, 1,
+                                       err, sizeof err);
+        n = net_new(5, rules, &shape);
+        t = trainer_new(n, 1, &cfg);
+        trainer_use_bearoff(t, other, BEAROFF_TRAINING_STOP);
+        CHECK(t->bearoff == NULL && !trainer_stops_at(t, &before));
+        trainer_free(t);
+        net_free(n);
+        bearoff_free(other);
+        bearoff_free(b);
+    }
+    BearoffTraining how;
+    CHECK(bearoff_training_parse("stop", &how) && how == BEAROFF_TRAINING_STOP &&
+          !bearoff_training_parse("on", &how) &&
+          strcmp(bearoff_training_name(BEAROFF_TRAINING_BACKUP), "backup") == 0);
+}
+
+static void test_bearoff_sample(void) {
+    /* With a database, the sampler records no decision of a covered
+     * position, names the database in its header, and the header reads
+     * back. A database that covers nothing the games reach changes no
+     * record, only the header. */
+    char err[256];
+    NetShape shape = {1, {32}, {ACT_RELU}, ENC_TESAURO};
+    for (int k = 0; k < 2; k++) {
+        Rules rules = k == 0 ? CUBELESS : JACOBY;
+        Net *n = net_new(31 + (uint64_t)k, rules, &shape);
+        Bearoff *b = bearoff_build(rules, 6, 6, 2, err, sizeof err);
+        SampleSettings set = {.net = n, .ply = 0, .play_candidates = 8,
+                              .play_delta = 0.16, .candidates = 3,
+                              .delta = 0.2, .cube_delta = 0.3, .seed = 5,
+                              .games = 20, .threads = 2, .bearoff = b};
+        SampleOut a;
+        CHECK(sample_to(&set, n, &a));
+        BenchHeader back;
+        CHECK(bench_parse(a.file, &back, err, NULL, 0));
+        CHECK(back.sample_bearoff_checkers == 6 &&
+              back.sample_bearoff_points == 6 &&
+              back.sample_bearoff_hash == b->hash);
+        char line[64];
+        snprintf(line, sizeof line, "\nsample.bearoff           6 6 %016llx\n",
+                 (unsigned long long)b->hash);
+        CHECK(strstr(a.file, line) != NULL);
+        bench_header_free(&back);
+        /* No record is of a covered position. */
+        long covered = 0, records = 0;
+        for (const char *p = sample_records(a.file); *p;
+             p = strchr(p, '\n') + 1) {
+            char id[STATE_ID_LEN + 1];
+            memcpy(id, p + 2, STATE_ID_LEN);
+            id[STATE_ID_LEN] = '\0';
+            GameState t;
+            CHECK(state_from_id(id, &t));
+            covered += bearoff_index(b, &t) >= 0;
+            records++;
+        }
+        CHECK(records > 0 && covered == 0);
+        sample_out_free(&a);
+
+        /* Without one, no sample.bearoff. */
+        set.bearoff = NULL;
+        CHECK(sample_to(&set, n, &a));
+        CHECK(strstr(a.file, "sample.bearoff") == NULL);
+        CHECK(bench_parse(a.file, &back, err, NULL, 0) &&
+              back.sample_bearoff_checkers == 0);
+        bench_header_free(&back);
+        sample_out_free(&a);
+        bearoff_free(b);
+        net_free(n);
+    }
+}
+
 int main(void) {
     e = expansion_new();
     single = expansion_new();
@@ -3913,6 +4240,11 @@ int main(void) {
     test_bearoff_file();
     test_bearoff_play();
     test_bearoff_rollout();
+    test_bearoff_requirement();
+    test_bearoff_search();
+    test_bearoff_match();
+    test_bearoff_training();
+    test_bearoff_sample();
 
     expansion_free(e);
     expansion_free(single);
