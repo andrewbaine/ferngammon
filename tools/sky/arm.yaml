@@ -30,7 +30,7 @@ envs:
   HIDDEN: "256,256"
   ALPHA: "0.003"
   THREADS: "4"
-  ENCODING: "tesauro+derived"
+  ENCODING: "tesauro"
   FROM: ""
   COMMIT: ""
 

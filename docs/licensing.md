@@ -3,38 +3,35 @@
 ferngammon has no license file. This note records what a choice has to
 take into account. Nothing has been decided.
 
-## Code derived from gnubg
+## Code derived from gnubg: removed
 
-`calculate_half_inputs` in `src/tpd.c` is speedy's port of
-`CalculateHalfInputs` from gnubg 1.08.003 `eval.c`. It is kept line for
-line, and its escape tables come from gnubg's `ComputeTable0` and
-`ComputeTable1`. GNU Backgammon is licensed under the GNU GPL, version 3
-or later.
+fern's only code derived from GNU Backgammon (GPL-3.0-or-later) was in
+the retired tesauro+derived encoding. `calculate_half_inputs` was speedy's
+line-for-line port of `CalculateHalfInputs` from gnubg 1.08.003 `eval.c`,
+and its escape tables came from gnubg's `ComputeTable0` and
+`ComputeTable1`. The encoding was removed in November 2026, and with it
+that code and its gnubg-computed test values. Nothing left in the source
+is derived from gnubg's code, as far as this review found.
 
-If that function is a derivative work of gnubg, which a line-for-line port
-very likely is, then:
+Bringing tesauro+derived back by porting gnubg's code would bring back the
+GPL question: distributing fern would then likely have to be under
+GPL-3.0-or-later. A clean-room implementation from a written description
+of the features would not. Note that gnubg's value tables are part of what
+was ported.
 
-- Distributing fern, as source or binary, must be under GPL-3.0-or-later,
-  with its notices and the source made available.
-- Private use, and training runs that are never distributed, carry no
-  distribution obligation.
-- Nets trained by fern and benchmark files it writes are outputs, not the
-  program. The GPL generally does not reach them, but this is not legal
-  advice.
+## What remains to check
 
-speedy's own license should also be checked, since the code came by way of
-speedy.
+- **speedy.** `src/encode.c` ports speedy's `TesauroEncoder`, and
+  `test/data/successors-golden.10-games.jsonl.gz` is copied from speedy.
+  Their terms follow speedy's license.
+- **gnubg behaviour.** The game at the prompt copies gnubg's commands,
+  messages and board text, and position IDs use gnubg's format. Matching an
+  interface and a file format is generally not copying code, but this is
+  not legal advice.
 
 ## Options
 
-1. Adopt GPL-3.0-or-later for the whole project. Add a `LICENSE` file and
-   credit gnubg and speedy in `src/tpd.c` and the README.
-2. Keep a permissive license for the rest. Then reimplement the
-   tesauro+derived features clean-room from a written spec, not from
-   gnubg's code. The gnubg goldens in `test_tpd` can still check the
-   result.
-3. Stay unlicensed and undistributed. That is the status quo, and it means
-   others have no right to use the code.
-
-Speedy's goldens in `test/data/` are also third-party files. Their terms
-follow speedy's license.
+1. Choose a license for the project (permissive or GPL) and add a
+   `LICENSE` file, once speedy's terms are known.
+2. Stay unlicensed and undistributed, as now. Others then have no right to
+   use the code.

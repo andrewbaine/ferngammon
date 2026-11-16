@@ -1,6 +1,6 @@
 # Does speedy's schedule beat the full backup at equal hours?
 #
-# A fresh 256,256 relu net, tesauro+derived, cubeless with gammons, alpha
+# A fresh 256,256 relu net, tesauro, cubeless with gammons, alpha
 # 0.003, three seeds per arm, each run on its own c7i.2xlarge (4 threads)
 # for 15 hours of training:
 #
@@ -10,7 +10,7 @@
 #
 # Arms of one seed start from the same weights. Judge them by match, paired
 # by seed, at equal training hours from timeline.tsv: against
-# reference/tpd128-1000000.net and against each other.
+# reference/tes128-1000000.net and against each other.
 #
 #   tools/sky/launch.sh jobs/sky/schedule256.sh
 EXP=schedule256

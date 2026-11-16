@@ -741,7 +741,7 @@ net.file                 ../runs/jacoby128/2000000.net
 net.hash                 9f3c0a1be4d27755
 net.games                2000000
 net.rules                jacoby
-net.encoding             tesauro+derived
+net.encoding             tesauro
 net.hidden               128,64
 net.activation           relu
 #
@@ -1007,8 +1007,9 @@ share `s3://fern-runs` (us-east-2) with fern's training experiments.
 
 ## Cost
 
-Estimates for tpd at about 3 us an evaluation, over games of about 55
-plies. Both commands log their measured rates, and those are the figures to
+Estimates for the retired tesauro+derived encoding at about 3 us an
+evaluation, over games of about 55 plies; tesauro, now the only encoding,
+is cheaper, since it computes no contact features. Both commands log their measured rates, and those are the figures to
 trust before a large run.
 
 - **Sampling.** Every ply is played at 2-ply: a few plays at 9,000 to 34,000
@@ -1123,7 +1124,8 @@ The results go into this document, with the defaults they decide.
 
 ### The first pilot, 2026-11-13
 
-`../runs/dmp128/latest.net` (dmp, 128 relu, tpd, 1M games), 109 move
+`../runs/dmp128/latest.net` (dmp, 128 relu, tesauro+derived, since retired;
+1M games), 109 move
 decisions from 3 games of 2-ply sampling (seed 2026, 5.9 candidates each),
 `G = 1296`, each setting one `c7i.16xlarge` spot job (64 vCPUs, AVX-512).
 The reference is the full rollout with variance reduction, seed 1. The

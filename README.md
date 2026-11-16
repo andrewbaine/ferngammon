@@ -68,7 +68,9 @@ encoding: the run counts its games from 0, and `config.json` records the
 checkpoint it came from as `from` and `from games`. Moving on to the cube,
 the inputs of an owned cube start with the centered cube's trained weights,
 since a net trained without the cube has never seen them. `jobs/` has a job
-per stage, `dmp128`, `cubeless128`, `cubeful128` and `jacoby128`.
+per stage, `dmp128`, `cubeless128`, `cubeful128` and `jacoby128`, each
+writing a `-tes` run so that it does not collide with the retired
+tesauro+derived runs of the same name in `../runs/`.
 
 Once a net beats the random mover every time, the probe in the progress
 lines stops saying anything. `compare <file|dir> <n> [games]` plays a
@@ -151,7 +153,7 @@ provenance is beside the benchmark.
 | `src/expand.*`  | Every successor of one roll, or of all 21           |
 | `src/game.*`    | Rules, opening roll, cube actions, turn loop, scoring |
 | `src/net.*`     | Value net, thread pool, one ply of TD self-play     |
-| `src/tpd.*`     | Speedy's tesauro and tesauro+derived encodings      |
+| `src/encode.*`  | Speedy's tesauro input encoding                     |
 | `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
 | `src/table.*`   | The game at the prompt, as in gnubg                 |
 | `src/match.*`   | Two nets head to head on paired dice, over threads  |
@@ -223,30 +225,26 @@ worth nothing until the cube is turned, which is the whole of the rule.
 
 ## The net
 
-The input is one of the sibling project speedy's two encodings, by `set
-encoding`, each followed by 6 inputs for the cube's position:
-
-- `tesauro+derived`, or `tpd` for short, the default: 244 features. A
-  Tesauro-style block per point and bar, and for each side gnubg's borne-off
-  thermometer and 22 hand-crafted contact features (break contact, hitting
-  shots, escapes, containment, timing, mobility, backbone and so on).
-  `src/tpd.c` ports speedy's `tesauro_plus_derived.hpp`, whose contact
-  features port gnubg 1.08.003's `CalculateHalfInputs`.
-- `tesauro`: 196 features, the same points and bars, then each side's
-  borne-off count / 15, as speedy's `TesauroEncoder` has them.
+The input is the sibling project speedy's `tesauro` encoding, followed by 6
+inputs for the cube's position: 196 features, a Tesauro-style block of 8 per
+point, the two bars, then each side's borne-off count / 15, as speedy's
+`TesauroEncoder` has them (`src/encode.c`). `set encoding tesauro` names it;
+it is the only one, and the default.
 
 The first layer is a dense layer over the features that are not zero, about
-20 for tesauro and 50 for tesauro+derived. Then dense layers and one linear
+20 of them. Then dense layers and one linear
 output, the equity. `set hidden` gives the widths and `set activation` the
 activations, `relu`, `sigmoid` or `tanh`, one per layer or one for all.
 Widths are multiples of 16 so that every row starts on a vector boundary at
 either lane width. The default is 128,64 relu.
 
-The contact features cost about 2.7 us a position, so a tesauro+derived ply
-is several times slower than a tesauro one.
-
-fern's first encoding, a learned table per point and checker count, is
-retired: both of speedy's beat it. Its checkpoints and runs are refused.
+Two encodings are retired. fern's first, a learned table per point and
+checker count, lost to speedy's. `tesauro+derived` added gnubg's borne-off
+thermometer and 22 hand-crafted contact features, ported from gnubg's
+`CalculateHalfInputs`; it was removed for now, which also takes out the only
+code derived from gnubg (`docs/licensing.md`). Checkpoints and runs of either
+are refused with the reason; their checkpoint values, 0 and 1, are never
+reused.
 
 Each layer is computed a block of up to 8 vectors of outputs at a time, with
 the sums in registers and one broadcast input per step, which is where the
@@ -315,8 +313,9 @@ equities would bias the target, even though those equities are unbiased.
 The cheaper backups therefore save less time under cubeful rules.
 
 The move played is the same under each, so only the target differs. On
-this laptop, one thread, tpd128 trains at 594 plies/s by Bellman, 2,083 by
-sextet and 12,649 sampled. speedy found volume first and exactness last
+this laptop, one thread, the retired tesauro+derived 128-unit net trained
+at 594 plies/s by Bellman, 2,083 by sextet and 12,649 sampled; tesauro is
+faster, since it has no contact features to compute. speedy found volume first and exactness last
 worked best: sampled or sextet early, Bellman to finish. A run changes
 backup by editing `"backup"` in `config.json` and resuming; it is written
 there only when it is not `bellman`. `set alpha` is the learning rate, one for every layer, or a list with
@@ -387,9 +386,9 @@ last checkpoint interval, so a schedule that wins by stepping near the
 edge of stability shows as such. `schedule.tsv` holds the rates along the
 best final member's line of descent, which is the schedule to train with.
 
-    caffeinate -ims tools/pbt.sh ../runs/pbt-tpd128 jobs/pbt-tpd128.conf
+    caffeinate -ims tools/pbt.sh ../runs/pbt-tes128 jobs/pbt-tes128.conf
 
-The configuration, `jobs/pbt-tpd128.conf` here, is a shell file that lists
+The configuration, `jobs/pbt-tes128.conf` here, is a shell file that lists
 every setting: `setup` makes the first generation's nets, and `training`,
 such as `set optimizer adam`, applies to every generation. Run the script again with just the directory to continue an
 interrupted population, or to go on after raising `generations` in its
@@ -402,10 +401,10 @@ random weights, as in Net2Net (Chen, Goodfellow and Shlens, 2015). `widen`
 and `deepen` act on the loaded net, and the new net computes what the old
 one did, so a `train` that follows starts where it left off:
 
-    load weights ../runs/tpd128/1000000.net
+    load weights ../runs/tes128/1000000.net
     widen 256           # 128 -> 256
     deepen 1            # 256 -> 256,256
-    set checkpoints ../runs/tpd256x2
+    set checkpoints ../runs/tes256x2
     train
 
 `widen` gives each hidden layer a width at least what it was. A new unit
@@ -518,9 +517,8 @@ games recorded by the sibling project speedy (`test/data/README.md`): each
 must have exactly the recorded successors, and each of the 429,226 recorded
 moves must read back, with `play_parse`, as the play that reaches its board.
 
-The tesauro+derived features are checked against gnubg's own values for 5
-positions (from speedy's tests). Both encodings agree, feature for feature,
-with speedy's encoders on all 448,189 boards of the golden file.
+The tesauro encoding is checked by hand on the points, bars and borne-off
+counts, and its sparse form against its dense one on random boards.
 
 `make test` takes about 100 seconds. AGENTS.md describes how the
 repository is laid out in git worktrees and how changes reach main.

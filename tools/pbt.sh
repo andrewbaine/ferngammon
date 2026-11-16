@@ -9,7 +9,7 @@
 #   tools/pbt.sh <dir> <conf>   a new population, configured by <conf>
 #   tools/pbt.sh <dir>          continue it, or print its schedule if done
 #
-# <conf> is a shell file of settings; jobs/pbt-tpd128.conf is an example and
+# <conf> is a shell file of settings; jobs/pbt-tes128.conf is an example and
 # lists them all. setup makes generation 0's nets; training, such as the
 # optimizer and batch, applies to every generation, since later ones load
 # their parent's net and start a new run from it. An optimizer's moments

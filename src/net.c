@@ -27,32 +27,27 @@ typedef int32_t NetMask
 
 static const char *const ACT_NAMES[] = {"relu", "sigmoid", "tanh"};
 const NetShape NET_DEFAULT_SHAPE = {2, {128, 64}, {ACT_RELU, ACT_RELU},
-                                    ENC_TPD};
+                                    ENC_TESAURO};
 
 static bool encoding_valid(uint32_t e) {
-    return e == ENC_TPD || e == ENC_TESAURO;
+    return e == ENC_TESAURO;
 }
 
 const char *encoding_name(Encoding e) {
-    return e == ENC_TESAURO ? "tesauro" : "tesauro+derived";
+    (void)e;
+    return "tesauro";
 }
 
 bool encoding_parse(const char *name, Encoding *e) {
-    if (strcmp(name, "tesauro+derived") == 0 || strcmp(name, "tpd") == 0)
-        *e = ENC_TPD;
-    else if (strcmp(name, "tesauro") == 0)
-        *e = ENC_TESAURO;
-    else
+    if (strcmp(name, "tesauro") != 0)
         return false;
+    *e = ENC_TESAURO;
     return true;
 }
 
-static int encoding_features(Encoding e) {
-    return e == ENC_TESAURO ? TESAURO_FEATURES : TPD_FEATURES;
-}
-
 int net_input_rows(const NetShape *shape) {
-    return encoding_features(shape->encoding) + NET_CUBE_INPUTS;
+    (void)shape;
+    return TESAURO_FEATURES + NET_CUBE_INPUTS;
 }
 
 const char *activation_name(Activation a) {
@@ -370,7 +365,8 @@ const char *net_deepen(const Net *n, int after, Net **out) {
 }
 
 /* Version 3 added the encoding. A version 2 file, and a version 3 one with
- * encoding 0, is a net of the retired table encoding, and is refused. */
+ * encoding 0, is a net of the retired table encoding; encoding 1 is the
+ * retired tesauro+derived. Both are refused. */
 typedef struct {
     char magic[8];
     uint32_t rules, layers;
@@ -441,8 +437,14 @@ Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash) {
     bool ok = fread(&h, NET_HEADER_V2_SIZE, 1, f) == 1 &&
               memcmp(h.magic, NET_MAGIC, sizeof h.magic) == 0 &&
               fread((char *)&h + NET_HEADER_V2_SIZE,
-                    sizeof h - NET_HEADER_V2_SIZE, 1, f) == 1 &&
-              encoding_valid(h.encoding);
+                    sizeof h - NET_HEADER_V2_SIZE, 1, f) == 1;
+    if (ok && (h.encoding == ENC_RETIRED_TABLE ||
+               h.encoding == ENC_RETIRED_TPD)) {
+        fclose(f);
+        errno = ENOTSUP;
+        return NULL;
+    }
+    ok = ok && encoding_valid(h.encoding);
     ok = ok && h.rules <= CUBEFUL && h.layers >= 1 &&
          h.layers <= NET_MAX_LAYERS && h.reserved == 0;
     if (ok) {
@@ -545,8 +547,7 @@ static inline int cube_input(const GameState *s) {
 void net_set_rules(Net *n, Rules rules) {
     if (!rules_has_cube(n->rules) && rules_has_cube(rules)) {
         size_t width = (size_t)n->shape.width[0];
-        float *cube = n->table +
-                      (size_t)encoding_features(n->shape.encoding) * width;
+        float *cube = n->table + (size_t)TESAURO_FEATURES * width;
         /* Without the cube it is always centered, with a double available
          * in every position but the opening one, so both centered inputs
          * are trained. An owned cube starts as the centered one with a
@@ -567,14 +568,11 @@ void net_set_rules(Net *n, Rules rules) {
 static int gather(const Net *n, const GameState *s, const float **rows,
                   float *x) {
     size_t width = (size_t)n->shape.width[0];
-    uint16_t idx[TPD_ACTIVE_MAX];
-    int m = n->shape.encoding == ENC_TESAURO ? tesauro_encode(s, idx, x)
-                                             : tpd_encode(s, idx, x);
+    uint16_t idx[TESAURO_ACTIVE_MAX];
+    int m = tesauro_encode(s, idx, x);
     for (int i = 0; i < m; i++)
         rows[i] = n->table + (size_t)idx[i] * width;
-    rows[m] = n->table +
-              (size_t)(encoding_features(n->shape.encoding) + cube_input(s)) *
-                  width;
+    rows[m] = n->table + (size_t)(TESAURO_FEATURES + cube_input(s)) * width;
     x[m] = 1.0f;
     return m + 1;
 }

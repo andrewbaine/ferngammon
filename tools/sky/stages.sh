@@ -10,7 +10,7 @@
 #
 #   EXP, RUN   where the curriculum lives: $BUCKET/$EXP/$RUN
 #   FROM       the net in the bucket the first stage starts from, as
-#              reference/cubeless128-1000000.net
+#              reference/cubeless128-tes-1000000.net
 #   STAGES     name:rules:games ..., as "cubeful:cubeful:1000000
 #              money:jacoby:1000000"; rules is dmp, cubeless, cubeful or
 #              jacoby, each a stage of fern's curriculum, so each stage's

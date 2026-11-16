@@ -25,7 +25,7 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
     { echo "commit first: the runs record the commit they trained" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 
-HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro+derived FROM=
+HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM=
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
 

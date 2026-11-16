@@ -1,18 +1,19 @@
 # Double match point: no cube, and a gammon or backgammon scores the same as
 # a single win, so the net learns only the chance of winning. Otherwise as
-# tpd128: one hidden layer of 128, relu, speedy's tesauro+derived encoding,
-# alpha 0.003, since 0.01 diverged there. In the progress lines, pts is
-# twice the win rate less one. Run from a worktree into ../runs/.
+# tes128: one hidden layer of 128, relu, speedy's tesauro encoding, alpha
+# 0.003, since 0.01 diverged in the tesauro+derived run before it. In the
+# progress lines, pts is twice the win rate less one. Run from a worktree
+# into ../runs/.
 set cube use off
 set gammons off
 set jacoby off
 set hidden 128
 set activation relu
-set encoding tesauro+derived
+set encoding tesauro
 set alpha 0.003
 set episodes 1000000
 set checkpoint-every 50000
 set threads 6
 set seed 2026
-set checkpoints ../runs/dmp128
+set checkpoints ../runs/dmp128-tes
 train

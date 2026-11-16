@@ -5,7 +5,7 @@
 # when there is one. It runs on a Mac too, for testing.
 #
 #   RULES     the database, s3://fern-runs/bearoff/<rules>-15-6.db
-#   NET       the net, a key in the bucket, as reference/tpd128-1000000.net
+#   NET       the net, a key in the bucket, as reference/tes128-1000000.net
 #   STOP, THROUGH, SEED   bearoff-probe's games and seed
 #
 # The output is s3://fern-runs/bearoff/probe/<rules>.out.

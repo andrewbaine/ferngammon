@@ -76,10 +76,8 @@ static const char HELP_NET[] =
     "                               (default off; needs the cube and gammons)\n"
     "set hidden <w1,w2,...>         hidden widths, multiples of 16 (default 128,64)\n"
     "set activation <a1,a2,...>     relu|sigmoid|tanh per layer, or one for all\n"
-    "set encoding <name>            the net's input, from speedy:\n"
-    "                               tesauro+derived or tpd for short (default;\n"
-    "                               with gnubg's hand-crafted contact\n"
-    "                               features), or tesauro\n"
+    "set encoding <name>            the net's input: tesauro, from speedy\n"
+    "                               (the only one; the default)\n"
     "set episodes <games>           games to train to (default 100000)\n"
     "set alpha <rate>[,<rate>...]   learning rate (default 0.003): one for\n"
     "                               all layers, or one per hidden layer then\n"
@@ -436,6 +434,14 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     return NULL;
 }
 
+/* Why net_load refused a file, from its errno. */
+static const char *load_error(int err) {
+    return err == ENOTSUP  ? "a net of a retired encoding (the table or "
+                             "tesauro+derived); train a tesauro net"
+           : err == EINVAL ? "not a checkpoint of this net"
+                           : strerror(err);
+}
+
 /* Two nets head to head (match.h), in one log line that tools/pbt.sh reads:
  * a's points per game and their standard error, and a's share of wins. */
 static const char *cmd_match(Session *s, const char *path_a,
@@ -454,8 +460,7 @@ static const char *cmd_match(Session *s, const char *path_a,
         net[k] = net_load(paths[k], &trained);
         if (net[k] == NULL) {
             snprintf(msg, sizeof msg, "cannot load %s: %s", paths[k],
-                     errno == EINVAL ? "not a checkpoint of this net"
-                                     : strerror(errno));
+                     load_error(errno));
             net_free(net[0]);
             return msg;
         }
@@ -531,6 +536,7 @@ static const char *cmd_load(Session *s, const char *path);
 static void loaded(Session *s, Net *n, const char *path, uint64_t games,
                    uint64_t hash);
 
+
 /* A loaded bearoff database must be of the net's rules. */
 static const char *bearoff_mismatch(const Session *s, const Net *n,
                                     const char *path) {
@@ -586,9 +592,7 @@ static Net *load_quiet(const char *path, uint64_t *games, char *msg,
                        size_t size) {
     Net *n = net_load(path, games);
     if (n == NULL)
-        snprintf(msg, size, "cannot load %s: %s", path,
-                 errno == EINVAL ? "not a checkpoint of this net"
-                                 : strerror(errno));
+        snprintf(msg, size, "cannot load %s: %s", path, load_error(errno));
     return n;
 }
 
@@ -870,9 +874,12 @@ static const char *read_config(Session *s, const char *dir) {
     /* Runs from before the encoding was a setting used the retired table. */
     if (!json_field(c, "encoding", value, sizeof value))
         strcpy(value, "table");
-    const char *bad = strcmp(value, "table") == 0
-                          ? "the table encoding is retired; start a new run"
-                          : cmd_set(s, "encoding", value);
+    const char *bad =
+        strcmp(value, "table") == 0
+            ? "the table encoding is retired; start a new run"
+        : strcmp(value, "tesauro+derived") == 0
+            ? "tesauro+derived is retired; start a new tesauro run"
+            : cmd_set(s, "encoding", value);
     if (bad != NULL) {
         snprintf(msg, sizeof msg, "%s: encoding: %s", path, bad);
         return msg;
@@ -1007,7 +1014,8 @@ static const char *cmd_resume(Session *s, const char *dir) {
     uint64_t games, hash;
     Net *n = net_load_hashed(path, &games, &hash);
     if (n == NULL) {
-        snprintf(msg, sizeof msg, "cannot load %s: %s", path, strerror(errno));
+        snprintf(msg, sizeof msg, "cannot load %s: %s", path,
+                 load_error(errno));
         return msg;
     }
     bool same = n->rules == rules && n->shape.encoding == shape.encoding &&
@@ -1124,9 +1132,7 @@ static const char *cmd_load(Session *s, const char *path) {
     Net *n = net_load_hashed(path, &games, &hash);
     if (n == NULL) {
         snprintf(msg, sizeof msg, "cannot load %s: %s", path,
-                 errno == EINVAL ? "not a checkpoint of this net, or of the "
-                                   "retired table encoding"
-                                 : strerror(errno));
+                 load_error(errno));
         return msg;
     }
     const char *bad = bearoff_mismatch(s, n, path);
@@ -1295,7 +1301,7 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         s->nact = count;
     } else if (strcmp(key, "encoding") == 0) {
         if (!encoding_parse(value, &s->encoding))
-            return "encoding is tesauro+derived (or tpd) or tesauro";
+            return "encoding is tesauro; tesauro+derived is retired";
     } else if (strcmp(key, "episodes") == 0) {
         if (!parse_long(value, 1, &s->episodes))
             return "episodes is a positive number of games";
@@ -2025,7 +2031,7 @@ static int default_threads(void) {
 
 int main(int argc, char **argv) {
     Session s = {.gammons = true,
-                 .encoding = ENC_TPD,
+                 .encoding = ENC_TESAURO,
                  .layers = 2,
                  .width = {128, 64},
                  .nact = 1,

@@ -484,7 +484,7 @@ static const char *expects(const Key *k, char *buf, size_t size) {
     case K_RULES:
         return "dmp, cubeless, cubeful or jacoby";
     case K_ENCODING:
-        return "tesauro+derived or tesauro";
+        return "tesauro";
     case K_HIDDEN:
         return "up to 8 widths, each a multiple of 16";
     case K_ACTIVATION:

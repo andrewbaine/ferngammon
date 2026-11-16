@@ -67,7 +67,7 @@ a=$2
 b=$3
 FERN=${FERN:-./build/fern}
 local=../runs/$exp
-ref=../runs/reference/tpd128-1000000.net
+ref=../runs/reference/tes128-1000000.net
 threads=$(sysctl -n hw.physicalcpu 2>/dev/null || nproc)
 SEED=${SEED:-2027}
 
@@ -76,7 +76,13 @@ mkdir -p "$local" ../runs/reference
 # --exact-timestamps: without it a file the same size as the local copy,
 # as elapsed and config.json often are, is not fetched again.
 aws s3 sync "s3://fern-runs/$exp/" "$local/" --exact-timestamps --only-show-errors
-[ -f "$ref" ] || aws s3 cp s3://fern-runs/reference/tpd128-1000000.net "$ref" --only-show-errors
+# The tesauro+derived reference was retired with its encoding. Until a
+# tesauro one is trained (jobs/tes128.fern) and uploaded, say so plainly.
+[ -f "$ref" ] || aws s3 cp s3://fern-runs/reference/tes128-1000000.net "$ref" --only-show-errors || {
+    echo "no reference net: train jobs/tes128.fern and upload its 1000000.net" \
+        "to s3://fern-runs/reference/tes128-1000000.net" >&2
+    exit 1
+}
 
 runs=$(cd "$local" && ls -d "$a"-s* "$b"-s* 2>/dev/null | sort)
 seeds=$(echo "$runs" | sed -n "s/^$a-s//p" | sort -n)

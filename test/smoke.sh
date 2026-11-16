@@ -38,7 +38,7 @@ test -f "$run/4.net"
 test -f "$run/6.net"
 test -f "$run/latest.net"
 grep -q "^${ts}games        6 .*  td [0-9.]*  step [0-9.]* max [0-9.]*$" "$dir/out1"
-grep -q "net 32,16 sigmoid,relu tesauro+derived:" "$dir/out1"
+grep -q "net 32,16 sigmoid,relu tesauro:" "$dir/out1"
 grep -q '"cube use": "on"' "$run/config.json"
 grep -q '"gammons": "on"' "$run/config.json"
 grep -q '"jacoby": "on"' "$run/config.json"
@@ -55,7 +55,7 @@ grep -q "^${ts}line 2: $run: .*use resume" "$dir/err2"
 printf 'resume %s\n' "$run" | $fern | grep -q "already trained to 6 games"
 sed -i.bak 's/"episodes": 6,/"episodes": 9,/' "$run/config.json"
 $fern --exec resume "$run" > "$dir/out3"
-grep -q "loaded $run/latest.net: jacoby, net 32,16 sigmoid,relu tesauro+derived, 6 games" "$dir/out3"
+grep -q "loaded $run/latest.net: jacoby, net 32,16 sigmoid,relu tesauro, 6 games" "$dir/out3"
 grep -q "training to 9 games from 6" "$dir/out3"
 test -f "$run/9.net"
 
@@ -176,31 +176,31 @@ printf 'set seed 1\nnew game\nset board d7cNAAAAwP8PQA\nset turn 1\nroll\n' | $f
 grep -q "^\`.*' is now on roll.$" "$dir/game4"
 grep -q " cannot move.$" "$dir/game4"
 grep -q "^fern moves " "$dir/game4"
-# Against a loaded net, O plays the net's choice. A tesauro+derived net of
-# the run above's rules: refused under other rules, and with its own, O's
-# first play is the net's best one.
-printf 'set encoding tesauro+derived\nset hidden 32\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/tpd\ntrain\n' "$dir" |
-    $fern > "$dir/tpd.out" # not straight into grep -q, which would stop train early
-grep -q "net 32 relu tesauro+derived: training to 2 games" "$dir/tpd.out"
-printf 'load weights %s/tpd/latest.net\nset seed 4\nnew game\nhint 3\n' "$dir" | $fern > "$dir/game2"
-grep -q "loaded .*: cubeless, net 32 relu tesauro+derived, 2 games" "$dir/game2"
+# Against a loaded net, O plays the net's choice. A net of the run above's
+# rules: refused under other rules, and with its own, O's first play is the
+# net's best one.
+printf 'set encoding tesauro\nset hidden 32\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/tes2\ntrain\n' "$dir" |
+    $fern > "$dir/tes2.out" # not straight into grep -q, which would stop train early
+grep -q "net 32 relu tesauro: training to 2 games" "$dir/tes2.out"
+printf 'load weights %s/tes2/latest.net\nset seed 4\nnew game\nhint 3\n' "$dir" | $fern > "$dir/game2"
+grep -q "loaded .*: cubeless, net 32 relu tesauro, 2 games" "$dir/game2"
 grep -q "^fern moves " "$dir/game2"
 grep -q "^    1. Cubeless 0-ply  *.*Eq.: [-+]" "$dir/game2"
 grep -q "^    3. Cubeless 0-ply  *.*Eq.: [-+][0-9.]* ([-+]" "$dir/game2"
 not grep -q "^    4\." "$dir/game2"
-if printf 'load weights %s/tpd/latest.net\nset cube use on\nset jacoby on\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\nset cube use on\nset jacoby on\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
 grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
-grep -q '"encoding": "tesauro+derived"' "$dir/tpd/config.json"
+grep -q '"encoding": "tesauro"' "$dir/tes2/config.json"
 # The curriculum: a cubeless net starts a cubeful run, counted from 0, and
 # the config says where it came from. A dmp net cannot start from it.
-printf 'load weights %s/tpd/latest.net\nset cube use on\nset episodes 2\nset threads 2\nset checkpoints %s/cubeful\ntrain\n' "$dir" "$dir" |
+printf 'load weights %s/tes2/latest.net\nset cube use on\nset episodes 2\nset threads 2\nset checkpoints %s/cubeful\ntrain\n' "$dir" "$dir" |
     $fern > "$dir/cur1"
-grep -q "^${ts}from $dir/tpd/latest.net, cubeless at 2 games, to cubeful" "$dir/cur1"
-grep -q "cubeful, net 32 relu tesauro+derived: training to 2 games from 0" "$dir/cur1"
-grep -q "\"from\": \"$dir/tpd/latest.net\"" "$dir/cubeful/config.json"
+grep -q "^${ts}from $dir/tes2/latest.net, cubeless at 2 games, to cubeful" "$dir/cur1"
+grep -q "cubeful, net 32 relu tesauro: training to 2 games from 0" "$dir/cur1"
+grep -q "\"from\": \"$dir/tes2/latest.net\"" "$dir/cubeful/config.json"
 grep -q '"from games": 2$' "$dir/cubeful/config.json"
 $fern --exec resume "$dir/cubeful" | grep -q "already trained to 2 games"
-if printf 'load weights %s/tpd/latest.net\nset gammons off\nset checkpoints %s/dmp\ntrain\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err21"; then echo "expected a rules error"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\nset gammons off\nset checkpoints %s/dmp\ntrain\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err21"; then echo "expected a rules error"; exit 1; fi
 grep -q "^${ts}line 4: the loaded net was trained under cubeless; a run may start from simpler rules only (dmp, cubeless, cubeful, jacoby)" "$dir/err21"
 test ! -d "$dir/dmp"
 
@@ -215,7 +215,7 @@ sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/rates/config.json"
 $fern --exec resume "$dir/rates" > "$dir/rates2.out" # grep -q would stop it early
 grep -q "training to 2 games from 1, alpha 0.004,0.002,0.001," "$dir/rates2.out"
 test -f "$dir/rates/2.net"
-grep -q '"alpha": 0.003,' "$dir/tpd/config.json"
+grep -q '"alpha": 0.003,' "$dir/tes2/config.json"
 if printf 'set hidden 16,16\nset alpha 0.01,0.01\nset checkpoints %s/rates2\ntrain\n' "$dir" | $fern 2> "$dir/err18"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 4: alpha needs one rate, or one per hidden layer and the output" "$dir/err18"
 test ! -d "$dir/rates2"
@@ -225,9 +225,9 @@ grep -q "^${ts}line 1: alpha is up to 9 rates, each a number in (0, 1]" "$dir/er
 # The optimizer, batch, weight decay and initialization: recorded in
 # config.json, logged, and read back by resume; a run from before them is
 # plain sgd from a uniform 0.1. Bad values are refused with their line.
-grep -q '"optimizer": "sgd",' "$dir/tpd/config.json"
-grep -q '"batch": 1,' "$dir/tpd/config.json"
-grep -q '"init": "0.1",' "$dir/tpd/config.json"
+grep -q '"optimizer": "sgd",' "$dir/tes2/config.json"
+grep -q '"batch": 1,' "$dir/tes2/config.json"
+grep -q '"init": "0.1",' "$dir/tes2/config.json"
 printf 'set encoding tesauro\nset hidden 16\nset optimizer adam\nset batch 8\nset momentum 0.5\nset adam beta1 0.8\nset adam beta2 0.99\nset adam epsilon 1e-6\nset weight-decay 0.0001\nset init he\nset alpha 0.001\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/adam\ntrain\n' "$dir" |
     $fern > "$dir/adam.out"
 grep -q "alpha 0.001, backup bellman, adam 0.8,0.99,1e-06 batch 8 decay 0.0001, 1 threads" "$dir/adam.out"
@@ -270,15 +270,15 @@ grep -q "^${ts}line 1: init is a scale in (0, 1\], he or xavier$" "$dir/err36"
 # A match between two nets: a net against itself breaks even exactly, since
 # each pair of games swaps the sides on the same dice; the result does not
 # depend on the thread count; bad input is refused.
-printf 'set seed 2\nset threads 1\nmatch %s/tpd/latest.net %s/tpd/latest.net 4\n' "$dir" "$dir" | $fern > "$dir/match1"
+printf 'set seed 2\nset threads 1\nmatch %s/tes2/latest.net %s/tes2/latest.net 4\n' "$dir" "$dir" | $fern > "$dir/match1"
 grep -q "^${ts}match .* vs .*: cubeless, seed 2, games 4  ppg +0.0000  se 0.0000  wins 50.00%" "$dir/match1"
 printf 'set seed 2\nset threads 1\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/match2"
 printf 'set seed 2\nset threads 3\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/match3"
 grep -q "^games 6  ppg" "$dir/match2"
 cmp -s "$dir/match2" "$dir/match3"
-if printf 'match %s/tpd/latest.net %s/tpd/latest.net 3\n' "$dir" "$dir" | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
+if printf 'match %s/tes2/latest.net %s/tes2/latest.net 3\n' "$dir" "$dir" | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: match needs an even number of games" "$dir/err20"
-if printf 'match %s/tpd/latest.net %s/9.net 2\n' "$dir" "$run" | $fern 2> "$dir/err21"; then echo "expected an error"; exit 1; fi
+if printf 'match %s/tes2/latest.net %s/9.net 2\n' "$dir" "$run" | $fern 2> "$dir/err21"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: the nets were trained under different rules" "$dir/err21"
 if printf 'match %s/nothing.net %s/9.net 2\n' "$dir" "$run" | $fern 2> "$dir/err22"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: cannot load $dir/nothing.net" "$dir/err22"
@@ -331,22 +331,22 @@ grep -q "^${ts}pbt: $dir/nopop/pbt.conf: missing" "$dir/err24"
 
 # Net2Net: the loaded net grown wider and deeper plays exactly as it did,
 # trains on from there, and bad growth is refused with its line.
-printf 'load weights %s/tpd/latest.net\nset seed 5\nwiden 64\ndeepen 1\nwiden 64,96\nsave weights %s/grown.net\nset episodes 4\nset threads 2\nset checkpoints %s/grown\ntrain\n' "$dir" "$dir" "$dir" |
+printf 'load weights %s/tes2/latest.net\nset seed 5\nwiden 64\ndeepen 1\nwiden 64,96\nsave weights %s/grown.net\nset episodes 4\nset threads 2\nset checkpoints %s/grown\ntrain\n' "$dir" "$dir" "$dir" |
     $fern > "$dir/grow.out"
-grep -q "^${ts}widened: net 64 relu tesauro+derived, 2 games$" "$dir/grow.out"
-grep -q "^${ts}deepened: net 64,64 relu,relu tesauro+derived, 2 games$" "$dir/grow.out"
-grep -q "^${ts}widened: net 64,96 relu,relu tesauro+derived, 2 games$" "$dir/grow.out"
-grep -q "net 64,96 relu,relu tesauro+derived: training to 4 games from 2" "$dir/grow.out"
+grep -q "^${ts}widened: net 64 relu tesauro, 2 games$" "$dir/grow.out"
+grep -q "^${ts}deepened: net 64,64 relu,relu tesauro, 2 games$" "$dir/grow.out"
+grep -q "^${ts}widened: net 64,96 relu,relu tesauro, 2 games$" "$dir/grow.out"
+grep -q "net 64,96 relu,relu tesauro: training to 4 games from 2" "$dir/grow.out"
 grep -q '"hidden": \[64, 96\]' "$dir/grown/config.json"
-printf 'set seed 3\nset threads 2\nmatch %s/tpd/latest.net %s/grown.net 40\n' "$dir" "$dir" | $fern > "$dir/grow.match"
+printf 'set seed 3\nset threads 2\nmatch %s/tes2/latest.net %s/grown.net 40\n' "$dir" "$dir" | $fern > "$dir/grow.match"
 grep -q "ppg +0.0000  se 0.0000  wins 50.00%" "$dir/grow.match"
 if printf 'widen 64\n' | $fern 2> "$dir/err25"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: nothing to widen: load weights first" "$dir/err25"
-if printf 'load weights %s/tpd/latest.net\nwiden 16\n' "$dir" | $fern > /dev/null 2> "$dir/err26"; then echo "expected an error"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\nwiden 16\n' "$dir" | $fern > /dev/null 2> "$dir/err26"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: layer 1 is 32 wide; widen cannot narrow it" "$dir/err26"
-if printf 'load weights %s/tpd/latest.net\nwiden 64,64\n' "$dir" | $fern > /dev/null 2> "$dir/err27"; then echo "expected an error"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\nwiden 64,64\n' "$dir" | $fern > /dev/null 2> "$dir/err27"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: widen takes a width per hidden layer" "$dir/err27"
-if printf 'load weights %s/tpd/latest.net\ndeepen 2\n' "$dir" | $fern > /dev/null 2> "$dir/err28"; then echo "expected an error"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\ndeepen 2\n' "$dir" | $fern > /dev/null 2> "$dir/err28"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: the net has hidden layers 1 to 1" "$dir/err28"
 if printf 'load weights %s/run/9.net\ndeepen 1\n' "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: layer 1 is sigmoid; a layer can be added exactly only after relu" "$dir/err29"
@@ -367,14 +367,29 @@ grep -q '"backup": "sampled"' "$dir/sampled/config.json"
 if printf 'set backup coin\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: backup is bellman, sextet or sampled" "$dir/err30"
 
-# The encodings by name: tpd is short for tesauro+derived; tesauro trains
-# and records its name; the retired table is refused, as setting and as run.
-printf 'set encoding tpd\nset encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"
+# The encoding by name: tesauro trains and records its name; the retired
+# table and tesauro+derived are refused, as setting, as run and as net.
+printf 'set encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"
 $fern "$dir/tes.fern" > "$dir/tes.out"
 grep -q "net 16 relu tesauro: training to 1 games" "$dir/tes.out"
 grep -q '"encoding": "tesauro"' "$dir/tes/config.json"
 if printf 'set encoding table\n' | $fern 2> "$dir/err16"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: encoding is tesauro+derived (or tpd) or tesauro" "$dir/err16"
+grep -q "^${ts}line 1: encoding is tesauro; tesauro+derived is retired" "$dir/err16"
+for name in tesauro+derived tpd; do
+    if printf 'set encoding %s\n' "$name" | $fern 2> "$dir/err16"; then echo "expected an error"; exit 1; fi
+    grep -q "^${ts}line 1: encoding is tesauro; tesauro+derived is retired" "$dir/err16"
+done
+mkdir "$dir/oldtpd"
+sed 's/"encoding": "tesauro"/"encoding": "tesauro+derived"/' "$dir/tes/config.json" > "$dir/oldtpd/config.json"
+if $fern --exec resume "$dir/oldtpd" 2> "$dir/err17"; then echo "expected an error"; exit 1; fi
+grep -q "encoding: tesauro+derived is retired; start a new tesauro run" "$dir/err17"
+# A checkpoint of encoding 1, tesauro, is refused with its reason:
+# the encoding is the 4 bytes after the magic, rules, layers, widths,
+# activations and games (8 + 4 + 4 + 32 + 32 + 8 = 88).
+cp "$dir/tes/latest.net" "$dir/oldtpd.net"
+printf '\001\000\000\000' | dd of="$dir/oldtpd.net" bs=1 seek=88 conv=notrunc 2>/dev/null
+if $fern --exec load weights "$dir/oldtpd.net" 2> "$dir/err18"; then echo "expected an error"; exit 1; fi
+grep -q "cannot load $dir/oldtpd.net: a net of a retired encoding (the table or tesauro+derived); train a tesauro net$" "$dir/err18"
 mkdir "$dir/oldtable"
 sed '/"encoding"/d' "$dir/tes/config.json" > "$dir/oldtable/config.json"
 if $fern --exec resume "$dir/oldtable" 2> "$dir/err17"; then echo "expected an error"; exit 1; fi
@@ -521,9 +536,9 @@ test ! -e "$dir/x.bm.tmp"
 # A sample rolled out, briefly: a benchmark the reader accepts, the same in
 # shards, continued when run again, and its errors. Cubeless with variance
 # reduction off, for speed; test/test.c covers the cube and the rest.
-printf 'load weights %s/tpd/latest.net\nset seed 3\nset sample ply 0\nset sample candidates 2\nset sample delta 0.02\nsample 1 %s/s0.bm\n' "$dir" "$dir" | $fern > /dev/null
+printf 'load weights %s/tes2/latest.net\nset seed 3\nset sample ply 0\nset sample candidates 2\nset sample delta 0.02\nsample 1 %s/s0.bm\n' "$dir" "$dir" | $fern > /dev/null
 roll='set threads 2\nset seed 4\nset rollout truncate 2\nset rollout vr off\n'
-printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll1"
+printf "load weights %s/tes2/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll1"
 grep -q "^${ts}rollout $dir/b.bm: record 1 of [0-9]* (1 of the sample), 2 alternatives" "$dir/roll1"
 grep -q "^${ts}rollout $dir/b.bm: cubeless, [0-9]* records, 1296 games each, vr off, truncate 2, seed 4  [0-9.]*s$" "$dir/roll1"
 grep -q '^rollout.truncate         2$' "$dir/b.bm"
@@ -532,13 +547,13 @@ grep -q '^rollout.vr               off$' "$dir/b.bm"
 grep -q '^rollout.build-cpu        ' "$dir/b.bm"
 grep -q "double when min(dt, 1) > nd" "$dir/b.bm"
 not grep -q "action is what the sampler did" "$dir/b.bm"
-printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b0.bm 0/2\nrollout %s/s0.bm %s/b1.bm 1/2\n' "$dir" "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
+printf "load weights %s/tes2/latest.net\n$roll"'rollout %s/s0.bm %s/b0.bm 0/2\nrollout %s/s0.bm %s/b1.bm 1/2\n' "$dir" "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
 grep -q '^rollout.shard            1/2$' "$dir/b1.bm"
 sed -n '/^end$/,$p' "$dir/b.bm" | sed 1d | awk 'NR % 2 == 1' > "$dir/even"
 sed -n '/^end$/,$p' "$dir/b0.bm" | sed 1d > "$dir/even0"
 test -s "$dir/even"
 cmp -s "$dir/even" "$dir/even0"
-printf "load weights %s/tpd/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll2"
+printf "load weights %s/tes2/latest.net\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > "$dir/roll2"
 grep -q "^${ts}rollout $dir/b.bm: \([0-9]*\) of \1 records done, continuing$" "$dir/roll2"
 printf 'merge %s/m.bm %s/s0.bm %s/b%%d.bm 2\n' "$dir" "$dir" "$dir" | $fern > "$dir/merge1"
 grep -q "^${ts}merged 2 shards into $dir/m.bm$" "$dir/merge1"
@@ -549,18 +564,18 @@ if printf 'merge %s/m.bm\n' "$dir" | $fern 2> "$dir/err36"; then echo "expected 
 grep -q "^${ts}line 1: usage: merge <out> <sample> <shard>..." "$dir/err36"
 # Scored: the rollout's own net, with the provenance merge copied.
 test -s "$dir/m.bm.games"
-printf 'load weights %s/tpd/latest.net\nset threads 2\nscore %s/m.bm %s/d.txt\n' "$dir" "$dir" "$dir" | $fern > "$dir/score1"
+printf 'load weights %s/tes2/latest.net\nset threads 2\nscore %s/m.bm %s/d.txt\n' "$dir" "$dir" "$dir" | $fern > "$dir/score1"
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0  (1 games)$" "$dir/score1"
 grep -q "^0 move [A-Za-z0-9+/]\{14\} [0-9.]* [01] 0$" "$dir/d.txt"
 if printf 'load weights %s/cubeful/latest.net\nscore %s/m.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: the net was trained under cubeful, the benchmark is of cubeless$" "$dir/err37"
-if printf 'load weights %s/tpd/latest.net\nscore %s/s0.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\nscore %s/s0.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: $dir/s0.bm: a sample file, not a benchmark: roll it out first$" "$dir/err38"
-if printf 'load weights %s/tpd/latest.net\nscore %s/b0.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err39"; then echo "expected an error"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\nscore %s/b0.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err39"; then echo "expected an error"; exit 1; fi
 grep -q "one shard of a benchmark: merge them first$" "$dir/err39"
 if printf 'set score ply 9\n' | $fern 2> "$dir/err40"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: score ply is 0..4$" "$dir/err40"
-if printf "load weights %s/tpd/latest.net\n$roll"'set rollout truncate 3\nrollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
+if printf "load weights %s/tes2/latest.net\n$roll"'set rollout truncate 3\nrollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err29"
 if printf 'load weights %s/rates/1.net\nrollout %s/s0.bm %s/c.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: the loaded net is not the sample's" "$dir/err30"
@@ -585,18 +600,18 @@ grep -q "^${ts}loaded bearoff $dir/bo.db: cubeless, 3 checkers on 4 points, hash
 if printf 'load bearoff %s/bo.db 3\n' "$dir" | $fern 2> "$dir/err45"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: load bearoff <file>$" "$dir/err45"
 hash=$(sed -n 's/.*hash \([0-9a-f]\{16\}\)  .*/\1/p' "$dir/bo1")
-printf "load weights %s/tpd/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/bb.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
+printf "load weights %s/tes2/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/bb.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null
 grep -q "^rollout.bearoff          3 4 $hash$" "$dir/bb.bm"
 ! grep -q "^rollout.bearoff" "$dir/b.bm"
-if printf "load weights %s/tpd/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
+if printf "load weights %s/tes2/latest.net\nload bearoff %s/bo.db\n$roll"'rollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err37"
 printf 'set gammons off\nbearoff build 2 3 %s/dmp.db\n' "$dir" | $fern > /dev/null
 # One rules at a time: a database must agree with the loaded net, the game
 # in progress and a new game, whichever comes first.
-if printf 'load weights %s/tpd/latest.net\nload bearoff %s/dmp.db\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
+if printf 'load weights %s/tes2/latest.net\nload bearoff %s/dmp.db\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: the bearoff database is of dmp, but the loaded net is of cubeless: unload bearoff, or load a database of cubeless$" "$dir/err38"
-if printf 'load bearoff %s/dmp.db\nload weights %s/tpd/latest.net\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err46"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 2: the net $dir/tpd/latest.net is of cubeless, but the bearoff database is of dmp: unload bearoff first$" "$dir/err46"
+if printf 'load bearoff %s/dmp.db\nload weights %s/tes2/latest.net\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err46"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the net $dir/tes2/latest.net is of cubeless, but the bearoff database is of dmp: unload bearoff first$" "$dir/err46"
 if printf 'load bearoff %s/dmp.db\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err47"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: the bearoff database is of dmp, but the new game is of cubeless: unload bearoff, or load a database of cubeless$" "$dir/err47"
 if printf 'new game\nload bearoff %s/dmp.db\n' "$dir" | $fern > /dev/null 2> "$dir/err48"; then echo "expected an error"; exit 1; fi
@@ -608,8 +623,8 @@ if printf 'bearoff build 16 4 %s/x.db\n' "$dir" | $fern 2> "$dir/err40"; then ec
 grep -q "^${ts}line 1: bearoff checkers is 1..15$" "$dir/err40"
 if printf 'bearoff build 3 x %s/x.db\n' "$dir" | $fern 2> "$dir/err41"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: bearoff build <checkers> <points> <file>$" "$dir/err41"
-if printf 'load bearoff %s/tpd/latest.net\n' "$dir" | $fern 2> "$dir/err42"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: cannot load $dir/tpd/latest.net: not a bearoff database$" "$dir/err42"
+if printf 'load bearoff %s/tes2/latest.net\n' "$dir" | $fern 2> "$dir/err42"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: cannot load $dir/tes2/latest.net: not a bearoff database$" "$dir/err42"
 if printf 'unload weights\n' | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: unload bearoff$" "$dir/err43"
 
@@ -631,15 +646,15 @@ test ! -e "$dir/stale.bm"
 # Resume validates the complete JSON document and the checkpoint's entire
 # shape, not just its rules and encoding. Bad input leaves the checkpoint.
 mkdir "$dir/badconfig"
-cp "$dir/tpd/latest.net" "$dir/badconfig/latest.net"
+cp "$dir/tes2/latest.net" "$dir/badconfig/latest.net"
 while IFS='|' read -r change message; do
-    sed "$change" "$dir/tpd/config.json" > "$dir/badconfig/config.json"
+    sed "$change" "$dir/tes2/config.json" > "$dir/badconfig/config.json"
     if printf 'resume %s/badconfig\n' "$dir" |
         $fern > "$dir/config.out" 2> "$dir/config.err"; then
         echo "unexpected config success: $change"; exit 1
     fi
     grep -q "^${ts}line 1: .*${message}" "$dir/config.err"
-    cmp -s "$dir/tpd/latest.net" "$dir/badconfig/latest.net"
+    cmp -s "$dir/tes2/latest.net" "$dir/badconfig/latest.net"
 done <<'CONFIGS'
 s/"hidden": \[32\]/"hidden": [16,16]/|latest.net does not match config.json
 s/"activation": \["relu"\]/"activation": ["tanh"]/|latest.net does not match config.json
@@ -653,7 +668,7 @@ CONFIGS
 
 # Quotes and backslashes in a checkpoint path survive config round trips.
 odd="$dir/a\"b\\c.net"
-cp "$dir/tpd/latest.net" "$odd"
+cp "$dir/tes2/latest.net" "$odd"
 printf 'load weights %s\nset episodes 2\nset checkpoints %s/escaped\ntrain\nresume %s/escaped\n' "$odd" "$dir" "$dir" |
     $fern > "$dir/escaped.out"
 grep -q 'already trained to 2 games' "$dir/escaped.out"
@@ -663,14 +678,14 @@ grep -q 'already trained to 2 games' "$dir/escaped.out"
 printf 'original sample\n' > "$dir/preserve.bm"
 cp "$dir/preserve.bm" "$dir/preserve.original"
 mkdir "$dir/preserve.bm.games"
-if printf 'load weights %s/tpd/latest.net\nsample 1 %s/preserve.bm\n' "$dir" "$dir" |
+if printf 'load weights %s/tes2/latest.net\nsample 1 %s/preserve.bm\n' "$dir" "$dir" |
     $fern > /dev/null 2> "$dir/publish.err"; then
     echo 'expected existing sample to be refused'; exit 1
 fi
 grep -q "^${ts}line 2: sample output already exists:" "$dir/publish.err"
 cmp -s "$dir/preserve.bm" "$dir/preserve.original"
 mkdir "$dir/orphan.bm.games"
-if printf 'load weights %s/tpd/latest.net\nsample 1 %s/orphan.bm\n' "$dir" "$dir" |
+if printf 'load weights %s/tes2/latest.net\nsample 1 %s/orphan.bm\n' "$dir" "$dir" |
     $fern > /dev/null 2> "$dir/publish.err"; then
     echo 'expected existing provenance to be refused'; exit 1
 fi

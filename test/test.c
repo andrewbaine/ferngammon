@@ -24,7 +24,7 @@
 #include "score.h"
 #include "search.h"
 #include "state.h"
-#include "tpd.h"
+#include "encode.h"
 #include "table.h"
 #include "config.h"
 
@@ -735,10 +735,9 @@ static void test_net_gradient_for(const NetShape *shape, uint64_t seed) {
     Net *n = net_new(seed, CUBELESS, shape);
     int last = shape->layers - 1;
 
-    uint16_t idx[TPD_ACTIVE_MAX];
-    float val[TPD_ACTIVE_MAX];
-    int m = shape->encoding == ENC_TESAURO ? tesauro_encode(&s, idx, val)
-                                           : tpd_encode(&s, idx, val);
+    uint16_t idx[TESAURO_ACTIVE_MAX];
+    float val[TESAURO_ACTIVE_MAX];
+    int m = tesauro_encode(&s, idx, val);
     for (int trial = 0; trial < 30; trial++) {
         int feature = idx[rng_below(&r, (uint32_t)m)];
         int h0 = (int)rng_below(&r, (uint32_t)shape->width[0]);
@@ -758,7 +757,7 @@ static void test_net_gradient_for(const NetShape *shape, uint64_t seed) {
 
 static void test_net_gradient(void) {
     NetShape sigmoid = {2, {64, 32}, {ACT_SIGMOID, ACT_SIGMOID}, ENC_TESAURO};
-    NetShape mixed = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID}, ENC_TPD};
+    NetShape mixed = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID}, ENC_TESAURO};
     NetShape one = {1, {16}, {ACT_TANH}, ENC_TESAURO};
     test_net_gradient_for(&NET_DEFAULT_SHAPE, 3);
     test_net_gradient_for(&sigmoid, 4);
@@ -766,18 +765,18 @@ static void test_net_gradient(void) {
     test_net_gradient_for(&one, 6);
 
     /* The shape is checked. */
-    NetShape bad = {2, {128, 24}, {ACT_RELU, ACT_RELU}, ENC_TPD};
+    NetShape bad = {2, {128, 24}, {ACT_RELU, ACT_RELU}, ENC_TESAURO};
     CHECK(shape_check(&bad) != NULL);
     bad = (NetShape){0};
     CHECK(shape_check(&bad) != NULL);
-    bad = (NetShape){1, {4096 + 16}, {ACT_RELU}, ENC_TPD};
+    bad = (NetShape){1, {4096 + 16}, {ACT_RELU}, ENC_TESAURO};
     CHECK(shape_check(&bad) != NULL);
     bad = (NetShape){1, {16}, {ACT_RELU}, 0}; /* the retired table */
     CHECK(shape_check(&bad) != NULL);
     CHECK(shape_check(&NET_DEFAULT_SHAPE) == NULL);
     char text[64];
     shape_format(&mixed, text, sizeof text);
-    CHECK(strcmp(text, "32,48,16 tanh,relu,sigmoid tesauro+derived") == 0);
+    CHECK(strcmp(text, "32,48,16 tanh,relu,sigmoid tesauro") == 0);
 
     /* The vector sigmoid and tanh agree with the C library. */
     NetShape s1 = {1, {16}, {ACT_SIGMOID}, ENC_TESAURO}, t1 = {1, {16}, {ACT_TANH}, ENC_TESAURO};
@@ -823,7 +822,7 @@ static void test_net_update(void) {
  * the others move exactly as they would with every rate the same. */
 static void test_net_rates(void) {
     GameState s = state_start(P1);
-    NetShape shape = {2, {32, 16}, {ACT_TANH, ACT_RELU}, ENC_TPD};
+    NetShape shape = {2, {32, 16}, {ACT_TANH, ACT_RELU}, ENC_TESAURO};
     Net *base = net_new(7, CUBELESS, &shape);
     size_t bytes = base->nfloats * sizeof(float);
 
@@ -854,7 +853,7 @@ static void test_net_rates(void) {
     /* The step net_update reports is how far V(s) moves as a fraction of
      * delta, to first order: at a small rate it is what really happens.
      * Rates differing by layer test that each layer is counted at its own. */
-    NetShape deep = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID}, ENC_TPD};
+    NetShape deep = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID}, ENC_TESAURO};
     for (int trial = 0; trial < 2; trial++) {
         Net *n = net_new(9 + (uint64_t)trial, CUBELESS,
                          trial ? &deep : &shape);
@@ -894,7 +893,7 @@ static float train_toward(Net *n, const NetTraining *cfg, const GameState *s,
  * set. */
 static void test_net_optimizers(void) {
     GameState s = state_start(P1);
-    NetShape shape = {2, {32, 16}, {ACT_TANH, ACT_RELU}, ENC_TPD};
+    NetShape shape = {2, {32, 16}, {ACT_TANH, ACT_RELU}, ENC_TESAURO};
     Net *n = net_new(13, CUBELESS, &shape);
     Net *moved = net_new(13, CUBELESS, &shape);
     float *grad = aligned_alloc(64, n->nfloats * sizeof *grad);
@@ -973,11 +972,11 @@ static void test_net_optimizers(void) {
 
 static void test_net_values(void) {
     NetShape shapes[] = {
-        {1, {16}, {ACT_RELU}, ENC_TPD},
-        {2, {128, 64}, {ACT_RELU, ACT_RELU}, ENC_TPD},
+        {1, {16}, {ACT_RELU}, ENC_TESAURO},
+        {2, {128, 64}, {ACT_RELU, ACT_RELU}, ENC_TESAURO},
         {3, {48, 16, 32}, {ACT_TANH, ACT_SIGMOID, ACT_RELU}, ENC_TESAURO},
         {4, {256, 256, 48, 256}, {ACT_RELU, ACT_RELU, ACT_TANH, ACT_RELU},
-         ENC_TPD},
+         ENC_TESAURO},
     };
     GameState s = state_start(P1);
     expand(&s, e);
@@ -1030,7 +1029,7 @@ static float net_gap(const Net *a, const Net *b) {
 static void test_net_grow(void) {
     NetShape mixed = {3, {32, 48, 16}, {ACT_TANH, ACT_RELU, ACT_SIGMOID},
                       ENC_TESAURO};
-    NetShape relu = {2, {32, 16}, {ACT_RELU, ACT_RELU}, ENC_TPD};
+    NetShape relu = {2, {32, 16}, {ACT_RELU, ACT_RELU}, ENC_TESAURO};
     Net *n = net_new(31, CUBELESS, &mixed), *m;
 
     int wide[] = {64, 48, 80};
@@ -1341,7 +1340,7 @@ static void test_net_threads(void) {
     adam.batch = 7;
     adam.weight_decay = 1e-4f;
     NetShape big = {3, {208, 176, 48}, {ACT_TANH, ACT_RELU, ACT_SIGMOID},
-                    ENC_TPD};
+                    ENC_TESAURO};
     Rules rules[3] = {CUBELESS, JACOBY, CUBEFUL};
     for (int i = 0; i < 3; i++) {
         test_net_threads_with(rules[i], &NET_DEFAULT_SHAPE, &sgd, 1000);
@@ -1669,8 +1668,8 @@ static void test_net_file(void) {
     }
 
     /* A net of the retired table encoding is refused: a version 2 file,
-     * which is the same header without its last 8 bytes, and a version 3 one
-     * with encoding 0. */
+     * which is the same header without its last 8 bytes, is not a
+     * checkpoint, and a version 3 one with encoding 0 is a retired one. */
     {
         FILE *in = fopen(path, "rb");
         char *bytes = malloc(1 << 20);
@@ -1689,7 +1688,7 @@ static void test_net_file(void) {
         out = fopen(path, "wb");
         fwrite(v3, 1, len, out);
         fclose(out);
-        CHECK(net_load(path, &games) == NULL && errno == EINVAL);
+        CHECK(net_load(path, &games) == NULL && errno == ENOTSUP);
         free(bytes);
         free(v3);
     }
@@ -1709,157 +1708,63 @@ static void test_net_file(void) {
     net_free(n);
 }
 
-/* Each side's 25 tesauro+derived features, for 5 positions, as gnubg
- * 1.08.003's own eval.c computes them. Copied from speedy,
- * tests/test_tesauro_plus_derived.cpp, which made them with a program that
- * compiles eval.c's CalculateHalfInputs and menOffAll as they are. own and
- * opp count from each side's own ace (0) to its 24-point (23), [24] the bar. */
-static const struct {
-    unsigned own[25], opp[25];
-    float more_own[TPD_MORE], more_opp[TPD_MORE];
-} TPD_GOLDEN[] = {
-    /* A: standard opening (both sides symmetric). */
-    {{0, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0},
-     {0, 0, 0, 0, 0, 5, 0, 3, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0},
-     {0, 0, 0, 1.0f, 0.958333313f, 0.958333313f, 0.166666672f, 0, 0, 0, 0.666666687f, 0.388888896f, 0.151234567f, 0.388888896f, 0.151234567f, 0.62055558f, 0.104999997f, 0, 0.305555552f, 0.519999981f, 0.939393938f, 0, 0.25f, 0, 0.5f},
-     {0, 0, 0, 1.0f, 0.958333313f, 0.958333313f, 0.166666672f, 0, 0, 0, 0.666666687f, 0.388888896f, 0.151234567f, 0.388888896f, 0.151234567f, 0.62055558f, 0.104999997f, 0, 0.305555552f, 0.519999981f, 0.939393938f, 0, 0.25f, 0, 0.5f}},
-    /* B: contact middlegame. */
-    {{2, 0, 0, 3, 0, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0},
-     {0, 1, 0, 0, 2, 0, 3, 0, 2, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0},
-     {0, 0, 0, 0.562874258f, 0.958333313f, 0.958333313f, 1.0f, 0.585648119f, 0.305555552f, 0, 0.805555582f, 0.194444448f, 0.0378086418f, 0.333333343f, 0.111111119f, 0.477222234f, 0.234999999f, 0, 0.305555552f, 0.230000004f, 0.75f, 0.25f, 0, 0.140000001f, 0.805555582f},
-     {0, 0, 0, 1.0f, 0.791666687f, 0.791666687f, 0.833333313f, 0, 0, 0, 0.555555582f, 0.472222209f, 0.222993821f, 0.472222209f, 0.222993821f, 0.674166679f, 0.075000003f, 0, 0.75f, 0.579999983f, 0.704545498f, 0, 0.375f, 0, 0.472222209f}},
-    /* C: own has two on the bar against a strong board. */
-    {{0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2},
-     {2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-     {0, 0, 0, 0.227544904f, 1.0f, 0.5f, 2.0f, 0, 0, 0, 0.972222209f, 0, 0, 0.388888896f, 0.151234567f, 0.616388917f, 0.122500002f, 0.714285731f, 0.972222209f, 1.10000002f, 0, 0, 0, 0.639999986f, 0.972222209f},
-     {0, 0, 0, 0.610778451f, 0.5f, 0.5f, 2.0f, 0, 0, 0, 0.305555552f, 0.694444418f, 0.482253045f, 0.472222209f, 0.222993821f, 0.272222221f, 0.122500002f, 0, 0, 0.180000007f, 0.681818187f, 0, 0, 0, 0.305555552f}},
-    /* D: own has one on the bar. */
-    {{0, 0, 0, 0, 0, 3, 2, 2, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-     {2, 0, 2, 0, 2, 0, 3, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-     {0, 0, 0, 0.245508984f, 1.0f, 0.625f, 1.5f, 0, 0, 0, 0.777777791f, 0, 0, 0.583333313f, 0.340277761f, 0.630833328f, 0.137500003f, 0.244897962f, 0.75f, 0.939999998f, 0.477272749f, 0, 0, 0.479999989f, 0.777777791f},
-     {0, 0, 0, 0.826347291f, 0.541666687f, 0.541666687f, 1.83333337f, 0, 0, 0, 0.416666657f, 0.583333313f, 0.340277761f, 0.444444448f, 0.197530866f, 0.403333336f, 0.0625f, 0, 0.305555552f, 0.519999981f, 0.636363626f, 0, 0, 0, 0.416666657f}},
-    /* E: near-race, five borne off each side. */
-    {{3, 3, 2, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-     {0, 0, 2, 3, 0, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-     {1.0f, 0, 0, 0, 0.208333328f, 0.0833333358f, 2.0f, 0, 0, 0, 1.0f, 0, 0, 0.111111112f, 0.0123456791f, 0, 0.0125000002f, 0, 0.555555582f, 0.00999999978f, 0, 0, 0, 0.25f, 0},
-     {1.0f, 0, 0, 0, 0.375f, 0.375f, 2.0f, 0, 0, 0, 1.0f, 0, 0, 0.5f, 0.25f, 0.119999997f, 0.0199999996f, 0, 0.75f, 0.200000003f, 0.151515126f, 0, 0, 0.600000024f, 0}},
-};
+/* The tesauro encoding: the points and bars by hand, the borne-off counts,
+ * and the sparse form is the dense one, ascending, with no zeros. */
+static void test_encode(void) {
+    float f[TESAURO_FEATURES];
 
-/* The state with own on turn and opp the opponent, from gnubg's arrays. */
-static GameState from_sides(const unsigned own[25], const unsigned opp[25]) {
-    GameState s = {.cube = CUBE_CENTERED};
-    for (int p = 1; p <= 24; p++)
-        s.checkers[p] = (int8_t)(own[p - 1] - opp[BAR - p - 1]);
-    s.checkers[BAR] = (int8_t)own[24];
-    s.checkers[OPP_BAR] = (int8_t)-opp[24];
-    return s;
-}
-
-static bool close_to(float a, float b) {
-    return fabsf(a - b) < 1e-5f; /* as speedy's tests allow */
-}
-
-static void test_tpd(void) {
-    float f[TPD_FEATURES], g[TPD_FEATURES];
-
-    /* gnubg's own numbers, for both sides. */
-    for (size_t c = 0; c < sizeof TPD_GOLDEN / sizeof TPD_GOLDEN[0]; c++) {
-        GameState s = from_sides(TPD_GOLDEN[c].own, TPD_GOLDEN[c].opp);
-        tpd_encode_dense(&s, f);
-        for (int i = 0; i < TPD_MORE; i++) {
-            CHECK(close_to(f[TPD_MORE_ON_TURN + i], TPD_GOLDEN[c].more_own[i]));
-            CHECK(close_to(f[TPD_MORE_OPP + i], TPD_GOLDEN[c].more_opp[i]));
-        }
-    }
-
-    /* The points and bars, by hand: the opening, then checkers on both bars
-     * and a tall stack. */
     GameState s = state_start(P1);
-    tpd_encode_dense(&s, f);
+    tesauro_encode_dense(&s, f);
     CHECK(f[(24 - 1) * 8 + 1] == 1); /* two of ours on 24 */
     CHECK(f[(13 - 1) * 8 + 3] == 2); /* five on 13: 5 - 3 */
     CHECK(f[(1 - 1) * 8 + 5] == -1); /* two of theirs on 1 */
     CHECK(f[(12 - 1) * 8 + 7] == -2); /* five of theirs on 12 */
-    CHECK(f[TPD_BAR] == 0 && f[TPD_BAR + 1] == 0);
+    CHECK(f[TESAURO_BAR] == 0 && f[TESAURO_BAR + 1] == 0);
+    CHECK(f[TESAURO_OFF] == 0 && f[TESAURO_OFF + 1] == 0);
     GameState b = STATE([25] = 2, [0] = -3, [6] = 7, [19] = -1, [3] = -4);
-    tpd_encode_dense(&b, f);
-    CHECK(f[TPD_BAR] == 1.0f && f[TPD_BAR + 1] == -1.5f);
+    tesauro_encode_dense(&b, f);
+    CHECK(f[TESAURO_BAR] == 1.0f && f[TESAURO_BAR + 1] == -1.5f);
     CHECK(f[(6 - 1) * 8 + 3] == 4);
     CHECK(f[(19 - 1) * 8 + 4] == -1);
     CHECK(f[(3 - 1) * 8 + 7] == -1);
-
-    /* tesauro is the same 194 features, then the borne-off counts. */
-    float t[TESAURO_FEATURES];
     GameState race = STATE([6] = 4, [3] = 2, [20] = -3, [24] = -1, [0] = -1);
-    tpd_encode_dense(&race, f);
-    tesauro_encode_dense(&race, t);
-    CHECK(memcmp(f, t, TESAURO_OFF * sizeof *f) == 0);
-    CHECK(t[TESAURO_OFF] == 9.0f / 15 && t[TESAURO_OFF + 1] == -10.0f / 15);
-    GameState start2 = state_start(P1);
-    tesauro_encode_dense(&start2, t);
-    CHECK(t[TESAURO_OFF] == 0 && t[TESAURO_OFF + 1] == 0);
+    tesauro_encode_dense(&race, f);
+    CHECK(f[TESAURO_OFF] == 9.0f / 15 && f[TESAURO_OFF + 1] == -10.0f / 15);
 
-    /* The sparse form is the dense one, ascending, with no zeros; and the
-     * opponent's view swaps the two blocks of 25. A side with nothing left on
-     * the board gives finite features. */
     Rng r = rng_seed(21);
     for (int i = 0; i < 300; i++) {
         GameState o = odd_board(&r);
-        uint16_t idx[TPD_ACTIVE_MAX];
-        float val[TPD_ACTIVE_MAX];
-        int n = tpd_encode(&o, idx, val);
-        tpd_encode_dense(&o, f);
-        CHECK(n <= TPD_ACTIVE_MAX);
+        uint16_t idx[TESAURO_ACTIVE_MAX];
+        float val[TESAURO_ACTIVE_MAX];
+        int n = tesauro_encode(&o, idx, val);
+        tesauro_encode_dense(&o, f);
+        CHECK(n <= TESAURO_ACTIVE_MAX);
         int nonzero = 0;
-        for (int k = 0; k < TPD_FEATURES; k++) {
+        for (int k = 0; k < TESAURO_FEATURES; k++) {
             nonzero += f[k] != 0;
             CHECK(isfinite(f[k]));
         }
         CHECK(n == nonzero);
-        for (int k = 0; k < n; k++) {
-            CHECK(val[k] != 0 && f[idx[k]] == val[k]);
-            CHECK(k == 0 || idx[k] > idx[k - 1]);
-        }
-        float td[TESAURO_FEATURES];
-        int tn = tesauro_encode(&o, idx, val);
-        tesauro_encode_dense(&o, td);
-        CHECK(tn <= TESAURO_ACTIVE_MAX);
-        int tnonzero = 0;
-        for (int k = 0; k < TESAURO_FEATURES; k++)
-            tnonzero += td[k] != 0;
-        CHECK(tn == tnonzero);
-        for (int k = 0; k < tn; k++)
-            CHECK(val[k] != 0 && td[idx[k]] == val[k] &&
+        for (int k = 0; k < n; k++)
+            CHECK(val[k] != 0 && f[idx[k]] == val[k] &&
                   (k == 0 || idx[k] > idx[k - 1]));
-        CHECK(memcmp(td, f, TESAURO_OFF * sizeof *f) == 0);
-        GameState other = state_next(&o);
-        tpd_encode_dense(&other, g);
-        for (int k = 0; k < TPD_MORE; k++) {
-            CHECK(f[TPD_MORE_ON_TURN + k] == g[TPD_MORE_OPP + k]);
-            CHECK(f[TPD_MORE_OPP + k] == g[TPD_MORE_ON_TURN + k]);
-        }
     }
-    GameState lone = STATE([6] = 5, [8] = 3, [13] = 5, [24] = 2);
-    tpd_encode_dense(&lone, f);
-    for (int k = 0; k < TPD_FEATURES; k++)
-        CHECK(isfinite(f[k]));
-    CHECK(f[TPD_MORE_OPP + I_MOMENT2] == 0);
-    CHECK(f[TPD_MORE_OPP + I_OFF3] == 1); /* all 15 off */
 }
 
-/* A tesauro+derived net learns by the same backpropagation: each weight's
- * slope matches a finite difference, on positions that light up the derived
- * features and the bars. */
-static void test_net_tpd(void) {
-    NetShape one = {1, {32}, {ACT_TANH}, ENC_TPD};
-    NetShape two = {2, {32, 16}, {ACT_SIGMOID, ACT_RELU}, ENC_TPD};
+/* A net learns by backpropagation: each weight's slope matches a finite
+ * difference, on positions that light up the bars and borne-off counts. It
+ * saves and loads with its encoding, and plays; retired encodings are
+ * refused, both by name and in a checkpoint. */
+static void test_net_encode(void) {
+    NetShape one = {1, {32}, {ACT_TANH}, ENC_TESAURO};
+    NetShape two = {2, {32, 16}, {ACT_SIGMOID, ACT_RELU}, ENC_TESAURO};
     const NetShape *shapes[] = {&one, &two};
     Rng r = rng_seed(31);
 
     for (int k = 0; k < 2; k++) {
         const NetShape *sh = shapes[k];
         Net *n = net_new(9 + (uint64_t)k, CUBELESS, sh);
-        CHECK(net_input_rows(sh) == TPD_FEATURES + NET_CUBE_INPUTS);
+        CHECK(net_input_rows(sh) == TESAURO_FEATURES + NET_CUBE_INPUTS);
         GameState positions[3] = {
             state_start(P1),
             STATE([25] = 1, [0] = -2, [6] = 4, [13] = 3, [20] = -1, [8] = 2),
@@ -1867,9 +1772,9 @@ static void test_net_tpd(void) {
         };
         for (int p = 0; p < 3; p++) {
             GameState *s = &positions[p];
-            uint16_t idx[TPD_ACTIVE_MAX];
-            float val[TPD_ACTIVE_MAX];
-            int m = tpd_encode(s, idx, val);
+            uint16_t idx[TESAURO_ACTIVE_MAX];
+            float val[TESAURO_ACTIVE_MAX];
+            int m = tesauro_encode(s, idx, val);
             for (int trial = 0; trial < 10; trial++) {
                 int f = idx[rng_below(&r, (uint32_t)m)];
                 int h = (int)rng_below(&r, (uint32_t)sh->width[0]);
@@ -1879,12 +1784,11 @@ static void test_net_tpd(void) {
                 check_slope(n, s, &n->output[rng_below(&r, (uint32_t)sh->width[last])]);
             }
             /* The cube's row is used too. */
-            check_slope(n, s, n->table + (size_t)TPD_FEATURES * (size_t)sh->width[0]);
+            check_slope(n, s, n->table + (size_t)TESAURO_FEATURES * (size_t)sh->width[0]);
         }
         net_free(n);
     }
 
-    /* It saves and loads with its encoding, and plays. */
     char path[] = "/tmp/fern-test-XXXXXX";
     int fd = mkstemp(path);
     CHECK(fd >= 0);
@@ -1895,19 +1799,26 @@ static void test_net_tpd(void) {
     Net *back = net_load(path, &games);
     CHECK(back != NULL && games == 77);
     if (back != NULL) {
-        CHECK(back->shape.encoding == ENC_TPD && net_equal(back, n));
+        CHECK(back->shape.encoding == ENC_TESAURO && net_equal(back, n));
         net_free(back);
+    }
+    /* The same file with a retired encoding, 0 or 1, is refused as such. */
+    for (uint32_t retired = 0; retired <= 1; retired++) {
+        FILE *f = fopen(path, "r+b");
+        CHECK(fseek(f, 8 + 4 + 4 + 4 * NET_MAX_LAYERS * 2 + 8, SEEK_SET) == 0);
+        CHECK(fwrite(&retired, sizeof retired, 1, f) == 1);
+        fclose(f);
+        CHECK(net_load(path, &games) == NULL && errno == ENOTSUP);
     }
     remove(path);
     char text[64];
     shape_format(&one, text, sizeof text);
-    CHECK(strcmp(text, "32 tanh tesauro+derived") == 0);
+    CHECK(strcmp(text, "32 tanh tesauro") == 0);
     Encoding enc;
-    CHECK(encoding_parse("tesauro+derived", &enc) && enc == ENC_TPD);
-    CHECK(encoding_parse("tpd", &enc) && enc == ENC_TPD);
     CHECK(encoding_parse("tesauro", &enc) && enc == ENC_TESAURO);
+    CHECK(!encoding_parse("tesauro+derived", &enc));
+    CHECK(!encoding_parse("tpd", &enc));
     CHECK(!encoding_parse("table", &enc));
-    CHECK(strcmp(encoding_name(ENC_TPD), "tesauro+derived") == 0);
     CHECK(strcmp(encoding_name(ENC_TESAURO), "tesauro") == 0);
 
     NetPlayer *np = net_player_new(n);
@@ -2017,7 +1928,7 @@ static BenchHeader bench_header(Rules rules) {
     h.net_hash = 0x9f3c0a1be4d27755ULL;
     h.net_games = 1000;
     h.rules = rules;
-    h.shape = (NetShape){2, {128, 64}, {ACT_RELU, ACT_TANH}, ENC_TPD};
+    h.shape = (NetShape){2, {128, 64}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
     h.ply = 2;
     h.play_candidates = 8;
     h.play_delta = 0.16;
@@ -2229,7 +2140,7 @@ static void test_bench_round_trip(void) {
     CHECK(bench_parse(text, &back, err, recs, 1));
     CHECK(!back.rolled && back.rules == DMP && back.net_hash == h.net_hash);
     CHECK(back.shape.layers == 2 && back.shape.width[1] == 64 &&
-          back.shape.act[1] == ACT_TANH && back.shape.encoding == ENC_TPD);
+          back.shape.act[1] == ACT_TANH && back.shape.encoding == ENC_TESAURO);
     CHECK(strcmp(back.net_file, h.net_file) == 0 && back.games == 3);
     /* Written again from what was read, the file is the same. */
     char *again = bench_text(&back, recs, 1);
@@ -2540,7 +2451,7 @@ static void test_search_exact(void) {
 static void test_search_plain(void) {
     /* The search agrees with the plain one to the bit, in contact under
      * every rules, with the cube in each of its places. */
-    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TPD};
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
     Rng r = rng_seed(5);
     GameState t = state_start(P1);
     for (int i = 0; i < 6; i++) {
@@ -2571,7 +2482,7 @@ static void test_search_plain(void) {
 static void test_search_one_ply(void) {
     /* At 1-ply the cube decision is net_cube_equities's, and E1 is the
      * target training moves E0 toward. */
-    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_RELU}, ENC_TPD};
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_RELU}, ENC_TESAURO};
     Net *n = net_new(17, JACOBY, &shape);
     Search *s = search_new(n);
     NetPlayer *p = net_player_new(n);
@@ -3979,8 +3890,8 @@ int main(void) {
     test_net_player();
     test_match();
     test_net_set_rules();
-    test_tpd();
-    test_net_tpd();
+    test_encode();
+    test_net_encode();
     test_bench_hashes();
     test_bench_round_trip();
     test_bench_refusals();

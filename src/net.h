@@ -10,10 +10,9 @@
  *
  *   V(s) <- sum over rolls of w * max over the roll's plays of -V(successor)
  *
- * The input is one of speedy's two encodings (tpd.h): tesauro, 196 features
- * of the points, bars and borne-off counts, or tesauro+derived, 244 with
- * gnubg's hand-crafted contact features among them. Either is followed by the
- * cube's position as 6 more. The first layer is a dense layer over the
+ * The input is speedy's tesauro encoding (encode.h), 196 features of the
+ * points, bars and borne-off counts, followed by the cube's position as 6
+ * more. The first layer is a dense layer over the
  * features that are not zero. Then dense layers, each with its own
  * activation, and one linear output:
  *
@@ -28,7 +27,7 @@
 #include "game.h"
 #include "rng.h"
 #include "state.h"
-#include "tpd.h"
+#include "encode.h"
 
 /* Floats per vector: 8 suits AVX2 and 16 suits AVX-512. It only sets how the
  * work is grouped, so other hardware runs any width, if not always well. */
@@ -41,18 +40,19 @@ enum {
     NET_MAX_UNITS = 4096,          /* hidden units in all */
     NET_WIDTH_STEP = 16,           /* widths are multiples of this */
     NET_CUBE_INPUTS = 6,           /* the cube's position, one-hot */
-    NET_GATHER_MAX = TPD_ACTIVE_MAX + 1 /* input rows a state selects, at most */
+    NET_GATHER_MAX = TESAURO_ACTIVE_MAX + 1 /* input rows a state selects, at most */
 };
 
-/* The values are what checkpoints store. 0 was fern's first encoding, a table
- * of learned vectors per point and count, since retired: tesauro+derived and
- * tesauro both beat it. */
-typedef enum { ENC_TPD = 1, ENC_TESAURO = 2 } Encoding;
+/* The values are what checkpoints store. Retired values are refused and
+ * never reused: 0 was a learned table per point and count, and 1 was
+ * tesauro+derived, which added gnubg's hand-crafted contact features. */
+typedef enum { ENC_TESAURO = 2 } Encoding;
+enum { ENC_RETIRED_TABLE = 0, ENC_RETIRED_TPD = 1 };
 
-/* "tesauro+derived" or "tesauro". */
+/* "tesauro". */
 const char *encoding_name(Encoding e);
 
-/* Reads "tesauro+derived", "tpd" for short, or "tesauro". */
+/* Reads "tesauro". */
 bool encoding_parse(const char *name, Encoding *e);
 
 typedef enum { ACT_RELU, ACT_SIGMOID, ACT_TANH } Activation;
@@ -69,12 +69,12 @@ typedef struct {
     Encoding encoding;
 } NetShape;
 
-extern const NetShape NET_DEFAULT_SHAPE; /* 128, 64; relu; tesauro+derived */
+extern const NetShape NET_DEFAULT_SHAPE; /* 128, 64; relu; tesauro */
 
 /* NULL if the shape can be built, else what is wrong with it. */
 const char *shape_check(const NetShape *shape);
 
-/* Writes the shape as "128,64 relu,relu tesauro+derived". */
+/* Writes the shape as "128,64 relu,relu tesauro". */
 void shape_format(const NetShape *shape, char *buf, size_t size);
 
 typedef float NetVec
@@ -153,10 +153,11 @@ const char *net_widen(const Net *n, const int width[], uint64_t seed,
 const char *net_deepen(const Net *n, int after, Net **out);
 
 /* A checkpoint: the weights, the rules, the shape with its encoding and how
- * many games trained them. Checkpoints of the retired table encoding are
- * refused. The file is written whole and renamed into place, so a crash cannot
- * leave a torn one. Both return false and set errno on failure; a file that is
- * not a checkpoint gives EINVAL. Lane width does not matter. */
+ * many games trained them. Checkpoints of a retired encoding, the table or
+ * tesauro+derived, are refused. The file is written whole and renamed into
+ * place, so a crash cannot leave a torn one. Both return false and set errno
+ * on failure; a file that is not a checkpoint gives EINVAL, and one of a
+ * retired encoding ENOTSUP. Lane width does not matter. */
 bool net_save(const Net *n, const char *path, uint64_t games);
 Net *net_load(const char *path, uint64_t *games);
 

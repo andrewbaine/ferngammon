@@ -1,7 +1,7 @@
 # Stage 2 of the curriculum: gammons count. Starts from the dmp run's final
 # net, which already knows how to win, and learns what a gammon is worth.
 # Same net and alpha as dmp128. Run from a worktree after dmp128.
-load weights ../runs/dmp128/1000000.net
+load weights ../runs/dmp128-tes/1000000.net
 set cube use off
 set gammons on
 set jacoby off
@@ -10,5 +10,5 @@ set episodes 1000000
 set checkpoint-every 50000
 set threads 6
 set seed 2027
-set checkpoints ../runs/cubeless128
+set checkpoints ../runs/cubeless128-tes
 train

@@ -5,7 +5,7 @@
 #
 #   sky jobs launch -d -n fern-probe-cubeful tools/sky/bearoff-probe.yaml \
 #       --config jobs.bucket=s3://fern-runs/sky-tmp \
-#       --env RULES=cubeful --env NET=reference/tpd128-1000000.net
+#       --env RULES=cubeful --env NET=reference/tes128-1000000.net
 name: fern-bearoff-probe
 
 resources:

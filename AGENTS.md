@@ -120,7 +120,7 @@ one cubeful training job.
 | `src/expand.*`     | Every legal successor of one roll or all 21; play notation |
 | `src/game.*`       | Rules variants, opening roll, cube actions, turn loop |
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
-| `src/tpd.*`        | Speedy's tesauro and tesauro+derived encodings        |
+| `src/encode.*`     | Speedy's tesauro input encoding                       |
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
 | `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
 | `src/bench.*`      | Rollout benchmark files, fernbm 1 (`docs/rollouts.md`) |
@@ -172,14 +172,13 @@ one cubeful training job.
   to a temporary file and renamed into place. Keep that.
 - Hidden widths are positive multiples of 16 (`NET_WIDTH_STEP`), so that rows
   stay vector-aligned.
-- `calculate_half_inputs` in `src/tpd.c` is speedy's port of gnubg's
-  `CalculateHalfInputs`, kept line for line so the three can be compared.
-  Don't restyle or "clean up" it; the only change is the `held_points`
-  escapes. A change to its output fails the gnubg goldens in `test_tpd`.
-- The `Encoding` values are stored in checkpoints: `ENC_TPD` is 1 and
-  `ENC_TESAURO` 2. 0 was the retired table encoding; never reuse it. Table
-  checkpoints (`fernnet2`, or encoding 0) and runs (no `"encoding"` in
-  `config.json`) are refused with a clear message.
+- The `Encoding` values are stored in checkpoints: `ENC_TESAURO` is 2. 0
+  was the retired table encoding and 1 the retired tesauro+derived; never
+  reuse either. Their checkpoints fail to load with `ENOTSUP` and a
+  message naming the retired encoding; version 2 table checkpoints
+  (`fernnet2`) are not checkpoints at all. Runs of either (no `"encoding"`
+  in `config.json`, or `"tesauro+derived"`) are refused with a clear
+  message.
 - Position IDs use gnubg's format. The start position is `4HPwATDgc/ABMA`.
 
 - Every log line goes through `log_line` (`src/log.h`), which stamps it

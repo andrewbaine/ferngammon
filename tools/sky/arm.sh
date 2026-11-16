@@ -12,7 +12,7 @@
 #              bellman:13500"; the budget is their sum
 #   HIDDEN, ALPHA, THREADS, ENCODING   as fern's settings
 #   FROM       optional: a net in the bucket to start from, as
-#              reference/tpd128-1000000.net
+#              reference/tes128-1000000.net
 #
 # The fern run is $RUN/run, with config.json and the checkpoints. Beside it:
 #
@@ -33,7 +33,7 @@ BUCKET=${BUCKET:-s3://fern-runs}
 HIDDEN=${HIDDEN:-256,256}
 ALPHA=${ALPHA:-0.003}
 THREADS=${THREADS:-4}
-ENCODING=${ENCODING:-tesauro+derived}
+ENCODING=${ENCODING:-tesauro}
 EVERY=${EVERY:-10000}
 REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-run}/$RUN
