@@ -1,0 +1,37 @@
+# tools/sky/compare.sh as a SkyPilot managed job, beside the bucket
+# (tools/sky/compare-job.sh). A c7i.8xlarge has 16 cores for the matches;
+# a bearoff database needs memory for the pages its matches touch, a
+# few hundred MB, which any instance has.
+#
+#   sky jobs launch -d -n fern-compare-<exp> tools/sky/compare-job.yaml \
+#       --config jobs.bucket=s3://fern-runs/sky-tmp --env EXP=<exp> \
+#       --env PAIRS="a:b c:d" [--env REF=... --env BEAROFF=...]
+name: fern-compare
+
+resources:
+  infra: aws/us-east-2
+  instance_type: c7i.8xlarge
+  use_spot: true
+  disk_size: 128
+  job_recovery:
+    strategy: EAGER_NEXT_REGION
+    max_restarts_on_errors: 1
+
+workdir: .
+
+envs:
+  EXP: ""
+  PAIRS: ""
+  REF: ""
+  BEAROFF: ""
+  GAMES: "16000"
+  STEP: "1.5"
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli bc > /dev/null
+
+run: |
+  set -e
+  sh tools/sky/compare-job.sh
