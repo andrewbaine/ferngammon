@@ -32,6 +32,9 @@ envs:
   THREADS: "4"
   ENCODING: "tesauro"
   FROM: ""
+  RULES: ""
+  BEAROFF: ""
+  BEAROFF_TRAINING: "off"
   COMMIT: ""
 
 setup: |

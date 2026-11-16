@@ -13,6 +13,12 @@
 #   HIDDEN, ALPHA, THREADS, ENCODING   as fern's settings
 #   FROM       optional: a net in the bucket to start from, as
 #              reference/tes128-1000000.net
+#   RULES      optional: dmp, cubeless, cubeful or jacoby; fern's default,
+#              cubeless, if empty
+#   BEAROFF    optional: a bearoff database in the bucket, as
+#              bearoff/dmp-15-6.db, copied to the VM outside the run's
+#              directory, which is synced up and must not hold it
+#   BEAROFF_TRAINING   off, backup or stop, with BEAROFF (README.md)
 #
 # The fern run is $RUN/run, with config.json and the checkpoints. Beside it:
 #
@@ -35,6 +41,9 @@ ALPHA=${ALPHA:-0.003}
 THREADS=${THREADS:-4}
 ENCODING=${ENCODING:-tesauro}
 EVERY=${EVERY:-10000}
+RULES=${RULES:-}
+BEAROFF=${BEAROFF:-}
+BEAROFF_TRAINING=${BEAROFF_TRAINING:-off}
 REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-run}/$RUN
 R=$D/run
@@ -127,6 +136,15 @@ make -j"$CPUS" build/fern CFLAGS="-std=c11 -O2 -g -march=native -pthread -Wall -
 
 mkdir -p "$D"
 aws s3 sync "$REMOTE/" "$D/" --only-show-errors
+# The database at the same path on every VM, since config.json names it
+# and resume loads it from there. Fetched before training, so its minutes
+# are not counted as training time.
+DB=
+if [ -n "$BEAROFF" ]; then
+    DB=${WORK:-$HOME}/fern-bearoff/$(basename "$BEAROFF")
+    mkdir -p "$(dirname "$DB")"
+    [ -f "$DB" ] || aws s3 cp "$BUCKET/$BEAROFF" "$DB" --only-show-errors
+fi
 if [ -f "$D/done" ]; then
     say "already done"
     exit 0
@@ -170,6 +188,18 @@ while :; do
                 echo "set hidden $HIDDEN"
                 echo "set activation relu"
                 echo "set encoding $ENCODING"
+            fi
+            case $RULES in
+            '') ;;
+            dmp) echo "set cube use off"; echo "set gammons off"; echo "set jacoby off" ;;
+            cubeless) echo "set cube use off"; echo "set gammons on"; echo "set jacoby off" ;;
+            cubeful) echo "set cube use on"; echo "set gammons on"; echo "set jacoby off" ;;
+            jacoby) echo "set cube use on"; echo "set gammons on"; echo "set jacoby on" ;;
+            *) say "RULES is dmp, cubeless, cubeful or jacoby"; exit 2 ;;
+            esac
+            if [ -n "$DB" ]; then
+                echo "load bearoff $DB"
+                echo "set bearoff training $BEAROFF_TRAINING"
             fi
             echo "set alpha $ALPHA"
             echo "set backup $backup"

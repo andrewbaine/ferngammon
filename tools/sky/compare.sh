@@ -48,26 +48,35 @@
 #
 # The trajectory's matches share one dice seed on purpose, so the cells
 # of a column differ by the nets and not by luck. -n games (default 16000)
-# sets the length of every match.
+# sets the length of every match. -r names another reference net, a key in
+# the bucket, for an experiment under other rules than cubeless. -b names a
+# bearoff database, a local file, which every match loads, so both sides
+# play its races exactly, as they would in use: a net that needs one
+# cannot play without it.
 set -eu
 
 games=16000
 step=1.5
-while getopts n:s: opt; do
+refkey=reference/tes128-1000000.net
+db=
+while getopts n:s:r:b: opt; do
     case $opt in
     n) games=$OPTARG ;;
     s) step=$OPTARG ;;
+    r) refkey=$OPTARG ;;
+    b) db=$OPTARG ;;
     *) exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
-[ $# -eq 3 ] || { echo "usage: tools/sky/compare.sh [-n games] [-s step] <exp> <a> <b>" >&2; exit 2; }
+[ $# -eq 3 ] || { echo "usage: tools/sky/compare.sh [-n games] [-s step] [-r reference] [-b bearoff] <exp> <a> <b>" >&2; exit 2; }
+[ -z "$db" ] || [ -f "$db" ] || { echo "$db: no such file" >&2; exit 1; }
 exp=$1
 a=$2
 b=$3
 FERN=${FERN:-./build/fern}
 local=../runs/$exp
-ref=../runs/reference/tes128-1000000.net
+ref=../runs/$refkey
 threads=$(sysctl -n hw.physicalcpu 2>/dev/null || nproc)
 SEED=${SEED:-2027}
 
@@ -78,9 +87,10 @@ mkdir -p "$local" ../runs/reference
 aws s3 sync "s3://fern-runs/$exp/" "$local/" --exact-timestamps --only-show-errors
 # The tesauro+derived reference was retired with its encoding. Until a
 # tesauro one is trained (jobs/tes128.fern) and uploaded, say so plainly.
-[ -f "$ref" ] || aws s3 cp s3://fern-runs/reference/tes128-1000000.net "$ref" --only-show-errors || {
+mkdir -p "$(dirname "$ref")"
+[ -f "$ref" ] || aws s3 cp "s3://fern-runs/$refkey" "$ref" --only-show-errors || {
     echo "no reference net: train jobs/tes128.fern and upload its 1000000.net" \
-        "to s3://fern-runs/reference/tes128-1000000.net" >&2
+        "to s3://fern-runs/$refkey" >&2
     exit 1
 }
 
@@ -105,8 +115,9 @@ at() {
 # ppg and se of a against b over the match, on the dice of seed $3, or of
 # SEED when not given.
 play() {
-    printf 'set seed %s\nset threads %s\nmatch %s %s %s\n' \
-        "${3:-$SEED}" "$threads" "$1" "$2" "$games" | "$FERN" |
+    { [ -z "$db" ] || echo "load bearoff $db"
+      printf 'set seed %s\nset threads %s\nmatch %s %s %s\n' \
+        "${3:-$SEED}" "$threads" "$1" "$2" "$games"; } | "$FERN" |
         sed -n 's/.* ppg \([-+0-9.]*\)  se \([0-9.]*\) .*/\1 \2/p'
 }
 
