@@ -1,12 +1,9 @@
 # A well-trained money net for the benchmark loop (docs/rollouts.md): a new
 # 256,256 relu tesauro net through fern's whole curriculum, dmp,
-# cubeless, cubeful, then money play with the Jacoby rule, 1M games each,
-# on one spot c7i.2xlarge.
+# cubeless, cubeful, then money play with the Jacoby rule, at least 1M games each,
+# on one spot c8i.4xlarge.
 #
-# schedule256 found no detectable difference at equal hours between the
-# full backup and sampled -> sextet -> bellman (t = 1.7, 2 seeds of 3 for
-# sxb), so this keeps bellman throughout, the backup every stage was tuned
-# with. tesauro, not tesauro+derived: without gnubg's contact features a
+# tesauro, not tesauro+derived: without gnubg's contact features a
 # position costs a fraction as much to encode.
 #
 # The backups go as schedule256's sxb arm: sampled, then sextet, then
@@ -21,9 +18,17 @@
 # threads, for about the same money. 16 threads is no faster, and slower
 # for sextet.
 #
+# The first launch diverged three times in the cubeless stage, at 2.45M,
+# 3.1M and 4.5M games: with gammons the largest steps grew to about 6, past
+# the 2 at which an update overshoots, and a run of them blew up. dmp, at
+# 0.003, never passed 2.6 and improved all the way. So cubeless and the cube
+# stages train at 0.001, which divides every step by 3; cubeless goes on from
+# its last checkpoint, 4.5M games, at that rate. stages.sh now halves a
+# stage's alpha and resumes on its own if it diverges again.
+#
 #   tools/sky/stages-launch.sh jobs/sky/money256.sh
 #
-# The money net is s3://fern-runs/money256/c2/money/6500000.net. c1 was a
+# The money net is s3://fern-runs/money256/c2/money/5500000.net. c1 was a
 # bellman-only start, cancelled.
 EXP=money256
 RUN=c2
@@ -33,7 +38,7 @@ ACTIVATION=relu
 ENCODING=tesauro
 NOCUBE=sampled/3650000,sextet/1700000,bellman/250000
 CUBE=sampled/2950000,sextet/2300000,bellman/250000
-STAGES="dmp:dmp:$NOCUBE cubeless:cubeless:$NOCUBE cubeful:cubeful:$CUBE money:jacoby:$CUBE"
+STAGES="dmp:dmp:$NOCUBE:0.003 cubeless:cubeless:$NOCUBE:0.001 cubeful:cubeful:$CUBE:0.001 money:jacoby:$CUBE:0.001"
 SEED=2030
 ALPHA=0.003
 THREADS=8

@@ -19,9 +19,12 @@
 #              fern's curriculum, so each stage's rules must be at least as
 #              rich as the one before's. phases is backup/games,... : the
 #              games each backup trains in turn, multiples of EVERY; a bare
-#              number is bellman alone
+#              number is bellman alone. A fourth field, name:rules:phases:
+#              alpha, gives the stage its own alpha
 #   SEED       the first stage's seed; stage i's is SEED + i
-#   ALPHA, THREADS, EVERY   fern's alpha, threads and checkpoint-every
+#   ALPHA, THREADS, EVERY   fern's alpha, threads and checkpoint-every;
+#              ALPHA is for stages that give none
+#   HALVINGS   how many times a stage may halve its alpha (default 3)
 #
 # Stage <name> is the fern run $RUN/<name>, with config.json and the
 # checkpoints. A phase is done when the checkpoint at its end is there, and
@@ -33,6 +36,11 @@
 # A VM taken away loses what it trained since its stage's last checkpoint
 # that was copied up: the run is copied up every 5 minutes, and fern
 # checkpoints every EVERY games.
+#
+# A stage whose training diverges resumes from its last checkpoint at half
+# its alpha, up to HALVINGS times. Its alpha is kept in <stage>.alpha, so a
+# new VM goes on at the alpha the last one reached, and every phase's
+# resume writes it into config.json.
 set -eu
 
 : "${EXP:?}" "${RUN:?}" "${STAGES:?}" "${SEED:?}"
@@ -42,11 +50,12 @@ ACTIVATION=${ACTIVATION:-relu}
 ENCODING=${ENCODING:-tesauro}
 BUCKET=${BUCKET:-s3://fern-runs}
 ALPHA=${ALPHA:-0.003}
+HALVINGS=${HALVINGS:-3}
 THREADS=${THREADS:-4}
 EVERY=${EVERY:-50000}
 REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-stages}/$RUN
-FERN=$PWD/build/fern
+FERN=${FERN:-$PWD/build/fern}
 CPUS=$(nproc --all 2>/dev/null || sysctl -n hw.ncpu)
 
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -85,12 +94,15 @@ phases() {
     done
 }
 
-# config.json with this phase's backup and episodes. fern writes "backup"
-# only when it is not bellman, last, and resume takes both from the file.
+# config.json with this phase's backup, episodes and alpha. fern writes
+# "backup" only when it is not bellman, last, and resume takes all three
+# from the file.
 set_phase() {
-    awk -v b="$2" -v e="$3" '
+    awk -v b="$2" -v e="$3" -v a="$4" '
         /"backup":/ { next }
-        { sub(/"episodes": [0-9]+,/, "\"episodes\": " e ","); line[n++] = $0 }
+        { sub(/"episodes": [0-9]+,/, "\"episodes\": " e ",")
+          sub(/"alpha": .*,$/, "\"alpha\": " a ",")
+          line[n++] = $0 }
         END {
             for (i = 0; i < n - 1; i++) {
                 l = line[i]
@@ -110,9 +122,10 @@ set_phase() {
 
 # Check the stages before anything runs.
 for s in $STAGES; do
-    IFS=: read -r name rules spec <<EOF
+    IFS=: read -r name rules spec salpha <<EOF
 $s
 EOF
+    case ${salpha:-$ALPHA} in '' | *[!0-9.]* | *.*.*) say "bad alpha in $s"; exit 2 ;; esac
     case $name in '' | *[!a-z0-9-]*) say "bad stage name in $s"; exit 2 ;; esac
     rules_settings "$rules" > /dev/null || { say "bad rules in $s"; exit 2; }
     phases "$spec" > /dev/null ||
@@ -139,24 +152,28 @@ if [ -n "$FROM" ]; then
 fi
 i=0
 for s in $STAGES; do
-    IFS=: read -r name rules spec <<EOF
+    IFS=: read -r name rules spec salpha <<EOF
 $s
 EOF
     R=$D/$name
+    [ -f "$D/$name.alpha" ] || echo "${salpha:-$ALPHA}" > "$D/$name.alpha"
+    [ -f "$D/$name.halvings" ] || echo 0 > "$D/$name.halvings"
     phases "$spec" > "$D/phases.tmp"
     while read -r backup games; do
         if [ -f "$R/$games.net" ]; then
             say "$name: $backup to $games games: done"
             continue
         fi
+        while :; do
+        alpha=$(cat "$D/$name.alpha")
         if [ -f "$R/config.json" ]; then
-            say "$name: $backup to $games games: resuming"
-            set_phase "$R" "$backup" "$games"
+            say "$name: $backup to $games games at alpha $alpha: resuming"
+            set_phase "$R" "$backup" "$games" "$alpha"
             printf 'set threads %s\nresume %s\n' "$THREADS" "$R" > "$D/next.tmp"
         else
             # A stage with no config.json never started: start it afresh.
             rm -rf "$R"
-            say "$name: $rules, $backup to $games games"
+            say "$name: $rules, $backup to $games games at alpha $alpha"
             {
                 if [ -n "$from" ]; then
                     echo "load weights $from"
@@ -166,7 +183,7 @@ EOF
                     echo "set encoding $ENCODING"
                 fi
                 rules_settings "$rules"
-                echo "set alpha $ALPHA"
+                echo "set alpha $alpha"
                 echo "set backup $backup"
                 echo "set episodes $games"
                 echo "set checkpoint-every $EVERY"
@@ -184,6 +201,23 @@ EOF
         "$FERN" "$D/next.tmp" >> "$D/train.log" 2>&1 < /dev/null || status=$?
         kill "$ticker" 2>/dev/null || :
         wait "$ticker" 2>/dev/null || :
+        # Diverged: back to the last checkpoint, which train wrote before
+        # the first game too, at half the alpha.
+        if [ "$status" -ne 0 ] && tail -n 5 "$D/train.log" | grep -q 'training diverged'; then
+            h=$(cat "$D/$name.halvings")
+            if [ "$h" -ge "$HALVINGS" ]; then
+                sync_up
+                say "$name: diverged at alpha $alpha after $h halvings; giving up"
+                exit 1
+            fi
+            awk -v a="$alpha" 'BEGIN { printf "%g\n", a / 2 }' > "$D/$name.alpha"
+            echo $((h + 1)) > "$D/$name.halvings"
+            say "$name: diverged at alpha $alpha; going on from the last checkpoint at $(cat "$D/$name.alpha")"
+            sync_up
+            continue
+        fi
+        break
+        done
         sync_up
         # A run already at its games says so and writes nothing: the
         # phase's last checkpoint was lost, but latest.net holds it. Keep it

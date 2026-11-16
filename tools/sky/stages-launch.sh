@@ -42,4 +42,5 @@ sky jobs launch -y -d -n "fern-$EXP-$RUN" tools/sky/stages.yaml \
     --env ENCODING="$ENCODING" \
     --env STAGES="$STAGES" --env SEED="$SEED" --env ALPHA="$ALPHA" \
     --env THREADS="$THREADS" --env EVERY="$EVERY" --env COMMIT="$COMMIT" \
+    --env HALVINGS="${HALVINGS:-3}" \
     < /dev/null

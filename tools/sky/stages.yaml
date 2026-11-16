@@ -29,6 +29,7 @@ envs:
   ALPHA: "0.003"
   THREADS: "4"
   EVERY: "50000"
+  HALVINGS: "3"
   COMMIT: ""
 
 setup: |
