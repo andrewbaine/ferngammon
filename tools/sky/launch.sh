@@ -42,7 +42,7 @@ echo "$RUNS" | while read -r name seed phases; do
     arm=${name%-s*}
     how=off
     for t in $BEAROFF_TRAINING; do
-        [ "${t%%:*}" = "$arm" ] && how=${t#*:}
+        if [ "${t%%:*}" = "$arm" ]; then how=${t#*:}; fi
     done
     echo "launching $EXP/$name: seed $seed, $phases${BEAROFF:+, bearoff $how}"
     sky jobs launch -y -d -n "fern-$EXP-$name" tools/sky/arm.yaml \
