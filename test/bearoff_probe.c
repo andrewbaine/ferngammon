@@ -21,7 +21,13 @@
  * trained and decides the cube by the database and its 1-ply backups.
  *
  * Output is one "key value" line a measure. Pages are the system's. A
- * lookup touches the page of the first and of the last byte of its pair. */
+ * lookup touches the page of the first and of the last byte of its pair.
+ *
+ * In the through games it also counts the plies in races, positions with
+ * no contact, by how far the farther side's farthest checker is and how
+ * many checkers it has: how often a race lies beyond the database, as
+ * one with a straggler on the 8-point does, which says what a second
+ * database or a one-sided one would add. */
 #define _POSIX_C_SOURCE 200809L
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE
@@ -231,6 +237,12 @@ typedef struct {
     long distinct_fast, distinct_slow;
     long curve_games[8], curve_fast[8], curve_slow[8];
     int ncurve;
+    /* Plies in races by the farther side's farthest point, 1 to 24, and
+     * by whether both sides have at most 15, 14 and so on checkers left:
+     * race[point][c] counts those with the most checkers on a side at
+     * most c. */
+    long race[BAR + 1][CHECKERS + 1];
+    long race_plies, covered_plies;
 } Stats;
 
 typedef struct {
@@ -379,6 +391,28 @@ static void workload(const Bearoff *b, const Net *net, bool stop, long games,
                 }
             }
             st->plies++;
+            /* A race: every checker of the mover's below every checker of
+             * the opponent's, so they never meet again. */
+            int top = 0, bottom = BAR, most = 0, mine = 0, theirs = 0;
+            for (int i = 0; i <= BAR; i++) {
+                if (t.checkers[i] > 0) {
+                    top = i;
+                    mine += t.checkers[i];
+                } else if (t.checkers[i] < 0) {
+                    if (bottom == BAR)
+                        bottom = i;
+                    theirs -= t.checkers[i];
+                }
+            }
+            if (top < bottom && t.checkers[BAR] == 0 &&
+                t.checkers[OPP_BAR] == 0) {
+                int far = top > BAR - bottom ? top : BAR - bottom;
+                most = mine > theirs ? mine : theirs;
+                for (int c = most; c <= CHECKERS; c++)
+                    st->race[far][c]++;
+                st->race_plies++;
+                st->covered_plies += bearoff_index(b, &t) >= 0;
+            }
             pg.nply = 0;
             long hits_before = st->hits;
             expand(&t, e);
@@ -453,6 +487,32 @@ static void workload(const Bearoff *b, const Net *net, bool stop, long games,
 static void report(const char *mode, const Bearoff *b, const Stats *st) {
     double mb = (double)page_size / 1e6;
     printf("%s.games %ld\n", mode, st->games);
+    if (st->race_plies > 0 && !strcmp(mode, "through")) {
+        printf("%s.race-plies %ld of %ld plies (%.1f%%), covered %ld "
+               "(%.1f%% of race plies)\n", mode, st->race_plies, st->plies,
+               100.0 * (double)st->race_plies / (double)st->plies,
+               st->covered_plies,
+               100.0 * (double)st->covered_plies / (double)st->race_plies);
+        /* The share of race plies a database of c checkers on P points
+         * would cover, for P up to 12 and c 15, 12, 9, 6. */
+        static const int CS[] = {15, 12, 9, 6};
+        for (int k = 0; k < 4; k++) {
+            printf("%s.race-share-within C=%-2d", mode, CS[k]);
+            long sum = 0;
+            for (int p = 1; p <= 12; p++) {
+                sum += st->race[p][CS[k]];
+                if (p >= 6)
+                    printf("  P=%d %.1f%%", p,
+                           100.0 * (double)sum / (double)st->race_plies);
+            }
+            printf("\n");
+        }
+        long beyond = 0;
+        for (int p = 13; p <= BAR; p++)
+            beyond += st->race[p][CHECKERS];
+        printf("%s.race-share-beyond P=12 %.1f%%\n", mode,
+               100.0 * (double)beyond / (double)st->race_plies);
+    }
     printf("%s.games-reaching-database %ld\n", mode, st->covered_games);
     printf("%s.first-covered-in-slow-part %ld\n", mode, st->entry_slow);
     printf("%s.plies %ld (%.1f a game)\n", mode, st->plies,
