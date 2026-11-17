@@ -52,24 +52,29 @@
 # the bucket, for an experiment under other rules than cubeless. -b names a
 # bearoff database, a local file, which every match loads, so both sides
 # play its races exactly, as they would in use: a net that needs one
-# cannot play without it.
+# cannot play without it. -a plays every match without a database and
+# with set bearoff requirement off, so a net trained to need one plays
+# alone: what it loses so.
 set -eu
 
 games=16000
 step=1.5
 refkey=reference/tes128-1000000.net
 db=
-while getopts n:s:r:b: opt; do
+alone=
+while getopts n:s:r:b:a opt; do
     case $opt in
     n) games=$OPTARG ;;
     s) step=$OPTARG ;;
     r) refkey=$OPTARG ;;
     b) db=$OPTARG ;;
+    a) alone=1 ;;
     *) exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
-[ $# -eq 3 ] || { echo "usage: tools/sky/compare.sh [-n games] [-s step] [-r reference] [-b bearoff] <exp> <a> <b>" >&2; exit 2; }
+[ $# -eq 3 ] || { echo "usage: tools/sky/compare.sh [-n games] [-s step] [-r reference] [-b bearoff | -a] <exp> <a> <b>" >&2; exit 2; }
+[ -z "$alone" ] || [ -z "$db" ] || { echo "-a and -b exclude each other" >&2; exit 2; }
 [ -z "$db" ] || [ -f "$db" ] || { echo "$db: no such file" >&2; exit 1; }
 exp=$1
 a=$2
@@ -116,6 +121,7 @@ at() {
 # SEED when not given.
 play() {
     { [ -z "$db" ] || echo "load bearoff $db"
+      [ -z "$alone" ] || echo "set bearoff requirement off"
       printf 'set seed %s\nset threads %s\nmatch %s %s %s\n' \
         "${3:-$SEED}" "$threads" "$1" "$2" "$games"; } | "$FERN" |
         sed -n 's/.* ppg \([-+0-9.]*\)  se \([0-9.]*\) .*/\1 \2/p'
