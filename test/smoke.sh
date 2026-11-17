@@ -489,6 +489,15 @@ grep -q "^you refuses the cube and gives up 1 point.$" "$dir/game7"
 grep -q "^you doubles.$" "$dir/game7"
 grep -q "^fern refuses the cube and gives up 1 point.$" "$dir/game7"
 grep -q "^The score (after 2 games) is: fern 1, you 1 " "$dir/game7"
+# The same with single letters: d drops when doubled and doubles on roll;
+# then t takes and r rolls. The same won race as above.
+printf 'load weights %s/9.net\nload bearoff %s/won.db\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nset turn 0\nset board GAAAMAAAAAAAAA\nplay\nd\nset turn 1\nset board GAAAMAAAAAAAAA\nd\nnew game\nset turn 0\nset board GAAAMAAAAAAAAA\nplay\nt\nset turn 1\nr\nshow dice\n' "$run" "$dir" |
+    $fern > "$dir/game8"
+grep -q "^you refuses the cube and gives up 1 point.$" "$dir/game8"
+grep -q "^you doubles.$" "$dir/game8"
+grep -q "^fern refuses the cube and gives up 1 point.$" "$dir/game8"
+grep -q "^you accepts the cube at 2.$" "$dir/game8"
+grep -q "^you has rolled [1-6] and [1-6].$" "$dir/game8"
 # Refusals of move, set board, set turn, hint and the cube without it.
 printf 'set board x\nset turn 1\nset seed 4\nset player 1 name you\nnew game\nmove\nmove 24/1\nset board\nset board x\nset board AAAAAAAAAAAAAA\nset turn\nset turn nobody\nshow turn\nhint 0\nhint 1 2\ndouble\nset cube value 2\nshow cube\n' |
     $fern > "$dir/game8"

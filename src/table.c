@@ -1170,6 +1170,17 @@ const char *table_command(Table *t, char **words, int n) {
     char **rest = words + 1;
     int m = n - 1;
 
+    /* Single letters for the turn. d is double on roll and drop when
+     * doubled: each is legal only where the other is not. */
+    if (strcmp(cmd, "d") == 0 && t->phase == DOUBLED)
+        cmd = "drop";
+    else if (strcmp(cmd, "d") == 0)
+        cmd = "double";
+    else if (strcmp(cmd, "r") == 0)
+        cmd = "roll";
+    else if (strcmp(cmd, "t") == 0)
+        cmd = "take";
+
     if (strcmp(cmd, "roll") == 0)
         return m == 0 ? cmd_roll(t) : "usage: roll";
     if (strcmp(cmd, "move") == 0)
