@@ -228,7 +228,7 @@ worth nothing until the cube is turned, which is the whole of the rule.
 
 ## The net
 
-The input is the sibling project speedy's `tesauro` encoding, followed by 6
+The input is the sibling project speedy's `tesauro` encoding, followed by 5
 inputs for the cube's position: 196 features, a Tesauro-style block of 8 per
 point, the two bars, then each side's borne-off count / 15, as speedy's
 `TesauroEncoder` has them (`src/encode.c`). `set encoding tesauro` names it;
@@ -539,6 +539,12 @@ no checkpoints, so a VM taken away starts it again.
 
 A checkpoint is a small header (rules, layer sizes, encoding, games trained) and the
 weights as plain floats, written to a temporary file and renamed into place.
+The cube's five inputs are one-hot: centered or the mover's, each with or
+without a double available this turn, and the opponent's, when the mover
+can never double. Version 3 checkpoints (`fernnet3`) had a sixth, the
+opponent's cube with a double available, which no position has; they load
+with it dropped and keep their hash, and are saved as version 4
+(`fernnet4`).
 The float order does not depend on `NET_LANES`, so a checkpoint from an AVX2
 build loads on an AVX-512 or arm64 one. Resuming continues the game count;
 the dice differ from an uninterrupted run, which is fine for training.

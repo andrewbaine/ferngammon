@@ -379,12 +379,14 @@ const char *net_deepen(const Net *n, int after, Net **out) {
     return NULL;
 }
 
-/* Version 3 added the encoding. A version 2 file, and a version 3 one with
- * encoding 0, is a net of the retired table encoding; encoding 1 is the
+/* Version 3 added the encoding. A version 2 file, and a version 3 or 4 one
+ * with encoding 0, is a net of the retired table encoding; encoding 1 is the
  * retired tesauro+derived. Both are refused. requires holds the net's
  * bearoff requirement, checkers in the low byte and points in the next, in
  * what was reserved and always written 0: a checkpoint from before it has
- * no requirement. */
+ * no requirement. Version 4 has the same header and five cube inputs where
+ * version 3 had six: a version 3 file loads with its sixth, which no state
+ * used, dropped. Files are written as version 4. */
 typedef struct {
     char magic[8];
     uint32_t rules, layers;
@@ -397,7 +399,9 @@ typedef struct {
 
 enum { NET_HEADER_V2_SIZE = offsetof(NetHeader, encoding) };
 
-static const char NET_MAGIC[8] = "fernnet3";
+static const char NET_MAGIC[8] = "fernnet4";
+static const char NET_MAGIC_V3[8] = "fernnet3";
+enum { NET_CUBE_INPUTS_V3 = 6 };
 
 static bool finite_weights(const Net *n) {
     for (size_t i = 0; i < n->nfloats; i++)
@@ -454,10 +458,11 @@ Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash) {
     NetHeader h = {0};
     NetShape shape = {0};
     Net *n = NULL;
-    bool ok = fread(&h, NET_HEADER_V2_SIZE, 1, f) == 1 &&
-              memcmp(h.magic, NET_MAGIC, sizeof h.magic) == 0 &&
-              fread((char *)&h + NET_HEADER_V2_SIZE,
-                    sizeof h - NET_HEADER_V2_SIZE, 1, f) == 1;
+    bool ok = fread(&h, NET_HEADER_V2_SIZE, 1, f) == 1;
+    bool v3 = ok && memcmp(h.magic, NET_MAGIC_V3, sizeof h.magic) == 0;
+    ok = ok && (v3 || memcmp(h.magic, NET_MAGIC, sizeof h.magic) == 0) &&
+         fread((char *)&h + NET_HEADER_V2_SIZE,
+               sizeof h - NET_HEADER_V2_SIZE, 1, f) == 1;
     if (ok && (h.encoding == ENC_RETIRED_TABLE ||
                h.encoding == ENC_RETIRED_TPD)) {
         fclose(f);
@@ -479,11 +484,32 @@ Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash) {
         }
         ok = shape_check(&shape) == NULL;
     }
+    /* The hash is of the bytes read, not of a second opening of a path
+     * which a training process may already have replaced with newer
+     * weights, and of the file as it is: a version 3 file keeps its hash. */
+    uint64_t h64 = hash_fnv1a(HASH_FNV_OFFSET, &h, sizeof h);
     if (ok) {
         n = net_alloc((Rules)h.rules, &shape);
         n->requires = req;
-        ok = fread(n->blob, sizeof(float), n->nfloats, f) == n->nfloats &&
+        size_t width = (size_t)shape.width[0];
+        /* A version 3 file's extra row sits at the end of the input
+         * layer's table: read the table and that row, then the rest. */
+        size_t head = (size_t)net_input_rows(&shape) * width;
+        size_t extra = v3 ? (NET_CUBE_INPUTS_V3 - NET_CUBE_INPUTS) * width : 0;
+        float *dropped = extra ? alloc_aligned(extra * sizeof(float)) : NULL;
+        ok = fread(n->blob, sizeof(float), head, f) == head &&
+             (extra == 0 || fread(dropped, sizeof(float), extra, f) == extra) &&
+             fread(n->blob + head, sizeof(float), n->nfloats - head, f) ==
+                 n->nfloats - head &&
              fgetc(f) == EOF && !ferror(f) && finite_weights(n);
+        if (ok) {
+            h64 = hash_fnv1a(h64, n->blob, head * sizeof(float));
+            if (extra > 0)
+                h64 = hash_fnv1a(h64, dropped, extra * sizeof(float));
+            h64 = hash_fnv1a(h64, n->blob + head,
+                             (n->nfloats - head) * sizeof(float));
+        }
+        free(dropped);
     }
     fclose(f);
     if (!ok) {
@@ -493,12 +519,8 @@ Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash) {
     }
     if (games != NULL)
         *games = h.games;
-    if (hash != NULL) {
-        /* These are the bytes read, not a second opening of a path which
-         * a training process may already have replaced with newer weights. */
-        *hash = hash_fnv1a(HASH_FNV_OFFSET, &h, sizeof h);
-        *hash = hash_fnv1a(*hash, n->blob, n->nfloats * sizeof(float));
-    }
+    if (hash != NULL)
+        *hash = h64;
     return n;
 }
 
@@ -561,8 +583,10 @@ static inline float sum_lanes(NetVec v) {
     return sum;
 }
 
-/* The cube as the player on turn sees it. Six inputs occur: centered, own or
- * the opponent's, each with or without a double available this turn. */
+/* The cube as the player on turn sees it. Five inputs occur: centered or
+ * their own, each with or without a double available this turn, and the
+ * opponent's, with which they can never double. Version 3 checkpoints had a
+ * sixth for that, which no state used. */
 static inline int cube_input(const GameState *s) {
     int position = s->cube == CUBE_CENTERED ? 0 : s->cube == s->turn ? 1 : 2;
     return 2 * position + s->can_double;
@@ -579,8 +603,7 @@ void net_set_rules(Net *n, Rules rules) {
          * until training finds one. */
         GameState s = state_next(&(GameState){.cube = CUBE_CENTERED});
         int seen = cube_input(&s);
-        for (int i = 0; i < NET_CUBE_INPUTS; i++)
-            if (i / 2 != 0)
+        for (int i = 2; i < NET_CUBE_INPUTS; i++)
                 memcpy(cube + (size_t)i * width, cube + (size_t)seen * width,
                        width * sizeof *cube);
     }

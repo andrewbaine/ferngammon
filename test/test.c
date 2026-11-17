@@ -704,16 +704,20 @@ static void test_golden(void) {
 
 /* The change an update makes to a weight is alpha * delta * slope, so the slope
  * can be compared with a numerical one. */
-static void check_slope(Net *n, const GameState *s, float *weight) {
-    float saved = *weight, eps = 1e-3f; /* small, to not cross a ReLU kink */
-
+static float numeric_slope(Net *n, const GameState *s, float *weight,
+                           float eps) {
+    float saved = *weight;
     *weight = saved + eps;
     float up = net_value(n, s);
     *weight = saved - eps;
     float down = net_value(n, s);
     *weight = saved;
+    return (up - down) / (2 * eps);
+}
 
-    float numeric = (up - down) / (2 * eps);
+static void check_slope(Net *n, const GameState *s, float *weight) {
+    float saved = *weight;
+    float numeric = numeric_slope(n, s, weight, 1e-3f);
     Net *copy = net_new(0, CUBELESS, &n->shape);
     memcpy(copy->blob, n->blob, n->nfloats * sizeof(float));
 
@@ -726,7 +730,13 @@ static void check_slope(Net *n, const GameState *s, float *weight) {
 
     /* Deep in the net the slopes are small, so the tolerance is relative,
      * with an allowance for the rounding in the finite difference. */
+    /* A finite difference that crosses a ReLU kink is wrong; a smaller step
+     * crosses one less often, at the cost of more rounding. */
     float error = fabsf(slope - numeric);
+    if (!(error < 1e-4f + 0.02f * fabsf(numeric))) {
+        numeric = numeric_slope(n, s, weight, 1e-4f);
+        error = fabsf(slope - numeric);
+    }
     CHECK(error < 1e-4f + 0.02f * fabsf(numeric));
 }
 
@@ -1638,6 +1648,41 @@ static void test_net_file(void) {
         net_free(back);
     }
 
+    /* A version 3 file has a sixth cube input, which no state used, after
+     * the five: it loads as the same net with that row dropped, its hash
+     * still that of its bytes, and saves as version 4. */
+    {
+        FILE *in = fopen(path, "rb");
+        char *v4 = malloc(1 << 20);
+        size_t len = fread(v4, 1, 1 << 20, in);
+        fclose(in);
+        size_t header = len - n->nfloats * sizeof(float);
+        size_t row = (size_t)shape.width[0] * sizeof(float);
+        size_t table = (size_t)net_input_rows(&shape) * row;
+        CHECK(memcmp(v4, "fernnet4", 8) == 0);
+        CHECK(net_input_rows(&shape) == TESAURO_FEATURES + 5);
+        FILE *out = fopen(path, "wb");
+        fwrite("fernnet3", 1, 8, out);
+        fwrite(v4 + 8, 1, header - 8 + table, out);
+        for (size_t i = 0; i < row / sizeof(float); i++) {
+            float unused = 0.5f + (float)i;
+            fwrite(&unused, sizeof unused, 1, out);
+        }
+        fwrite(v4 + header + table, 1, len - header - table, out);
+        fclose(out);
+        back = net_load_hashed(path, &games, &hash);
+        CHECK(bench_file_hash(path, &file_hash) && hash == file_hash);
+        CHECK(back != NULL && games == 1234 && net_equal(back, n));
+        CHECK(back != NULL && net_save(back, path, 1234));
+        in = fopen(path, "rb");
+        char *again = malloc(1 << 20);
+        CHECK(fread(again, 1, 1 << 20, in) == len && memcmp(again, v4, len) == 0);
+        fclose(in);
+        net_free(back);
+        free(again);
+        free(v4);
+    }
+
     /* Broken dimensions must be rejected before adding or allocating. */
     NetShape bad = shape;
     bad.width[0] = INT_MAX - 15;
@@ -1670,28 +1715,28 @@ static void test_net_file(void) {
 
     /* A net of the retired table encoding is refused: a version 2 file,
      * which is the same header without its last 8 bytes, is not a
-     * checkpoint, and a version 3 one with encoding 0 is a retired one. */
+     * checkpoint, and a version 4 one with encoding 0 is a retired one. */
     {
         FILE *in = fopen(path, "rb");
         char *bytes = malloc(1 << 20);
         size_t len = fread(bytes, 1, 1 << 20, in);
         fclose(in);
         size_t v2 = 8 + 4 + 4 + 4 * NET_MAX_LAYERS * 2 + 8; /* up to games */
-        char *v3 = malloc(len);
-        memcpy(v3, bytes, len);
+        char *v4 = malloc(len);
+        memcpy(v4, bytes, len);
         memcpy(bytes, "fernnet2", 8);
         FILE *out = fopen(path, "wb");
         fwrite(bytes, 1, v2, out);
         fwrite(bytes + v2 + 8, 1, len - v2 - 8, out);
         fclose(out);
         CHECK(net_load(path, &games) == NULL && errno == EINVAL);
-        memset(v3 + v2, 0, 4);
+        memset(v4 + v2, 0, 4);
         out = fopen(path, "wb");
-        fwrite(v3, 1, len, out);
+        fwrite(v4, 1, len, out);
         fclose(out);
         CHECK(net_load(path, &games) == NULL && errno == ENOTSUP);
         free(bytes);
-        free(v3);
+        free(v4);
     }
 
     /* A file of the wrong shape or with trailing bytes is refused. */

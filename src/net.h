@@ -11,7 +11,7 @@
  *   V(s) <- sum over rolls of w * max over the roll's plays of -V(successor)
  *
  * The input is speedy's tesauro encoding (encode.h), 196 features of the
- * points, bars and borne-off counts, followed by the cube's position as 6
+ * points, bars and borne-off counts, followed by the cube's position as 5
  * more. The first layer is a dense layer over the
  * features that are not zero. Then dense layers, each with its own
  * activation, and one linear output:
@@ -39,7 +39,7 @@ enum {
     NET_MAX_LAYERS = 8,            /* hidden layers */
     NET_MAX_UNITS = 4096,          /* hidden units in all */
     NET_WIDTH_STEP = 16,           /* widths are multiples of this */
-    NET_CUBE_INPUTS = 6,           /* the cube's position, one-hot */
+    NET_CUBE_INPUTS = 5,           /* the cube's position, one-hot */
     NET_GATHER_MAX = TESAURO_ACTIVE_MAX + 1 /* input rows a state selects, at most */
 };
 
@@ -144,9 +144,9 @@ bool net_requirement_met(NetRequirement r, int checkers, int points);
 
 /* Puts n under other rules, so that a run can start from a net trained under
  * simpler ones. Its bearoff requirement is cleared: it was for a database
- * of the old rules. Without the cube it is always centered, and the four
+ * of the old rules. Without the cube it is always centered, and the three
  * inputs of an owned cube keep their random weights. When the new rules have
- * the cube, those four get the weights of the centered cube with a double
+ * the cube, those three get the weights of the centered cube with a double
  * available, so at first who owns the cube changes nothing. */
 void net_set_rules(Net *n, Rules rules);
 
