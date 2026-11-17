@@ -1679,8 +1679,16 @@ static const char *cmd_new(Session *s, bool session) {
     const char *err = rules_of(s, &rules);
     if (err != NULL)
         return err;
-    if (s->net != NULL && s->net->rules != rules)
-        return "the loaded net was trained under other rules";
+    if (s->net != NULL && s->net->rules != rules) {
+        /* Name both, so the fix is plain: the net's rules or another net. */
+        static char msg[160];
+        snprintf(msg, sizeof msg,
+                 "the loaded net was trained under other rules (%s, not "
+                 "%s): set the rules to match, or load a %s net",
+                 rules_name(s->net->rules), rules_name(rules),
+                 rules_name(rules));
+        return msg;
+    }
     err = bearoff_agrees(s->bearoff, rules, "the new game");
     if (err == NULL && s->net != NULL)
         err = requirement_met(s, s->net, "the loaded net");

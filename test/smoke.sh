@@ -192,7 +192,7 @@ grep -q "^    1. Cubeless 0-ply  *.*Eq.: [-+]" "$dir/game2"
 grep -q "^    3. Cubeless 0-ply  *.*Eq.: [-+][0-9.]* ([-+]" "$dir/game2"
 not grep -q "^    4\." "$dir/game2"
 if printf 'load weights %s/tes2/latest.net\nset cube use on\nset jacoby on\nnew game\n' "$dir" | $fern > /dev/null 2> "$dir/err15"; then echo "expected a rules mismatch"; exit 1; fi
-grep -q "^${ts}line 4: the loaded net was trained under other rules" "$dir/err15"
+grep -q "^${ts}line 4: the loaded net was trained under other rules (cubeless, not jacoby)" "$dir/err15"
 grep -q '"encoding": "tesauro"' "$dir/tes2/config.json"
 # The curriculum: a cubeless net starts a cubeful run, counted from 0, and
 # the config says where it came from. A dmp net cannot start from it.
