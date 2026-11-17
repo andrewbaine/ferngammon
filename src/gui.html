@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ferngammon</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2b2b2b; }
+  body { display: flex; align-items: center; justify-content: center; }
+  svg { width: 96vw; height: 96vh; }
+</style>
+</head>
+<body>
+<svg id="board" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet"
+     xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+"use strict";
+// The board as gnubg draws it: X at the bottom with its home on the right,
+// O at the top. The position comes from the server with the checkers from
+// X's side: checkers[1..24] are X's points, positive for X and negative for
+// O, checkers[25] is X's bar and checkers[0] O's.
+const SVG = "http://www.w3.org/2000/svg";
+const W = 1000, H = 760;
+const FRAME = 30;                 // the wood around the playing area
+const TRAY = 70;                  // the bear-off trays, on the right
+const BAR = 60;
+const PLAY_W = W - 2 * FRAME - TRAY - FRAME;   // both halves and the bar
+const POINT_W = (PLAY_W - BAR) / 12;
+const TOP = FRAME, BOTTOM = H - FRAME;
+const POINT_H = (BOTTOM - TOP) * 0.42;
+const R = POINT_W * 0.46;         // checker radius
+const STACK = 5;                  // checkers drawn before they overlap
+
+const COLOURS = {
+  frame: "#5a3a22", felt: "#1f5a3a", bar: "#4a2f1b",
+  dark: "#a2462e", light: "#e6d3a3",
+  x: "#f4f1e8", xEdge: "#9a9488", o: "#2a2a2a", oEdge: "#000",
+  tray: "#3d2817", label: "#e6d3a3"
+};
+
+function el(name, attrs, parent) {
+  const e = document.createElementNS(SVG, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// The left edge of X's point p, 1 to 24, and whether it hangs from the top.
+function pointX(p) {
+  const left = FRAME;
+  const col = p <= 12 ? 12 - p : p - 13;      // 0..11, left to right
+  return left + col * POINT_W + (col >= 6 ? BAR : 0);
+}
+const barX = FRAME + 6 * POINT_W;
+const trayX = FRAME + PLAY_W + FRAME;
+
+function drawBoard(svg) {
+  el("rect", {x: 0, y: 0, width: W, height: H, rx: 12, fill: COLOURS.frame},
+     svg);
+  el("rect", {x: FRAME, y: TOP, width: PLAY_W, height: BOTTOM - TOP,
+              fill: COLOURS.felt}, svg);
+  el("rect", {x: barX, y: TOP, width: BAR, height: BOTTOM - TOP,
+              fill: COLOURS.bar}, svg);
+  for (const y of [TOP, (TOP + BOTTOM) / 2 + 5])
+    el("rect", {x: trayX, y: y, width: TRAY, height: (BOTTOM - TOP) / 2 - 5,
+                fill: COLOURS.tray}, svg);
+  for (let p = 1; p <= 24; p++) {
+    const x = pointX(p), top = p > 12;
+    const base = top ? TOP : BOTTOM, tip = top ? TOP + POINT_H
+                                               : BOTTOM - POINT_H;
+    el("polygon", {
+      points: `${x},${base} ${x + POINT_W},${base} ${x + POINT_W / 2},${tip}`,
+      fill: p % 2 ? COLOURS.dark : COLOURS.light
+    }, svg);
+    el("text", {
+      x: x + POINT_W / 2, y: top ? TOP - 9 : BOTTOM + 21,
+      "text-anchor": "middle", "font-family": "sans-serif",
+      "font-size": 15, fill: COLOURS.label
+    }, svg).textContent = p;
+  }
+}
+
+function checker(svg, cx, cy, side, count) {
+  el("circle", {cx: cx, cy: cy, r: R,
+                fill: side === "x" ? COLOURS.x : COLOURS.o,
+                stroke: side === "x" ? COLOURS.xEdge : COLOURS.oEdge,
+                "stroke-width": 2}, svg);
+  el("circle", {cx: cx, cy: cy, r: R * 0.7, fill: "none",
+                stroke: side === "x" ? COLOURS.xEdge : "#555",
+                "stroke-width": 1}, svg);
+  if (count)
+    el("text", {x: cx, y: cy + 6, "text-anchor": "middle",
+                "font-family": "sans-serif", "font-size": 18,
+                "font-weight": "bold",
+                fill: side === "x" ? "#000" : "#fff"}, svg).textContent = count;
+}
+
+// A stack of n checkers at cx, growing from y0 in direction dir. Past STACK
+// the last checker carries the count.
+function stack(svg, cx, y0, dir, side, n) {
+  const shown = Math.min(n, STACK);
+  for (let i = 0; i < shown; i++)
+    checker(svg, cx, y0 + dir * (R + 2 * R * i), side,
+            i === shown - 1 && n > STACK ? n : 0);
+}
+
+// Borne-off checkers as thin slabs in the tray, from its outer edge.
+function tray(svg, side, n) {
+  const slab = 13, top = side === "o";
+  for (let i = 0; i < n; i++) {
+    const y = top ? TOP + 4 + i * slab : BOTTOM - 4 - (i + 1) * slab;
+    el("rect", {x: trayX + 8, y: y + 1, width: TRAY - 16, height: slab - 2,
+                rx: 3, fill: side === "x" ? COLOURS.x : COLOURS.o,
+                stroke: side === "x" ? COLOURS.xEdge : "#555"}, svg);
+  }
+}
+
+function drawPosition(svg, pos) {
+  const c = pos.checkers;
+  let x = 0, o = 0;
+  for (let p = 1; p <= 24; p++) {
+    const n = c[p];
+    if (n === 0) continue;
+    const top = p > 12;
+    stack(svg, pointX(p) + POINT_W / 2, top ? TOP : BOTTOM, top ? 1 : -1,
+          n > 0 ? "x" : "o", Math.abs(n));
+  }
+  for (const n of c) n > 0 ? (x += n) : (o -= n);
+  // On the bar, each side's checkers sit in the half they must enter from.
+  const mid = (TOP + BOTTOM) / 2;
+  if (c[25] > 0) stack(svg, barX + BAR / 2, mid + 2 * R, 1, "x", c[25]);
+  if (c[0] < 0) stack(svg, barX + BAR / 2, mid - 2 * R, -1, "o", -c[0]);
+  tray(svg, "x", 15 - x);
+  tray(svg, "o", 15 - o);
+}
+
+async function main() {
+  const svg = document.getElementById("board");
+  drawBoard(svg);
+  const pos = await (await fetch("/position")).json();
+  drawPosition(svg, pos);
+  document.title = "ferngammon " + pos.id;
+}
+main();
+</script>
+</body>
+</html>

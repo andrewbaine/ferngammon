@@ -122,6 +122,7 @@ one cubeful training job.
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
 | `src/encode.*`     | Speedy's tesauro input encoding                       |
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
+| `src/gui.*`        | `gui`: the board as SVG in a browser; `gui.html` is the page |
 | `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
 | `src/bench.*`      | Rollout benchmark files, fernbm 2 (`docs/rollouts.md`) |
 | `src/bearoff.*`    | Bearoff databases: exact values of races of C checkers on P points |
@@ -135,6 +136,7 @@ one cubeful training job.
 | `test/test.c`      | Unit tests, invariants, golden digest                 |
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
+| `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern` |
 | `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
 | `tools/start.sh`   | A worktree for a branch, with pi started inside it    |
 | `tools/land.sh`    | Lands a branch on main and keeps it, after `make test` |

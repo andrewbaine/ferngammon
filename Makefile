@@ -25,7 +25,7 @@ FPFLAGS ?= -ffp-contract=fast -DFERN_FP_CONTRACT_FAST
 TOPS    := $(CURDIR) $(shell pwd -L)
 COMPILE  = $(CCACHE) $(CC) $(CPPFLAGS) $(CFLAGS) $(FPFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
 
-LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/config.c
+LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/config.c src/gui.c
 REF  := test/reference.c
 
 # Line editing and history at the prompt, by libedit, when it is installed:
@@ -115,21 +115,31 @@ build/obj/build-id.h build/asan/build-id.h build/tsan/build-id.h: build/fingerpr
 	@set -e; ./build/fingerprint $(BUILD_SOURCES) < $(dir $@)flags > $@.tmp; \
 	    cmp -s $@.tmp $@ || mv $@.tmp $@; rm -f $@.tmp
 
+# The page the gui serves, carried in the binary as an array.
+build/embed: tools/embed.c
+	@mkdir -p build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic $< -o $@
+
+build/gui-html.h: src/gui.html build/embed
+	./build/embed GUI_HTML < $< > $@.tmp && mv $@.tmp $@
+
+build/obj/src/gui.o build/asan/src/gui.o build/tsan/src/gui.o: build/gui-html.h
+
 build/obj/src/rollout.o: build/obj/build-id.h
 build/asan/src/rollout.o: build/asan/build-id.h
 build/tsan/src/rollout.o: build/tsan/build-id.h
 
 build/obj/%.o: %.c build/obj/flags
 	@mkdir -p $(dir $@)
-	$(COMPILE) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/obj -Isrc -Itest -c $< -o $@
+	$(COMPILE) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/obj -Ibuild -Isrc -Itest -c $< -o $@
 
 build/asan/%.o: %.c build/asan/flags
 	@mkdir -p $(dir $@)
-	$(COMPILE) $(ASAN_FLAGS) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/asan -Isrc -Itest -c $< -o $@
+	$(COMPILE) $(ASAN_FLAGS) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/asan -Ibuild -Isrc -Itest -c $< -o $@
 
 build/tsan/%.o: %.c build/tsan/flags
 	@mkdir -p $(dir $@)
-	$(COMPILE) $(TSAN_FLAGS) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/tsan -Isrc -Itest -c $< -o $@
+	$(COMPILE) $(TSAN_FLAGS) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/tsan -Ibuild -Isrc -Itest -c $< -o $@
 
 GOLDEN := test/data/successors-golden.10-games.jsonl.gz
 

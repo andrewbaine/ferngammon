@@ -92,6 +92,20 @@ await grep -q 'training to 10000000 games' "$dir/exec.out"
 stop_child INT 130
 grep -q 'stopped by signal' "$dir/exec.out"
 
+# gui serves the page and the position until a signal stops it, and the
+# command after it never runs.
+if command -v curl > /dev/null; then
+    printf 'gui 0\nsave weights %s/after-gui.net\n' "$dir" > "$dir/gui.fern"
+    "$fern" "$dir/gui.fern" > "$dir/gui.out" 2> "$dir/gui.err" & child=$!
+    await grep -q 'gui at http://127.0.0.1:[0-9]*/$' "$dir/gui.out"
+    url=$(sed -n 's|.*gui at \(http://[^ ]*\)$|\1|p' "$dir/gui.out")
+    curl -sf "$url" | grep -q '<svg id="board"'
+    curl -sf "${url}position" | grep -q '"id":"4HPwATDgc/ABMA"'
+    test "$(curl -s -o /dev/null -w '%{http_code}' "${url}nope")" = 404
+    stop_child INT 130
+    test ! -e "$dir/after-gui.net"
+fi
+
 # SIGTERM interrupts a blocked read, rather than waiting for another line.
 mkfifo "$dir/input"
 exec 3<> "$dir/input"

@@ -29,6 +29,7 @@
 #include "config.h"
 #include "expand.h"
 #include "game.h"
+#include "gui.h"
 #include "match.h"
 #include "net.h"
 #include "rng.h"
@@ -64,6 +65,9 @@ static const char HELP[] =
     "set cube value <n>             a power of 2\n"
     "set cube owner <player>|centre\n"
     "set player <player> human|fern|name <name>\n"
+    "gui [port]                     the board in a browser, at\n"
+    "                               http://127.0.0.1:<port>/ (default 8086;\n"
+    "                               0 picks a free port), until Ctrl-C\n"
     "\n";
 
 /* The second half, as one literal would pass the length C requires
@@ -2156,6 +2160,11 @@ static const char *run(Session *s, char *line) {
         fputs(HELP_BEAROFF, stdout);
         return NULL;
     }
+    if (strcmp(cmd, "gui") == 0)
+        return n <= 2 && (n == 1 || (parse_long(words[1], 0, &a) &&
+                                     a <= 65535))
+                   ? gui_serve(n == 2 ? (int)a : 8086, &stopping)
+                   : "usage: gui [port], a port is 0..65535";
     if (strcmp(cmd, "new") == 0)
         return n == 2 && (strcmp(words[1], "game") == 0 ||
                           strcmp(words[1], "session") == 0)
