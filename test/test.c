@@ -3361,6 +3361,48 @@ static void test_score(void) {
     CHECK(!score_file(&set, path, games, NULL, &r1, err, sizeof err) &&
           strstr(err, "is not of this benchmark") != NULL);
 
+    /* Two engines decision by decision: the same net differs from itself
+     * by exactly nothing; and against another net, a's mean less b's is
+     * the difference of their means, with an error of its own. */
+    {
+        ScoreBench *bb = score_bench_load(path, NULL, err, sizeof err);
+        CHECK(bb != NULL && score_bench_records(bb) == 5 &&
+              score_bench_rules(bb) == CUBEFUL);
+        set.net = n;
+        set.threads = 2;
+        ScoreRun *ra = score_bench_run(bb, &set, err, sizeof err);
+        ScoreRun *ra2 = score_bench_run(bb, &set, err, sizeof err);
+        Net *other = net_new(67, CUBEFUL, &shape);
+        set.net = other;
+        ScoreRun *rb = score_bench_run(bb, &set, err, sizeof err);
+        set.net = n;
+        CHECK(ra != NULL && ra2 != NULL && rb != NULL);
+        ScoreResult sa, sb;
+        score_run_result(bb, ra, &sa);
+        score_run_result(bb, rb, &sb);
+        CHECK(memcmp(&sa, &r, sizeof sa) == 0); /* as score_file */
+        ScorePair same, pair;
+        score_run_pair(bb, ra, ra2, &same);
+        CHECK(same.kind[SCORE_ALL].loss == 0 && same.kind[SCORE_ALL].se == 0 &&
+              same.differ[SCORE_ALL] == 0);
+        score_run_pair(bb, ra, rb, &pair);
+        for (int k = 0; k < SCORE_KINDS; k++)
+            CHECK(fabs(pair.kind[k].loss -
+                       (sa.kind[k].loss - sb.kind[k].loss)) < 1e-12);
+        CHECK(pair.kind[SCORE_ALL].decisions == 12);
+        score_run_free(ra);
+        score_run_free(ra2);
+        score_run_free(rb);
+        net_free(other);
+        /* Another rules' net is refused. */
+        Net *wrong = net_new(61, DMP, &shape);
+        set.net = wrong;
+        CHECK(score_bench_run(bb, &set, err, sizeof err) == NULL);
+        set.net = n;
+        net_free(wrong);
+        score_bench_free(bb);
+    }
+
     /* A net of other rules is refused, and so is a sample file. */
     Net *dmp = net_new(61, DMP, &shape);
     set.net = dmp;

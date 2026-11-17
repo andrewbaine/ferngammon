@@ -567,6 +567,21 @@ test -s "$dir/m.bm.games"
 printf 'load weights %s/tes2/latest.net\nset threads 2\nscore %s/m.bm %s/d.txt\n' "$dir" "$dir" "$dir" | $fern > "$dir/score1"
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0  (1 games)$" "$dir/score1"
 grep -q "^0 move [A-Za-z0-9+/]\{14\} [0-9.]* [01] 0$" "$dir/d.txt"
+# Paired: a net against itself differs by nothing; and each checkpoint of a
+# run against the one before.
+printf 'set threads 2\nscore %s/m.bm %s/tes2/latest.net %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern > "$dir/score2"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-9.]*  b [0-9.]*  a-b +0.0000 +/- 0.0000  differ 0  missed 0 0  (1 games)$" "$dir/score2"
+mkdir "$dir/run2" && cp "$dir/tes2/latest.net" "$dir/run2/1.net" && cp "$dir/tes2/latest.net" "$dir/run2/2.net"
+printf 'set threads 2\nscore-run %s/m.bm %s/run2\n' "$dir" "$dir" | $fern > "$dir/score3"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: *1  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0$" "$dir/score3"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: *2  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0  vs 1 +0.0000 +/- 0.0000$" "$dir/score3"
+grep -q "^${ts}score $dir/m.bm: 2 checkpoints of $dir/run2  [0-9.]*s$" "$dir/score3"
+if printf 'score %s/m.bm %s/none.net %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern 2> "$dir/err42"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: cannot load $dir/none.net: " "$dir/err42"
+if printf 'score-run %s/m.bm %s/none\n' "$dir" "$dir" | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: $dir/none: No such file" "$dir/err43"
+if printf 'score-run %s/m.bm %s/tes2 0\n' "$dir" "$dir" | $fern 2> "$dir/err44"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: score-run <bench> <dir> \[<every>\]$" "$dir/err44"
 if printf 'load weights %s/cubeful/latest.net\nscore %s/m.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err37"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: the net was trained under cubeful, the benchmark is of cubeless$" "$dir/err37"
 if printf 'load weights %s/tes2/latest.net\nscore %s/s0.bm\n' "$dir" "$dir" | $fern > /dev/null 2> "$dir/err38"; then echo "expected an error"; exit 1; fi

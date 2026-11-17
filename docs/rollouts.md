@@ -923,6 +923,26 @@ mean loss and its standard error, the share where the engine chose the
 rollout's best, and the misses. `<details>` gets a line a scored decision:
 `<record> <kind> <choice> <loss> <best> <miss>`, the record counted from 0.
 
+### Comparing engines
+
+`score <bench> <a.net> <b.net>` scores two nets on the same benchmark and
+gives, for each kind, a's mean loss less b's with the standard error of
+that difference, computed from the per-decision differences, grouped by
+game as the losses are. Most decisions are played alike by two similar nets
+and contribute no difference at all, so the paired error is much smaller
+than either score's own: on 2,040 dmp decisions two neighbouring
+checkpoints scored 0.0055 and 0.0060, each +/- 0.0004, and their paired
+difference was -0.0005 +/- 0.0002. It also says how many decisions the two
+chose differently, and each one's misses.
+
+`score-run <bench> <dir> [<every>]` scores every numbered checkpoint of a
+run, or those at multiples of `every` games and the newest, oldest first,
+each with its paired difference from the one before: a run's progress, and
+where it stopped, in one command.
+
+Both leave the session's net alone and use `set score ply` and the play
+filter, as `score` does.
+
 The loss is per decision, in the rules' units per unit of the cube, so a
 cube decision's loss counts like a move's. gnubg's error rates and
 performance ratings are scaled differently; this is plain equity.
@@ -934,6 +954,8 @@ performance ratings are scaled differently; this is plain equity.
 | `sample <games> <out>`             | self-play with the loaded net          |
 | `rollout <sample> <out> [<i>/<k>]` | rolls out a sample, or one shard of it |
 | `score <bench> [<details>]`        | the loaded net's loss on a benchmark   |
+| `score <bench> <a.net> <b.net>`    | two nets, paired decision by decision  |
+| `score-run <bench> <dir> [<every>]` | a run's checkpoints, each against the one before |
 | `merge <out> <sample> <shard>...`  | joins the shards in sample order; or `merge <out> <sample> <pattern> <k>` |
 
 | setting                                | default | header key               |

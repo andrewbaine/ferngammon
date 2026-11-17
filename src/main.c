@@ -173,6 +173,13 @@ static const char HELP_BENCH[] =
     "set rollout truncate <T>|off   stop each game after T plies, 2 or more,\n"
     "                               and score it by the net (default off)\n"
     "set rollout vr on|off          variance reduction (default on)\n"
+    "score-run <bench> <dir> [<every>]  each numbered checkpoint of a run, or\n"
+    "                               every <every> games of them, on a\n"
+    "                               benchmark, oldest first, each against the\n"
+    "                               one before by the paired difference\n"
+    "score <bench> <a.net> <b.net>  two nets on the same decisions: a's loss\n"
+    "                               less b's, with the error of the paired\n"
+    "                               difference; the session's net is left be\n"
     "score <bench> [<details>]      the equity the loaded net gives up on a\n"
     "                               benchmark, at set score ply, by kind of\n"
     "                               decision; with <bench>.games, which\n"
@@ -1845,6 +1852,179 @@ static const char *cmd_score(Session *s, const char *bench,
     return NULL;
 }
 
+/* <bench>.games if it exists, else "". */
+static void provenance_of(const char *bench, char *games, size_t size) {
+    games[0] = '\0';
+    if (strlen(bench) + 7 > size)
+        return;
+    snprintf(games, size, "%s.games", bench);
+    FILE *probe = fopen(games, "r");
+    if (probe != NULL)
+        fclose(probe);
+    else
+        games[0] = '\0';
+}
+
+/* Two nets on one benchmark, decision by decision (score.h): for each kind,
+ * a's mean loss less b's and the error of that difference, and how often
+ * they chose differently. The session's net is left alone. */
+static const char *cmd_score_pair(Session *s, const char *bench,
+                                  const char *path_a, const char *path_b) {
+    static char msg[2400];
+    char games[1100];
+    provenance_of(bench, games, sizeof games);
+    const char *paths[2] = {path_a, path_b};
+    Net *net[2] = {NULL, NULL};
+    ScoreBench *b = NULL;
+    ScoreRun *run[2] = {NULL, NULL};
+    ScoreResult res[2];
+    const char *err = NULL;
+    double start = now();
+
+    for (int k = 0; k < 2 && err == NULL; k++) {
+        uint64_t trained;
+        net[k] = load_quiet(paths[k], &trained, msg, sizeof msg);
+        if (net[k] == NULL)
+            err = msg;
+        else if ((err = requirement_met(s, net[k], paths[k])) == NULL)
+            err = bearoff_mismatch(s, net[k], paths[k]);
+    }
+    if (err == NULL &&
+        (b = score_bench_load(bench, games[0] ? games : NULL, msg,
+                              sizeof msg)) == NULL)
+        err = msg;
+    for (int k = 0; k < 2 && err == NULL; k++) {
+        ScoreSettings set = {.net = net[k],
+                             .ply = s->score_ply,
+                             .play_candidates = s->score_play_candidates,
+                             .play_delta = s->score_play_delta,
+                             .threads = s->threads,
+                             .bearoff = s->bearoff};
+        run[k] = score_bench_run(b, &set, msg, sizeof msg);
+        if (run[k] == NULL)
+            err = msg;
+        else
+            score_run_result(b, run[k], &res[k]);
+    }
+    if (err == NULL) {
+        ScorePair pair;
+        score_run_pair(b, run[0], run[1], &pair);
+        static const char *const names[] = {"move", "double", "take", "all"};
+        for (int k = 0; k < SCORE_KINDS; k++) {
+            const ScoreKind *d = &pair.kind[k];
+            if (d->decisions == 0)
+                continue;
+            log_line(stdout, "score %s: %s, ply %d: %-6s %6ld decisions  "
+                     "a %.4f  b %.4f  a-b %+.4f +/- %.4f  differ %ld  "
+                     "missed %ld %ld  (%ld %s)", bench,
+                     rules_name(score_bench_rules(b)), s->score_ply, names[k],
+                     d->decisions, res[0].kind[k].loss, res[1].kind[k].loss,
+                     d->loss, d->se, pair.differ[k], res[0].kind[k].misses,
+                     res[1].kind[k].misses, d->units,
+                     pair.by_games ? "games" : "records");
+        }
+        log_line(stdout, "score %s: a %s, b %s  %.1fs", bench, path_a, path_b,
+                 now() - start);
+    }
+    score_run_free(run[0]);
+    score_run_free(run[1]);
+    score_bench_free(b);
+    net_free(net[0]);
+    net_free(net[1]);
+    return err;
+}
+
+/* A run's numbered checkpoints on a benchmark, read once, oldest first: a
+ * line for each with its move loss, and its paired difference from the
+ * checkpoint before, so that a run's progress and where it stopped are one
+ * command. With every > 0, only the checkpoints at multiples of it, and the
+ * newest. The session's net is left alone. */
+static const char *cmd_score_run(Session *s, const char *bench,
+                                 const char *dir, long every) {
+    static char msg[2400];
+    char games[1100], path[2048];
+    provenance_of(bench, games, sizeof games);
+    unsigned long long *list;
+    int count = list_checkpoints(dir, &list);
+    if (count < 0) {
+        snprintf(msg, sizeof msg, "%s: %s", dir, strerror(errno));
+        return msg;
+    }
+    if (count == 0) {
+        free(list);
+        snprintf(msg, sizeof msg, "%s: no numbered checkpoints", dir);
+        return msg;
+    }
+    ScoreBench *b = score_bench_load(bench, games[0] ? games : NULL, msg,
+                                     sizeof msg);
+    if (b == NULL) {
+        free(list);
+        return msg;
+    }
+    const char *err = NULL;
+    ScoreRun *prev = NULL;
+    unsigned long long prev_games = 0;
+    double start = now();
+    int scored = 0;
+    /* list is newest first. */
+    for (int i = count - 1; i >= 0 && err == NULL; i--) {
+        if (every > 0 && i > 0 && list[i] % (unsigned long long)every != 0)
+            continue;
+        snprintf(path, sizeof path, "%s/%llu.net", dir, list[i]);
+        uint64_t trained;
+        Net *net = load_quiet(path, &trained, msg, sizeof msg);
+        if (net == NULL) {
+            err = msg;
+            break;
+        }
+        if ((err = requirement_met(s, net, path)) == NULL)
+            err = bearoff_mismatch(s, net, path);
+        ScoreRun *run = NULL;
+        if (err == NULL) {
+            ScoreSettings set = {.net = net,
+                                 .ply = s->score_ply,
+                                 .play_candidates = s->score_play_candidates,
+                                 .play_delta = s->score_play_delta,
+                                 .threads = s->threads,
+                                 .bearoff = s->bearoff};
+            run = score_bench_run(b, &set, msg, sizeof msg);
+            if (run == NULL)
+                err = msg;
+        }
+        if (err == NULL) {
+            ScoreResult r;
+            score_run_result(b, run, &r);
+            const ScoreKind *all = &r.kind[SCORE_ALL];
+            char step[96] = "";
+            if (prev != NULL) {
+                ScorePair pair;
+                score_run_pair(b, run, prev, &pair);
+                snprintf(step, sizeof step, "  vs %llu %+.4f +/- %.4f",
+                         prev_games, pair.kind[SCORE_ALL].loss,
+                         pair.kind[SCORE_ALL].se);
+            }
+            log_line(stdout, "score %s: %s, ply %d: %10llu  loss %.4f +/- "
+                     "%.4f  best %.1f%%  missed %ld%s", bench,
+                     rules_name(net->rules), s->score_ply, list[i], all->loss,
+                     all->se, 100.0 * (double)all->best /
+                                  (double)(all->decisions ? all->decisions : 1),
+                     r.kind[SCORE_MOVE].misses, step);
+            score_run_free(prev);
+            prev = run;
+            prev_games = list[i];
+            scored++;
+        }
+        net_free(net);
+    }
+    if (err == NULL)
+        log_line(stdout, "score %s: %d checkpoints of %s  %.1fs", bench,
+                 scored, dir, now() - start);
+    score_run_free(prev);
+    score_bench_free(b);
+    free(list);
+    return err;
+}
+
 /* Rolls out a sample's decisions with the loaded net (rollout.h). */
 static const char *cmd_rollout(Session *s, const char *sample, const char *out,
                                int shard, int shards) {
@@ -2059,7 +2239,14 @@ static const char *run(Session *s, char *line) {
     }
     if (strcmp(cmd, "score") == 0)
         return n == 2 || n == 3 ? cmd_score(s, words[1], n == 3 ? words[2] : NULL)
-                                : "usage: score <bench> [<details>]";
+               : n == 4         ? cmd_score_pair(s, words[1], words[2], words[3])
+                                : "usage: score <bench> [<details>] | "
+                                  "score <bench> <a.net> <b.net>";
+    if (strcmp(cmd, "score-run") == 0) {
+        if ((n != 3 && n != 4) || (n == 4 && !parse_long(words[3], 1, &a)))
+            return "usage: score-run <bench> <dir> [<every>]";
+        return cmd_score_run(s, words[1], words[2], n == 4 ? a : 0);
+    }
     if (strcmp(cmd, "merge") == 0) {
         static char msg[1400];
         if (n < 4)

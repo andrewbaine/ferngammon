@@ -58,4 +58,45 @@ typedef struct {
 bool score_file(const ScoreSettings *set, const char *path, const char *games,
                 FILE *details, ScoreResult *result, char *err, size_t size);
 
+/* A benchmark read once, to score many engines on: what score_file does in
+ * three parts, so that engines can be compared decision by decision. */
+typedef struct ScoreBench ScoreBench;
+
+/* Reads the benchmark at path, and its provenance games or NULL. NULL with
+ * err set if either is bad. */
+ScoreBench *score_bench_load(const char *path, const char *games, char *err,
+                             size_t size);
+void score_bench_free(ScoreBench *b);
+
+/* The benchmark's rules, and its number of records. */
+Rules score_bench_rules(const ScoreBench *b);
+long score_bench_records(const ScoreBench *b);
+
+/* What one engine did on every record. */
+typedef struct ScoreRun ScoreRun;
+
+/* Plays the engine on every record of the benchmark, whose rules it must
+ * have been trained under. NULL with err set otherwise. */
+ScoreRun *score_bench_run(const ScoreBench *b, const ScoreSettings *set,
+                          char *err, size_t size);
+void score_run_free(ScoreRun *r);
+
+/* The engine's score, as score_file gives it. */
+void score_run_result(const ScoreBench *b, const ScoreRun *r,
+                      ScoreResult *result);
+
+/* Two engines on the same benchmark: a's mean loss less b's for each kind,
+ * with the standard error of that difference, from the per-decision
+ * differences grouped as score_file groups losses. A negative loss is a
+ * better than b. The decisions, best and misses are a's, and differ counts
+ * the decisions where the two chose differently. */
+typedef struct {
+    ScoreKind kind[SCORE_KINDS];
+    long differ[SCORE_KINDS];
+    bool by_games;
+} ScorePair;
+
+void score_run_pair(const ScoreBench *bench, const ScoreRun *a,
+                    const ScoreRun *b, ScorePair *pair);
+
 #endif

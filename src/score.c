@@ -276,53 +276,93 @@ static void cluster_mean(const double *t, const double *n, long units,
               : 0;
 }
 
-bool score_file(const ScoreSettings *set, const char *path, const char *games,
-                FILE *details, ScoreResult *result, char *err, size_t size) {
+struct ScoreBench {
     BenchHeader h;
+    Decision *dec;
     long n;
-    Decision *dec = read_bench(path, &h, &n, err, size);
-    if (dec == NULL)
-        return false;
-    bool ok = false;
-    long *prov_rec = NULL, *prov_unit = NULL, lines = 0, units = 0;
-    Outcome *out = NULL;
-    double *t = NULL, *cnt = NULL;
+    long *prov_rec, *prov_unit; /* the provenance, or NULL */
+    long lines;
+    long units; /* games with provenance, else records */
+};
 
-    if (h.rules != set->net->rules) {
-        snprintf(err, size, "the net was trained under %s, the benchmark is "
-                 "of %s", rules_name(set->net->rules), rules_name(h.rules));
-        goto done;
+struct ScoreRun {
+    Outcome *out;
+};
+
+Rules score_bench_rules(const ScoreBench *b) {
+    return b->h.rules;
+}
+
+long score_bench_records(const ScoreBench *b) {
+    return b->n;
+}
+
+void score_bench_free(ScoreBench *b) {
+    if (b == NULL)
+        return;
+    for (long i = 0; i < b->n; i++) {
+        free(b->dec[i].cand);
+        free(b->dec[i].loss);
     }
-    if (games != NULL) {
-        lines = read_games(games, n, h.games, &prov_rec, &prov_unit, err,
-                           size);
-        if (lines < 0)
-            goto done;
-        /* Each record's weight is its number of lines. */
-        long *seen = must(calloc((size_t)n, sizeof *seen));
-        for (long k = 0; k < lines; k++)
-            seen[prov_rec[k]]++;
-        for (long i = 0; i < n; i++) {
-            if (seen[i] != dec[i].weight) {
-                snprintf(err, size, "%s is not this benchmark's provenance: "
-                         "record %ld has weight %ld and %ld lines", games,
-                         i + 1, dec[i].weight, seen[i]);
-                free(seen);
-                goto done;
-            }
+    free(b->dec);
+    free(b->prov_rec);
+    free(b->prov_unit);
+    bench_header_free(&b->h);
+    free(b);
+}
+
+ScoreBench *score_bench_load(const char *path, const char *games, char *err,
+                             size_t size) {
+    ScoreBench *b = must(calloc(1, sizeof *b));
+    b->dec = read_bench(path, &b->h, &b->n, err, size);
+    if (b->dec == NULL) {
+        free(b);
+        return NULL;
+    }
+    if (games == NULL) {
+        b->units = b->n;
+        return b;
+    }
+    b->lines = read_games(games, b->n, b->h.games, &b->prov_rec,
+                          &b->prov_unit, err, size);
+    if (b->lines < 0) {
+        b->prov_rec = b->prov_unit = NULL;
+        score_bench_free(b);
+        return NULL;
+    }
+    /* Each record's weight is its number of lines. */
+    long *seen = must(calloc((size_t)b->n, sizeof *seen));
+    for (long k = 0; k < b->lines; k++)
+        seen[b->prov_rec[k]]++;
+    for (long i = 0; i < b->n; i++) {
+        if (seen[i] != b->dec[i].weight) {
+            snprintf(err, size, "%s is not this benchmark's provenance: "
+                     "record %ld has weight %ld and %ld lines", games, i + 1,
+                     b->dec[i].weight, seen[i]);
+            free(seen);
+            score_bench_free(b);
+            return NULL;
         }
-        free(seen);
-        units = h.games;
-    } else {
-        units = n;
     }
+    free(seen);
+    b->units = b->h.games;
+    return b;
+}
 
-    out = must(calloc((size_t)n, sizeof *out));
-    Job job = {.set = set, .dec = dec, .n = n, .out = out};
+ScoreRun *score_bench_run(const ScoreBench *b, const ScoreSettings *set,
+                          char *err, size_t size) {
+    if (b->h.rules != set->net->rules) {
+        snprintf(err, size, "the net was trained under %s, the benchmark is "
+                 "of %s", rules_name(set->net->rules), rules_name(b->h.rules));
+        return NULL;
+    }
+    ScoreRun *r = must(malloc(sizeof *r));
+    r->out = must(calloc((size_t)b->n, sizeof *r->out));
+    Job job = {.set = set, .dec = b->dec, .n = b->n, .out = r->out};
     atomic_init(&job.next, 0);
     int threads = set->threads < 1 ? 1 : set->threads;
-    if (threads > n)
-        threads = (int)n;
+    if (threads > b->n)
+        threads = (int)b->n;
     pthread_t *workers = must(malloc((size_t)threads * sizeof *workers));
     int started = 0;
     for (int i = 1; i < threads; i++)
@@ -332,43 +372,52 @@ bool score_file(const ScoreSettings *set, const char *path, const char *games,
     for (int i = 0; i < started; i++)
         pthread_join(workers[i], NULL);
     free(workers);
+    return r;
+}
 
-    if (details != NULL) {
-        for (long i = 0; i < n; i++) {
-            Outcome *o = &out[i];
-            if (dec[i].type == BENCH_MOVE) {
-                fprintf(details, "%ld move %s %.6f %d %d\n", i, o->choice,
-                        o->loss[SCORE_MOVE], o->best[SCORE_MOVE], o->miss);
-            } else {
-                fprintf(details, "%ld double %s %.6f %d 0\n", i, o->choice,
-                        o->loss[SCORE_DOUBLE], o->best[SCORE_DOUBLE]);
-                if (!isnan(o->loss[SCORE_TAKE]))
-                    fprintf(details, "%ld take %s %.6f %d 0\n", i, o->take,
-                            o->loss[SCORE_TAKE], o->best[SCORE_TAKE]);
-            }
-        }
-    }
+void score_run_free(ScoreRun *r) {
+    if (r == NULL)
+        return;
+    free(r->out);
+    free(r);
+}
 
-    /* Each kind's totals by unit, in order, so the threads cannot change
-     * them. */
-    memset(result, 0, sizeof *result);
-    result->by_games = games != NULL;
-    t = must(malloc((size_t)units * sizeof *t));
-    cnt = must(malloc((size_t)units * sizeof *cnt));
+/* Each kind's mean of a per-decision quantity and its error, grouped by
+ * unit and summed in order, so that the threads cannot change it. With b
+ * not NULL the quantity is a's loss less b's. */
+static void totals(const ScoreBench *bench, const ScoreRun *a,
+                   const ScoreRun *b, ScoreKind *kinds, long *differ) {
+    long units = bench->units;
+    double *t = must(malloc((size_t)units * sizeof *t));
+    double *cnt = must(malloc((size_t)units * sizeof *cnt));
+    bool prov = bench->prov_rec != NULL;
     for (int k = 0; k < SCORE_KINDS; k++) {
-        ScoreKind *sk = &result->kind[k];
+        ScoreKind *sk = &kinds[k];
+        memset(sk, 0, sizeof *sk);
+        if (differ != NULL)
+            differ[k] = 0;
         memset(t, 0, (size_t)units * sizeof *t);
         memset(cnt, 0, (size_t)units * sizeof *cnt);
-        long occurrences = games != NULL ? lines : n;
+        long occurrences = prov ? bench->lines : bench->n;
         for (long q = 0; q < occurrences; q++) {
-            long i = games != NULL ? prov_rec[q] : q;
-            long u = games != NULL ? prov_unit[q] : q;
-            double w = games != NULL ? 1 : (double)dec[i].weight;
-            const Outcome *o = &out[i];
+            long i = prov ? bench->prov_rec[q] : q;
+            long u = prov ? bench->prov_unit[q] : q;
+            double w = prov ? 1 : (double)bench->dec[i].weight;
+            const Outcome *o = &a->out[i];
             for (int j = 0; j < 3; j++) {
                 if ((k != SCORE_ALL && k != j) || isnan(o->loss[j]))
                     continue;
-                t[u] += w * o->loss[j];
+                double x = o->loss[j];
+                if (b != NULL) {
+                    const Outcome *ob = &b->out[i];
+                    x -= ob->loss[j];
+                    bool same = j == SCORE_TAKE
+                                    ? strcmp(o->take, ob->take) == 0
+                                    : strcmp(o->choice, ob->choice) == 0;
+                    if (!same)
+                        differ[k] += (long)w;
+                }
+                t[u] += w * x;
                 cnt[u] += w;
                 sk->decisions += (long)w;
                 sk->best += o->best[j] ? (long)w : 0;
@@ -378,19 +427,54 @@ bool score_file(const ScoreSettings *set, const char *path, const char *games,
         cluster_mean(t, cnt, units, &sk->loss, &sk->se);
         sk->units = units;
     }
-    ok = true;
-
-done:
-    for (long i = 0; i < n; i++) {
-        free(dec[i].cand);
-        free(dec[i].loss);
-    }
-    free(dec);
-    free(out);
-    free(prov_rec);
-    free(prov_unit);
     free(t);
     free(cnt);
-    bench_header_free(&h);
-    return ok;
+}
+
+void score_run_result(const ScoreBench *b, const ScoreRun *r,
+                      ScoreResult *result) {
+    memset(result, 0, sizeof *result);
+    result->by_games = b->prov_rec != NULL;
+    totals(b, r, NULL, result->kind, NULL);
+}
+
+void score_run_pair(const ScoreBench *bench, const ScoreRun *a,
+                    const ScoreRun *b, ScorePair *pair) {
+    memset(pair, 0, sizeof *pair);
+    pair->by_games = bench->prov_rec != NULL;
+    totals(bench, a, b, pair->kind, pair->differ);
+}
+
+static void write_details(const ScoreBench *b, const ScoreRun *r, FILE *f) {
+    for (long i = 0; i < b->n; i++) {
+        const Outcome *o = &r->out[i];
+        if (b->dec[i].type == BENCH_MOVE) {
+            fprintf(f, "%ld move %s %.6f %d %d\n", i, o->choice,
+                    o->loss[SCORE_MOVE], o->best[SCORE_MOVE], o->miss);
+        } else {
+            fprintf(f, "%ld double %s %.6f %d 0\n", i, o->choice,
+                    o->loss[SCORE_DOUBLE], o->best[SCORE_DOUBLE]);
+            if (!isnan(o->loss[SCORE_TAKE]))
+                fprintf(f, "%ld take %s %.6f %d 0\n", i, o->take,
+                        o->loss[SCORE_TAKE], o->best[SCORE_TAKE]);
+        }
+    }
+}
+
+bool score_file(const ScoreSettings *set, const char *path, const char *games,
+                FILE *details, ScoreResult *result, char *err, size_t size) {
+    ScoreBench *b = score_bench_load(path, games, err, size);
+    if (b == NULL)
+        return false;
+    ScoreRun *r = score_bench_run(b, set, err, size);
+    if (r == NULL) {
+        score_bench_free(b);
+        return false;
+    }
+    if (details != NULL)
+        write_details(b, r, details);
+    score_run_result(b, r, result);
+    score_run_free(r);
+    score_bench_free(b);
+    return true;
 }

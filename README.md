@@ -143,7 +143,10 @@ jobs (`docs/rollouts.md`).
 `score <bench>` measures the loaded net, at `set score ply`, against a
 benchmark of its rules: the mean equity it gives up per decision, for moves,
 doubles and takes, with standard errors over whole games when the sample's
-provenance is beside the benchmark.
+provenance is beside the benchmark. `score <bench> <a.net> <b.net>`
+compares two nets on the same decisions, with the much smaller error of
+their paired difference, and `score-run <bench> <dir> [<every>]` scores a
+run's checkpoints, each against the one before.
 
 ## Layout
 
