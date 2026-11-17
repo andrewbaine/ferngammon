@@ -57,6 +57,23 @@ void table_new_game(Table *t, Rules rules, bool session);
  * refused, or TABLE_UNKNOWN for anything else. */
 const char *table_command(Table *t, char **words, int n);
 
+/* Called with each board the table would draw, in place of the text: s is
+ * the position from the side on roll, and game says whether it is the
+ * game's, with its names, score, dice and cube, or a bare position. */
+typedef void (*TableBoard)(void *ctx, const Table *t, const GameState *s,
+                           bool game);
+
+/* Boards go to board instead of out, or to out again if board is NULL. */
+void table_on_board(Table *t, TableBoard board, void *ctx);
+
+/* A board as one JSON object, for a page to draw: s and game as for a
+ * TableBoard, or with s NULL the game in progress, or the last one, or the
+ * start position before any. Players are gnubg's numbers, 0 for O and 1 for
+ * X, and the checkers are from X's side, as state.h has them for the player
+ * on turn. Returns the length, as snprintf. */
+int table_json(const Table *t, const GameState *s, bool game, char *out,
+               size_t size);
+
 /* The prompt, as gnubg's: the name of the side to act in parentheses, or
  * "(No game)". */
 void table_prompt(const Table *t, char *buf, size_t size);

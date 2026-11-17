@@ -46,6 +46,8 @@ struct Table {
     const Bearoff *bearoff;
     NetPlayer *np;
     Expansion *e;
+    TableBoard board;  /* boards go here instead of out, when set */
+    void *board_ctx;
     char msg[160];     /* a refusal that needs a name in it */
 };
 
@@ -233,6 +235,10 @@ static void match_id(const Table *t, char *out) {
  * score, dice and cube, or a bare position. */
 static void draw_position(const Table *t, const GameState *s, bool game) {
     enum { ROWS = 5 };
+    if (t->board != NULL) {
+        t->board(t->board_ctx, t, s, game);
+        return;
+    }
     GameState x = s->turn == P1 ? *s : state_next(s); /* from X's side */
     FILE *f = t->out;
     char id[STATE_ID_LEN + 1], mid[13];
@@ -544,6 +550,75 @@ void table_prompt(const Table *t, char *buf, size_t size) {
         snprintf(buf, size, "(No game) ");
     else
         snprintf(buf, size, "(%s) ", t->name[acting(t)]);
+}
+
+void table_on_board(Table *t, TableBoard board, void *ctx) {
+    t->board = board;
+    t->board_ctx = ctx;
+}
+
+/* text as a JSON string, quoted. Names are the only text, and short. */
+static int json_string(const char *text, char *out, size_t size) {
+    int n = snprintf(out, size, "\"");
+    for (const unsigned char *c = (const unsigned char *)text; *c; c++) {
+        size_t left = (size_t)n < size ? size - (size_t)n : 0;
+        if (*c == '"' || *c == '\\')
+            n += snprintf(out + n, left, "\\%c", *c);
+        else if (*c < 0x20)
+            n += snprintf(out + n, left, "\\u%04x", *c);
+        else
+            n += snprintf(out + n, left, "%c", *c);
+    }
+    return n + snprintf(out + n, (size_t)n < size ? size - (size_t)n : 0,
+                        "\"");
+}
+
+int table_json(const Table *t, const GameState *s, bool game, char *out,
+               size_t size) {
+    static const char *const PHASE[] = {
+        [NO_GAME] = "none", [ON_ROLL] = "on roll", [DOUBLED] = "doubled",
+        [ROLLED] = "rolled"};
+    GameState start = state_start(P1);
+    if (s == NULL) {
+        s = &t->g.state;
+        game = t->phase != NO_GAME;
+        GameState opp = state_next(s);
+        if (state_checkers(s) == 0 && state_checkers(&opp) == 0)
+            s = &start; /* no game yet */
+    }
+    game = game && t->phase != NO_GAME;
+    GameState x = s->turn == P1 ? *s : state_next(s), o = state_next(&x);
+    char id[STATE_ID_LEN + 1];
+    state_to_id(s, id);
+    size_t n = 0;
+#define PUT(...)                                                        \
+    (n += (size_t)snprintf(out + (n < size ? n : size),                 \
+                           n < size ? size - n : 0, __VA_ARGS__))
+    PUT("{\"id\":\"%s\",\"game\":%s,\"turn\":%d,\"checkers\":[", id,
+        game ? "true" : "false", player_of(s->turn));
+    for (int i = 0; i <= BAR; i++)
+        PUT("%s%d", i ? "," : "", x.checkers[i]);
+    PUT("],\"pips\":[%d,%d]", state_pips(&o), state_pips(&x));
+    if (game) {
+        bool rolled = t->phase == ROLLED;
+        PUT(",\"phase\":\"%s\",\"acting\":%d", PHASE[t->phase],
+            player_of(acting(t)));
+        if (rolled)
+            PUT(",\"dice\":[%d,%d]", t->g.dice[0], t->g.dice[1]);
+        if (rules_has_cube(t->g.rules))
+            PUT(",\"cube\":%d,\"owner\":%d", 1 << s->cube_turns,
+                s->cube == CUBE_CENTERED ? -1 : player_of(s->cube));
+        PUT(",\"score\":[%d,%d],\"names\":[", t->score[P2], t->score[P1]);
+        n += (size_t)json_string(t->name[P2], out + (n < size ? n : size),
+                                 n < size ? size - n : 0);
+        PUT(",");
+        n += (size_t)json_string(t->name[P1], out + (n < size ? n : size),
+                                 n < size ? size - n : 0);
+        PUT("]");
+    }
+    PUT("}");
+#undef PUT
+    return (int)n;
 }
 
 /* A player by gnubg's number or by name: the side, or -1. */

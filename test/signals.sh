@@ -92,18 +92,41 @@ await grep -q 'training to 10000000 games' "$dir/exec.out"
 stop_child INT 130
 grep -q 'stopped by signal' "$dir/exec.out"
 
-# gui serves the page and the position until a signal stops it, and the
-# command after it never runs.
+# gui serves the page and runs the page's commands, sending back what they
+# printed and each board drawn; a signal stops it, and the command after it
+# in the script never runs. quit at the page quits fern.
 if command -v curl > /dev/null; then
     printf 'gui 0\nsave weights %s/after-gui.net\n' "$dir" > "$dir/gui.fern"
     "$fern" "$dir/gui.fern" > "$dir/gui.out" 2> "$dir/gui.err" & child=$!
     await grep -q 'gui at http://127.0.0.1:[0-9]*/$' "$dir/gui.out"
     url=$(sed -n 's|.*gui at \(http://[^ ]*\)$|\1|p' "$dir/gui.out")
     curl -sf "$url" | grep -q '<svg id="board"'
-    curl -sf "${url}position" | grep -q '"id":"4HPwATDgc/ABMA"'
+    curl -sf "${url}state" > "$dir/gui.state"
+    grep -q '"prompt":"(No game) ".*"id":"4HPwATDgc/ABMA","game":false' \
+        "$dir/gui.state"
+    curl -sf -d 'set seed 3' "${url}command" > /dev/null
+    curl -sf -d 'new game' "${url}command" > "$dir/gui.new"
+    grep -q '"frames":\[{"text":"fern rolls 2, [^,]* rolls 5.\\n","board":{"id":"4HPwATDgc/ABMA","game":true' \
+        "$dir/gui.new"
+    grep -q '"dice":\[5,2\]' "$dir/gui.new"
+    curl -sf -d '13/8 13/11' "${url}command" > "$dir/gui.move"
+    grep -q '"text":"fern moves [^"]*\\n"' "$dir/gui.move"
+    curl -sf -d 'roll' "${url}command" | grep -q '"text":"You have already rolled the dice.\\n"'
+    curl -sf -d 'bogus' "${url}command" | grep -q '"text":"unknown command; try help\\n"'
     test "$(curl -s -o /dev/null -w '%{http_code}' "${url}nope")" = 404
+    test "$(curl -s -o /dev/null -w '%{http_code}' -d x "$url")" = 405
     stop_child INT 130
     test ! -e "$dir/after-gui.net"
+    test ! -s "$dir/gui.err"
+
+    printf 'gui 0\nsave weights %s/after-quit.net\n' "$dir" > "$dir/quit.fern"
+    "$fern" "$dir/quit.fern" > "$dir/quit.out" 2>&1 & child=$!
+    await grep -q 'gui at' "$dir/quit.out"
+    url=$(sed -n 's|.*gui at \(http://[^ ]*\)$|\1|p' "$dir/quit.out")
+    curl -sf -d 'quit' "${url}command" | grep -q '"quit":true'
+    wait "$child"
+    child=
+    test ! -e "$dir/after-quit.net"
 fi
 
 # SIGTERM interrupts a blocked read, rather than waiting for another line.

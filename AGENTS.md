@@ -122,7 +122,7 @@ one cubeful training job.
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
 | `src/encode.*`     | Speedy's tesauro input encoding                       |
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
-| `src/gui.*`        | `gui`: the board as SVG in a browser; `gui.html` is the page |
+| `src/gui.*`        | `gui`: the prompt in a browser over an SVG board; `gui.html` is the page |
 | `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
 | `src/bench.*`      | Rollout benchmark files, fernbm 2 (`docs/rollouts.md`) |
 | `src/bearoff.*`    | Bearoff databases: exact values of races of C checkers on P points |

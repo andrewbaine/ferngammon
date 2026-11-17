@@ -65,7 +65,7 @@ static const char HELP[] =
     "set cube value <n>             a power of 2\n"
     "set cube owner <player>|centre\n"
     "set player <player> human|fern|name <name>\n"
-    "gui [port]                     the board in a browser, at\n"
+    "gui [port]                     the prompt and board in a browser, at\n"
     "                               http://127.0.0.1:<port>/ (default 8086;\n"
     "                               0 picks a free port), until Ctrl-C\n"
     "\n";
@@ -2138,6 +2138,24 @@ static const char *cmd_load_bearoff(Session *s, const char *path) {
     return NULL;
 }
 
+static const char *run(Session *s, char *line);
+
+static const char *gui_run(void *ctx, char *line) {
+    return run(ctx, line);
+}
+
+static void gui_prompt(void *ctx, char *buf, size_t size) {
+    table_prompt(((Session *)ctx)->table, buf, size);
+}
+
+/* The prompt moves to the browser (gui.h) until Ctrl-C, or quit there,
+ * which quits fern too. */
+static const char *cmd_gui(Session *s, int port) {
+    GuiHost host = {.run = gui_run, .prompt = gui_prompt,
+                    .table = s->table, .ctx = s};
+    return gui_serve(port, &stopping, &host);
+}
+
 /* Runs one command. Returns NULL, an error message, or "quit". */
 static const char *run(Session *s, char *line) {
     char *words[16];
@@ -2163,7 +2181,7 @@ static const char *run(Session *s, char *line) {
     if (strcmp(cmd, "gui") == 0)
         return n <= 2 && (n == 1 || (parse_long(words[1], 0, &a) &&
                                      a <= 65535))
-                   ? gui_serve(n == 2 ? (int)a : 8086, &stopping)
+                   ? cmd_gui(s, n == 2 ? (int)a : 8086)
                    : "usage: gui [port], a port is 0..65535";
     if (strcmp(cmd, "new") == 0)
         return n == 2 && (strcmp(words[1], "game") == 0 ||

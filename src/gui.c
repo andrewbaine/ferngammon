@@ -1,8 +1,22 @@
-/* The server answers GET / with the page and GET /position with the
- * position as JSON, and anything else with 404. Connections are served one
- * at a time and closed after each response, so there is no state to keep
- * between them. The listening socket is polled with a timeout, so that a
- * stop is noticed even with no requests coming in. */
+/* The server answers three requests:
+ *
+ *   GET /         the page
+ *   GET /state    {"prompt": ..., "board": ...}, for a page that has just
+ *                 loaded
+ *   POST /command the body is one line; the answer is
+ *                 {"frames": [{"text": ..., "board": ...}, ...],
+ *                  "text": ..., "board": ..., "prompt": ..., "quit": ...}
+ *
+ * A frame is one board the game drew, with the text printed before it and
+ * after the frame before; the text after the last frame comes last. The
+ * boards are table_json's. The command's output is caught by pointing
+ * stdout and stderr at a temporary file while it runs, so that everything
+ * it prints arrives, whichever module printed it. A board's place in the
+ * text is the file's offset when the table hands the board over.
+ *
+ * Connections are served one at a time and closed after each response. The
+ * listening socket is polled with a timeout, so that a stop is noticed even
+ * with no requests coming in. */
 #define _POSIX_C_SOURCE 200809L
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE /* SO_NOSIGPIPE */
@@ -14,16 +28,24 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include "log.h"
-#include "state.h"
 #include "gui-html.h"
 
-enum { POLL_MS = 200, REQUEST_MAX = 4096, TIMEOUT_S = 2 };
+enum {
+    POLL_MS = 200,
+    HEAD_MAX = 8192,
+    COMMAND_MAX = 4096,      /* the longest command, as at the terminal */
+    OUTPUT_MAX = 1 << 20,  /* output beyond this is cut */
+    BOARD_MAX = 1024,
+    TIMEOUT_S = 2
+};
 
 /* A browser that closes early must not raise SIGPIPE, which would end fern:
  * Linux asks per send, macOS per socket (in gui_serve). */
@@ -32,6 +54,176 @@ enum { POLL_MS = 200, REQUEST_MAX = 4096, TIMEOUT_S = 2 };
 #else
 #define SEND_FLAGS 0
 #endif
+
+/* A growing string. Allocation failure aborts, as elsewhere in fern. */
+typedef struct {
+    char *p;
+    size_t n, cap;
+} Buf;
+
+static void buf_add(Buf *b, const char *s, size_t n) {
+    if (b->n + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap : 4096;
+        while (cap < b->n + n + 1)
+            cap *= 2;
+        char *p = realloc(b->p, cap);
+        if (p == NULL)
+            abort();
+        b->p = p;
+        b->cap = cap;
+    }
+    memcpy(b->p + b->n, s, n);
+    b->n += n;
+    b->p[b->n] = '\0';
+}
+
+static void buf_str(Buf *b, const char *s) {
+    buf_add(b, s, strlen(s));
+}
+
+/* s, n bytes, as a JSON string. Bytes from 0x80 up pass through, so UTF-8
+ * stays UTF-8; the terminal's colour escapes become \u001b. */
+static void buf_json(Buf *b, const char *s, size_t n) {
+    buf_str(b, "\"");
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        char esc[8];
+        if (c == '"' || c == '\\') {
+            esc[0] = '\\';
+            esc[1] = (char)c;
+            buf_add(b, esc, 2);
+        } else if (c == '\n') {
+            buf_str(b, "\\n");
+        } else if (c < 0x20 || c == 0x7f) {
+            snprintf(esc, sizeof esc, "\\u%04x", c);
+            buf_str(b, esc);
+        } else {
+            buf_add(b, (const char *)&c, 1);
+        }
+    }
+    buf_str(b, "\"");
+}
+
+static void buf_board(Buf *b, const Table *t, const GameState *s, bool game) {
+    char json[BOARD_MAX];
+    int n = table_json(t, s, game, json, sizeof json);
+    buf_add(b, json, (size_t)n < sizeof json ? (size_t)n : sizeof json - 1);
+}
+
+/* ---- running a command ---- */
+
+/* The boards a command draws, each with where it fell in the output. */
+typedef struct {
+    Buf boards; /* one JSON object per board, each ending in a newline */
+    long *at;
+    int n, cap;
+} Frames;
+
+static void on_board(void *ctx, const Table *t, const GameState *s,
+                     bool game) {
+    Frames *f = ctx;
+    fflush(stdout);
+    fflush(stderr);
+    if (f->n == f->cap) {
+        f->cap = f->cap ? 2 * f->cap : 16;
+        long *at = realloc(f->at, (size_t)f->cap * sizeof *at);
+        if (at == NULL)
+            abort();
+        f->at = at;
+    }
+    f->at[f->n++] = (long)lseek(STDOUT_FILENO, 0, SEEK_CUR);
+    buf_board(&f->boards, t, s, game);
+    buf_str(&f->boards, "\n");
+}
+
+/* Runs line with stdout and stderr in a temporary file and the table's
+ * boards caught, and writes the answer to out. Returns the command's
+ * result. */
+static const char *run_command(const GuiHost *h, char *line, Buf *out) {
+    Frames f = {0};
+    FILE *tmp = tmpfile();
+    int saved_out = dup(STDOUT_FILENO), saved_err = dup(STDERR_FILENO);
+    const char *err;
+    if (tmp == NULL || saved_out < 0 || saved_err < 0) {
+        err = "gui: cannot catch the command's output";
+    } else {
+        fflush(stdout);
+        fflush(stderr);
+        dup2(fileno(tmp), STDOUT_FILENO);
+        dup2(fileno(tmp), STDERR_FILENO);
+        table_on_board(h->table, on_board, &f);
+        err = h->run(h->ctx, line);
+        bool quit = err != NULL && strcmp(err, "quit") == 0;
+        if (err != NULL && !quit)
+            printf("%s\n", err);
+        fflush(stdout);
+        fflush(stderr);
+        table_on_board(h->table, NULL, NULL);
+        dup2(saved_out, STDOUT_FILENO);
+        dup2(saved_err, STDERR_FILENO);
+    }
+    if (saved_out >= 0)
+        close(saved_out);
+    if (saved_err >= 0)
+        close(saved_err);
+
+    Buf text = {0};
+    bool cut = false;
+    if (tmp != NULL) {
+        char chunk[8192];
+        size_t r;
+        rewind(tmp);
+        while ((r = fread(chunk, 1, sizeof chunk, tmp)) > 0) {
+            size_t room = text.n < OUTPUT_MAX ? OUTPUT_MAX - text.n : 0;
+            cut |= r > room;
+            buf_add(&text, chunk, r < room ? r : room);
+        }
+        fclose(tmp);
+    }
+    if (tmp == NULL || saved_out < 0 || saved_err < 0) {
+        buf_str(&text, err);
+        buf_str(&text, "\n");
+    }
+
+    buf_str(out, "{\"frames\":[");
+    size_t from = 0;
+    const char *board = f.boards.p;
+    for (int i = 0; i < f.n; i++) {
+        size_t at = f.at[i] < 0 ? from : (size_t)f.at[i];
+        at = at > text.n ? text.n : at < from ? from : at;
+        const char *end = strchr(board, '\n');
+        buf_str(out, i ? ",{\"text\":" : "{\"text\":");
+        buf_json(out, text.p + from, at - from);
+        buf_str(out, ",\"board\":");
+        buf_add(out, board, (size_t)(end - board));
+        buf_str(out, "}");
+        board = end + 1;
+        from = at;
+    }
+    buf_str(out, "],\"text\":");
+    buf_json(out, text.n ? text.p + from : "", text.n - from);
+    if (cut)
+        buf_str(out, ",\"cut\":true");
+    buf_str(out, ",\"quit\":");
+    buf_str(out, err != NULL && strcmp(err, "quit") == 0 ? "true" : "false");
+    free(text.p);
+    free(f.boards.p);
+    free(f.at);
+    return err;
+}
+
+/* The prompt and the board, the end of every answer about the game. */
+static void add_state(const GuiHost *h, Buf *out) {
+    char prompt[64];
+    h->prompt(h->ctx, prompt, sizeof prompt);
+    buf_str(out, ",\"prompt\":");
+    buf_json(out, prompt, strlen(prompt));
+    buf_str(out, ",\"board\":");
+    buf_board(out, h->table, NULL, false);
+    buf_str(out, "}");
+}
+
+/* ---- HTTP ---- */
 
 /* Writes all of n bytes, or gives up on the first error: the browser has
  * gone, and the next request starts afresh. */
@@ -59,54 +251,105 @@ static void respond(int fd, const char *status, const char *type,
     send_all(fd, body, n);
 }
 
-/* The position as JSON, with the checkers from X's side, as the page draws
- * them: X, gnubg's player 1, is P1. */
-static int position_json(const GameState *s, char *out, size_t size) {
-    GameState x = s->turn == P1 ? *s : state_next(s);
-    char id[STATE_ID_LEN + 1];
-    state_to_id(s, id);
-    int n = snprintf(out, size, "{\"id\":\"%s\",\"turn\":%d,\"checkers\":[",
-                     id, s->turn == P1 ? 1 : 0);
-    for (int i = 0; i <= BAR; i++)
-        n += snprintf(out + n, size - (size_t)n, "%s%d", i ? "," : "",
-                      x.checkers[i]);
-    n += snprintf(out + n, size - (size_t)n, "]}");
-    return n;
+static void refuse(int fd, const char *status, const char *why) {
+    respond(fd, status, "text/plain", why, strlen(why));
 }
 
-/* Reads the request line and answers it. The headers are read only as far
- * as the first line; the rest is ignored, since nothing here needs them. */
-static void serve(int fd, const GameState *s) {
-    char req[REQUEST_MAX];
+/* Reads a request: the head, and for a POST its body, into body. Returns
+ * false if the client went away or sent something unreadable, after
+ * answering it if there is any point. */
+static bool read_request(int fd, char *method, char *path, char *body,
+                         size_t body_size, size_t *body_len) {
+    char head[HEAD_MAX + COMMAND_MAX];
     size_t n = 0;
-    while (n < sizeof req - 1 && memchr(req, '\n', n) == NULL) {
-        ssize_t r = read(fd, req + n, sizeof req - 1 - n);
+    head[0] = '\0';
+    char *end = NULL;
+    while ((end = strstr(head, "\r\n\r\n")) == NULL) {
+        if (n == sizeof head - 1) {
+            refuse(fd, "431 Request Header Fields Too Large", "too large\n");
+            return false;
+        }
+        ssize_t r = read(fd, head + n, sizeof head - 1 - n);
         if (r < 0 && errno == EINTR)
             continue;
         if (r <= 0)
-            return;
+            return false;
         n += (size_t)r;
+        head[n] = '\0';
     }
-    req[n] = '\0';
-    char method[8], path[256];
-    if (sscanf(req, "%7s %255s", method, path) != 2)
-        return;
-    if (strcmp(method, "GET") != 0) {
-        respond(fd, "405 Method Not Allowed", "text/plain", "", 0);
-    } else if (strcmp(path, "/") == 0) {
-        respond(fd, "200 OK", "text/html; charset=utf-8", GUI_HTML,
-                GUI_HTML_LEN);
-    } else if (strcmp(path, "/position") == 0) {
-        char json[512];
-        int len = position_json(s, json, sizeof json);
-        respond(fd, "200 OK", "application/json", json, (size_t)len);
-    } else {
-        respond(fd, "404 Not Found", "text/plain", "not found\n", 10);
+    if (sscanf(head, "%7s %255s", method, path) != 2)
+        return false;
+
+    size_t length = 0;
+    for (char *h = strstr(head, "\r\n"); h != NULL && h < end;
+         h = strstr(h + 2, "\r\n")) {
+        static const char CL[] = "\r\ncontent-length:";
+        if (strncasecmp(h, CL, sizeof CL - 1) == 0)
+            length = strtoul(h + sizeof CL - 1, NULL, 10);
     }
+    if (length >= body_size) {
+        refuse(fd, "413 Content Too Large", "the line is too long\n");
+        return false;
+    }
+    size_t have = n - (size_t)(end + 4 - head);
+    if (have > length)
+        have = length;
+    memcpy(body, end + 4, have);
+    while (have < length) {
+        ssize_t r = read(fd, body + have, length - have);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            return false;
+        have += (size_t)r;
+    }
+    body[length] = '\0';
+    *body_len = length;
+    return true;
 }
 
-const char *gui_serve(int port, const StopFlag *stop) {
+/* Answers one request. Returns the command's result for a POST /command,
+ * and otherwise NULL. */
+static const char *serve(int fd, const GuiHost *h) {
+    char method[8], path[256], line[COMMAND_MAX];
+    size_t len;
+    if (!read_request(fd, method, path, line, sizeof line, &len))
+        return NULL;
+    bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
+    const char *err = NULL;
+    if (get && strcmp(path, "/") == 0) {
+        respond(fd, "200 OK", "text/html; charset=utf-8", GUI_HTML,
+                GUI_HTML_LEN);
+    } else if (get && strcmp(path, "/state") == 0) {
+        Buf out = {0};
+        buf_str(&out, "{\"ok\":true");
+        add_state(h, &out);
+        respond(fd, "200 OK", "application/json", out.p, out.n);
+        free(out.p);
+    } else if (post && strcmp(path, "/command") == 0) {
+        if (memchr(line, '\0', len) != NULL || strchr(line, '\n') != NULL) {
+            refuse(fd, "400 Bad Request", "one line, without NUL\n");
+            return NULL;
+        }
+        Buf out = {0};
+        err = run_command(h, line, &out);
+        add_state(h, &out);
+        respond(fd, "200 OK", "application/json", out.p, out.n);
+        free(out.p);
+    } else if (strcmp(path, "/") == 0 || strcmp(path, "/state") == 0 ||
+               strcmp(path, "/command") == 0) {
+        refuse(fd, "405 Method Not Allowed", "method not allowed\n");
+    } else {
+        refuse(fd, "404 Not Found", "not found\n");
+    }
+    return err;
+}
+
+const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
     static char msg[128];
+    static bool serving;
+    if (serving)
+        return "the gui is already running";
     int sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) {
         snprintf(msg, sizeof msg, "gui: socket: %s", strerror(errno));
@@ -127,8 +370,9 @@ const char *gui_serve(int port, const StopFlag *stop) {
     }
     log_line(stdout, "gui at http://127.0.0.1:%d/", ntohs(addr.sin_port));
 
-    GameState s = state_start(P1);
-    while (!stop_requested(stop)) {
+    serving = true;
+    const char *result = NULL;
+    while (result == NULL && !stop_requested(stop)) {
         struct pollfd p = {.fd = sock, .events = POLLIN};
         int ready = poll(&p, 1, POLL_MS);
         if (ready <= 0)
@@ -144,9 +388,12 @@ const char *gui_serve(int port, const StopFlag *stop) {
 #ifdef SO_NOSIGPIPE
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
 #endif
-        serve(fd, &s);
+        const char *err = serve(fd, host);
         close(fd);
+        if (err != NULL && strcmp(err, "quit") == 0)
+            result = "quit";
     }
+    serving = false;
     close(sock);
-    return NULL;
+    return result;
 }

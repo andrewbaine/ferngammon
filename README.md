@@ -167,7 +167,7 @@ the net values them, and take the best. The cube is no exception.
 | `src/encode.*`  | Speedy's tesauro input encoding                     |
 | `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
 | `src/table.*`   | The game at the prompt, as in gnubg                 |
-| `src/gui.*`     | The board in a browser, from a loopback HTTP server |
+| `src/gui.*`     | The prompt and an animated board in a browser       |
 | `src/match.*`   | Two nets head to head on paired dice, over threads  |
 | `src/bench.*`   | Rollout benchmark files (`docs/rollouts.md`)        |
 | `src/bearoff.*` | Bearoff databases: exact values of small races      |

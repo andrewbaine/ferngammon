@@ -4,37 +4,60 @@
 <meta charset="utf-8">
 <title>ferngammon</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #2b2b2b; }
-  body { display: flex; align-items: center; justify-content: center; }
-  svg { width: 96vw; height: 96vh; }
+  html, body { margin: 0; height: 100%; background: #2b2b2b; color: #ddd; }
+  body { display: flex; flex-direction: column; }
+  #top { flex: 0 0 62%; min-height: 0; display: flex; flex-direction: column;
+         align-items: center; padding: 8px 8px 0; box-sizing: border-box; }
+  #status { font: 15px sans-serif; height: 22px; white-space: pre; }
+  svg { flex: 1; min-height: 0; width: 100%; }
+  #term { flex: 1; min-height: 0; display: flex; flex-direction: column;
+          margin: 8px; background: #111; border-radius: 6px;
+          font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; }
+  #out { flex: 1; overflow-y: auto; padding: 8px 10px 0; white-space: pre-wrap;
+         word-break: break-word; }
+  #out .cmd { color: #8fd18f; }
+  #line { display: flex; padding: 4px 10px 8px; }
+  #prompt { white-space: pre; color: #8fd18f; }
+  #input { flex: 1; background: transparent; border: 0; outline: 0;
+           color: #eee; font: inherit; padding: 0; }
 </style>
 </head>
 <body>
-<svg id="board" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet"
-     xmlns="http://www.w3.org/2000/svg"></svg>
+<div id="top">
+  <div id="status"></div>
+  <svg id="board" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet"
+       xmlns="http://www.w3.org/2000/svg"></svg>
+</div>
+<div id="term">
+  <div id="out"></div>
+  <div id="line"><span id="prompt"></span><input id="input" autofocus
+       autocomplete="off" spellcheck="false"></div>
+</div>
 <script>
 "use strict";
-// The board as gnubg draws it: X at the bottom with its home on the right,
-// O at the top. The position comes from the server with the checkers from
-// X's side: checkers[1..24] are X's points, positive for X and negative for
-// O, checkers[25] is X's bar and checkers[0] O's.
+// fern's prompt over a board. Each line goes to POST /command; the answer
+// is the text the command printed, cut at every board the game drew, so the
+// page prints each piece and then moves the board on to the next, as the
+// game happened. The boards have the checkers from X's side: checkers[1..24]
+// are X's points, positive for X and negative for O, checkers[25] is X's bar
+// and checkers[0] O's. X is gnubg's player 1, at the bottom with its home
+// on the right; O is player 0, at the top.
 const SVG = "http://www.w3.org/2000/svg";
 const W = 1000, H = 760;
-const FRAME = 30;                 // the wood around the playing area
-const TRAY = 70;                  // the bear-off trays, on the right
-const BAR = 60;
-const PLAY_W = W - 2 * FRAME - TRAY - FRAME;   // both halves and the bar
+const FRAME = 30, TRAY = 70, BAR = 60;
+const PLAY_W = W - 2 * FRAME - TRAY - FRAME;
 const POINT_W = (PLAY_W - BAR) / 12;
-const TOP = FRAME, BOTTOM = H - FRAME;
+const TOP = FRAME, BOTTOM = H - FRAME, MID = (TOP + BOTTOM) / 2;
 const POINT_H = (BOTTOM - TOP) * 0.42;
-const R = POINT_W * 0.46;         // checker radius
-const STACK = 5;                  // checkers drawn before they overlap
+const R = POINT_W * 0.46;
+const SLAB = 13;                     // a borne-off checker in the tray
+const MOVE_MS = 450;
+const barX = FRAME + 6 * POINT_W, trayX = FRAME + PLAY_W + FRAME;
 
-const COLOURS = {
-  frame: "#5a3a22", felt: "#1f5a3a", bar: "#4a2f1b",
-  dark: "#a2462e", light: "#e6d3a3",
-  x: "#f4f1e8", xEdge: "#9a9488", o: "#2a2a2a", oEdge: "#000",
-  tray: "#3d2817", label: "#e6d3a3"
+const C = {
+  frame: "#5a3a22", felt: "#1f5a3a", bar: "#4a2f1b", dark: "#a2462e",
+  light: "#e6d3a3", tray: "#3d2817", label: "#e6d3a3",
+  x: "#f4f1e8", xEdge: "#9a9488", o: "#2a2a2a", oEdge: "#000"
 };
 
 function el(name, attrs, parent) {
@@ -44,101 +67,333 @@ function el(name, attrs, parent) {
   return e;
 }
 
-// The left edge of X's point p, 1 to 24, and whether it hangs from the top.
+// The left edge of X's point p, 1 to 24.
 function pointX(p) {
-  const left = FRAME;
-  const col = p <= 12 ? 12 - p : p - 13;      // 0..11, left to right
-  return left + col * POINT_W + (col >= 6 ? BAR : 0);
+  const col = p <= 12 ? 12 - p : p - 13;
+  return FRAME + col * POINT_W + (col >= 6 ? BAR : 0);
 }
-const barX = FRAME + 6 * POINT_W;
-const trayX = FRAME + PLAY_W + FRAME;
 
-function drawBoard(svg) {
-  el("rect", {x: 0, y: 0, width: W, height: H, rx: 12, fill: COLOURS.frame},
-     svg);
+// ---- where checkers sit ----
+
+// A side's checkers by location: "1".."24", "bar" and "off".
+function locations(board) {
+  const c = board.checkers, x = {}, o = {};
+  let nx = 0, no = 0;
+  for (let p = 1; p <= 24; p++) {
+    if (c[p] > 0) x[p] = c[p], nx += c[p];
+    if (c[p] < 0) o[p] = -c[p], no -= c[p];
+  }
+  x.bar = c[25]; o.bar = -c[0];
+  x.off = 15 - nx - x.bar; o.off = 15 - no - o.bar;
+  return {x, o};
+}
+
+// The centre of checker i, from 0 at the base, in a stack of n at loc. Tall
+// stacks close up so that all of them fit.
+function slot(side, loc, i, n) {
+  if (loc === "off") {
+    const top = side === "o";
+    const y = top ? TOP + 4 + i * SLAB : BOTTOM - 4 - (i + 1) * SLAB;
+    return {x: trayX + TRAY / 2, y: y + SLAB / 2, slab: true};
+  }
+  let x0, y0, dir, room;
+  if (loc === "bar") {
+    x0 = barX + BAR / 2;
+    dir = side === "x" ? 1 : -1;
+    y0 = MID + dir * R * 1.2;
+    room = (BOTTOM - TOP) / 2 - R * 1.2;
+  } else {
+    const p = +loc, top = p > 12;
+    x0 = pointX(p) + POINT_W / 2;
+    y0 = top ? TOP : BOTTOM;
+    dir = top ? 1 : -1;
+    room = (BOTTOM - TOP) / 2 - 6;
+  }
+  const step = Math.min(2 * R, n > 1 ? (room - 2 * R) / (n - 1) : 2 * R);
+  return {x: x0, y: y0 + dir * (R + step * i)};
+}
+
+// ---- drawing ----
+
+function drawBoard(g) {
+  el("rect", {x: 0, y: 0, width: W, height: H, rx: 12, fill: C.frame}, g);
   el("rect", {x: FRAME, y: TOP, width: PLAY_W, height: BOTTOM - TOP,
-              fill: COLOURS.felt}, svg);
+              fill: C.felt}, g);
   el("rect", {x: barX, y: TOP, width: BAR, height: BOTTOM - TOP,
-              fill: COLOURS.bar}, svg);
-  for (const y of [TOP, (TOP + BOTTOM) / 2 + 5])
-    el("rect", {x: trayX, y: y, width: TRAY, height: (BOTTOM - TOP) / 2 - 5,
-                fill: COLOURS.tray}, svg);
+              fill: C.bar}, g);
+  for (const y of [TOP, MID + 5])
+    el("rect", {x: trayX, y: y, width: TRAY, height: MID - TOP - 5,
+                fill: C.tray}, g);
   for (let p = 1; p <= 24; p++) {
     const x = pointX(p), top = p > 12;
     const base = top ? TOP : BOTTOM, tip = top ? TOP + POINT_H
                                                : BOTTOM - POINT_H;
     el("polygon", {
       points: `${x},${base} ${x + POINT_W},${base} ${x + POINT_W / 2},${tip}`,
-      fill: p % 2 ? COLOURS.dark : COLOURS.light
-    }, svg);
+      fill: p % 2 ? C.dark : C.light
+    }, g);
+  }
+}
+
+function drawLabels(g, board) {
+  // The points in the numbering of the side on roll, as fern's text board.
+  for (let p = 1; p <= 24; p++)
     el("text", {
-      x: x + POINT_W / 2, y: top ? TOP - 9 : BOTTOM + 21,
+      x: pointX(p) + POINT_W / 2, y: p > 12 ? TOP - 9 : BOTTOM + 21,
       "text-anchor": "middle", "font-family": "sans-serif",
-      "font-size": 15, fill: COLOURS.label
-    }, svg).textContent = p;
+      "font-size": 15, fill: C.label
+    }, g).textContent = board.turn === 1 ? p : 25 - p;
+}
+
+function checker(g, side, at) {
+  const fill = side === "x" ? C.x : C.o;
+  const edge = side === "x" ? C.xEdge : C.oEdge;
+  if (at.slab)
+    return el("rect", {x: at.x - TRAY / 2 + 8, y: at.y - SLAB / 2 + 1,
+                       width: TRAY - 16, height: SLAB - 2, rx: 3, fill: fill,
+                       stroke: side === "x" ? C.xEdge : "#555"}, g);
+  const c = el("g", {transform: `translate(${at.x},${at.y})`}, g);
+  el("circle", {r: R, fill: fill, stroke: edge, "stroke-width": 2}, c);
+  el("circle", {r: R * 0.7, fill: "none",
+                stroke: side === "x" ? C.xEdge : "#555"}, c);
+  return c;
+}
+
+// The checkers of loc, leaving out the top `skip` of each side's stacks
+// (they are still in flight).
+function drawCheckers(g, locs, skip) {
+  for (const side of ["x", "o"])
+    for (const loc in locs[side]) {
+      const n = locs[side][loc], k = (skip[side] || {})[loc] || 0;
+      for (let i = 0; i < n - k; i++)
+        checker(g, side, slot(side, loc, i, n));
+    }
+}
+
+function die(g, x, y, v, side) {
+  const s = 44;
+  el("rect", {x: x - s / 2, y: y - s / 2, width: s, height: s, rx: 7,
+              fill: side === "x" ? C.x : C.o,
+              stroke: side === "x" ? C.xEdge : "#666", "stroke-width": 2}, g);
+  const d = s * 0.27;
+  const pips = {1: [[0, 0]], 2: [[-1, -1], [1, 1]],
+                3: [[-1, -1], [0, 0], [1, 1]],
+                4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+                5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
+                6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]}[v];
+  for (const [a, b] of pips)
+    el("circle", {cx: x + a * d, cy: y + b * d, r: 4.5,
+                  fill: side === "x" ? "#222" : "#eee"}, g);
+}
+
+// The cube: in the middle of the bar when centred, else by its owner's tray.
+function cube(g, board) {
+  if (!board.game || board.cube === undefined) return;
+  const s = 46;
+  const y = board.owner === 1 ? BOTTOM - s / 2 - 4 - 15 * SLAB - 6
+          : board.owner === 0 ? TOP + s / 2 + 4 + 15 * SLAB + 6 : MID;
+  const x = board.owner === -1 ? barX + BAR / 2 : trayX + TRAY / 2;
+  el("rect", {x: x - s / 2, y: y - s / 2, width: s, height: s, rx: 6,
+              fill: "#f6f1e1", stroke: "#333", "stroke-width": 2}, g);
+  el("text", {x: x, y: y + 8, "text-anchor": "middle",
+              "font-family": "sans-serif", "font-size": 22,
+              "font-weight": "bold", fill: "#222"}, g).textContent =
+      board.owner === -1 && board.cube === 1 ? 64 : board.cube;
+}
+
+// The dice of the side on roll, in the right half for X, the left for O.
+function dice(g, board) {
+  if (!board.game || !board.dice) return;
+  const side = board.turn === 1 ? "x" : "o";
+  const cx = side === "x" ? barX + BAR + 3 * POINT_W : FRAME + 3 * POINT_W;
+  die(g, cx - 30, MID, board.dice[0], side);
+  die(g, cx + 30, MID, board.dice[1], side);
+}
+
+function statusLine(board) {
+  const parts = [];
+  const names = board.names || ["O", "X"];
+  for (const p of [0, 1]) {
+    let s = `${p ? "X" : "O"}: ${names[p]}`;
+    if (board.score) s += `  ${board.score[p]}`;
+    s += `  (pips ${board.pips[p]})`;
+    parts.push(s);
+  }
+  let what = "";
+  if (board.game) {
+    const who = names[board.acting];
+    what = board.phase === "doubled" ? `${who} to take or drop`
+         : board.phase === "rolled" ? `${who} to move`
+         : `${who} on roll`;
+  } else if (board.score) {
+    what = "no game";
+  }
+  document.getElementById("status").textContent =
+      parts.join("      ") + (what ? "      — " + what : "");
+}
+
+// ---- the board as shown, and moving it on ----
+
+const svg = document.getElementById("board");
+drawBoard(el("g", {}, svg));
+const layer = el("g", {}, svg);
+let shown = null;
+
+function render(board, skip) {
+  layer.replaceChildren();
+  drawLabels(layer, board);
+  drawCheckers(layer, locations(board), skip || {});
+  cube(layer, board);
+  dice(layer, board);
+  statusLine(board);
+}
+
+// How far a location is from home, for the side: moves run from far to
+// near, so pairing the stacks that lost checkers with those that gained,
+// farthest first, matches each checker with where it went.
+function distance(side, loc) {
+  if (loc === "bar") return 25;
+  if (loc === "off") return 0;
+  return side === "x" ? +loc : 25 - +loc;
+}
+
+// The checkers that moved from a to b: {side, from, i, n, to, j, m}, i of n
+// counting up the stack at from in a, j of m at to in b.
+function movers(a, b) {
+  const la = locations(a), lb = locations(b), out = [];
+  for (const side of ["x", "o"]) {
+    const keys = new Set([...Object.keys(la[side]), ...Object.keys(lb[side])]);
+    const from = [], to = [];
+    for (const k of keys) {
+      const na = la[side][k] || 0, nb = lb[side][k] || 0;
+      for (let i = nb; i < na; i++) from.push({loc: k, i: i, n: na});
+      for (let j = na; j < nb; j++) to.push({loc: k, j: j, m: nb});
+    }
+    const far = (u, v) => distance(side, v.loc) - distance(side, u.loc);
+    from.sort(far);
+    to.sort(far);
+    for (let k = 0; k < Math.min(from.length, to.length); k++)
+      out.push({side, from: from[k], to: to[k]});
+  }
+  return out;
+}
+
+function sleep(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+// Shows board b, flying the checkers that moved from where they were.
+async function moveTo(b) {
+  const a = shown;
+  shown = b;
+  if (!a) return render(b);
+  const ms = movers(a, b);
+  if (ms.length === 0) return render(b);
+  const skip = {x: {}, o: {}};
+  for (const m of ms)
+    skip[m.side][m.to.loc] = (skip[m.side][m.to.loc] || 0) + 1;
+  render(b, skip);
+  const flying = el("g", {}, svg);
+  const paths = ms.map(m => {
+    const p = slot(m.side, m.from.loc, m.from.i, m.from.n);
+    const q = slot(m.side, m.to.loc, m.to.j, m.to.m);
+    const e = checker(flying, m.side, {x: 0, y: 0});
+    return {e, p, q};
+  });
+  await new Promise(done => {
+    const t0 = performance.now();
+    function step(now) {
+      const t = Math.min(1, (now - t0) / MOVE_MS);
+      const k = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+      for (const {e, p, q} of paths) {
+        const lift = Math.sin(Math.PI * k) * 40; // over the other checkers
+        e.setAttribute("transform", `translate(${p.x + (q.x - p.x) * k},` +
+                       `${p.y + (q.y - p.y) * k - lift})`);
+      }
+      if (t < 1) requestAnimationFrame(step); else done();
+    }
+    requestAnimationFrame(step);
+  });
+  flying.remove();
+  render(b);
+}
+
+// ---- the prompt ----
+
+const out = document.getElementById("out");
+const input = document.getElementById("input");
+const promptEl = document.getElementById("prompt");
+const typed = [];
+let place = 0;
+
+function print(text, cls) {
+  if (!text) return;
+  // The terminal's colours mean nothing here.
+  text = text.replace(/\x1b\[[0-9;]*m/g, "");
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text;
+  out.appendChild(span);
+  out.scrollTop = out.scrollHeight;
+}
+
+// Commands run one after another, each with its animation, however fast
+// they are typed.
+let queue = Promise.resolve();
+
+async function run(line) {
+  print(promptEl.textContent + line + "\n", "cmd");
+  let r;
+  try {
+    const res = await fetch("/command", {method: "POST", body: line});
+    if (!res.ok) throw new Error(await res.text());
+    r = await res.json();
+  } catch (e) {
+    print("fern is not answering: " + e.message + "\n");
+    return;
+  }
+  let last = null;
+  for (const f of r.frames) {
+    print(f.text);
+    await moveTo(f.board);
+    last = f.board;
+    await sleep(120);
+  }
+  print(r.text);
+  if (r.cut) print("(output cut)\n");
+  // A bare position stays until the next command; otherwise the game, which
+  // may have moved on since its last board, as when it ends.
+  if (!last || last.game) await moveTo(r.board);
+  promptEl.textContent = r.prompt;
+  if (r.quit) {
+    print("fern has quit.\n");
+    input.disabled = true;
   }
 }
 
-function checker(svg, cx, cy, side, count) {
-  el("circle", {cx: cx, cy: cy, r: R,
-                fill: side === "x" ? COLOURS.x : COLOURS.o,
-                stroke: side === "x" ? COLOURS.xEdge : COLOURS.oEdge,
-                "stroke-width": 2}, svg);
-  el("circle", {cx: cx, cy: cy, r: R * 0.7, fill: "none",
-                stroke: side === "x" ? COLOURS.xEdge : "#555",
-                "stroke-width": 1}, svg);
-  if (count)
-    el("text", {x: cx, y: cy + 6, "text-anchor": "middle",
-                "font-family": "sans-serif", "font-size": 18,
-                "font-weight": "bold",
-                fill: side === "x" ? "#000" : "#fff"}, svg).textContent = count;
-}
-
-// A stack of n checkers at cx, growing from y0 in direction dir. Past STACK
-// the last checker carries the count.
-function stack(svg, cx, y0, dir, side, n) {
-  const shown = Math.min(n, STACK);
-  for (let i = 0; i < shown; i++)
-    checker(svg, cx, y0 + dir * (R + 2 * R * i), side,
-            i === shown - 1 && n > STACK ? n : 0);
-}
-
-// Borne-off checkers as thin slabs in the tray, from its outer edge.
-function tray(svg, side, n) {
-  const slab = 13, top = side === "o";
-  for (let i = 0; i < n; i++) {
-    const y = top ? TOP + 4 + i * slab : BOTTOM - 4 - (i + 1) * slab;
-    el("rect", {x: trayX + 8, y: y + 1, width: TRAY - 16, height: slab - 2,
-                rx: 3, fill: side === "x" ? COLOURS.x : COLOURS.o,
-                stroke: side === "x" ? COLOURS.xEdge : "#555"}, svg);
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    const line = input.value;
+    input.value = "";
+    if (line.trim()) typed.push(line);
+    place = typed.length;
+    queue = queue.then(() => run(line));
+  } else if (e.key === "ArrowUp" && place > 0) {
+    input.value = typed[--place];
+    e.preventDefault();
+  } else if (e.key === "ArrowDown" && place < typed.length) {
+    input.value = ++place < typed.length ? typed[place] : "";
+    e.preventDefault();
   }
-}
-
-function drawPosition(svg, pos) {
-  const c = pos.checkers;
-  let x = 0, o = 0;
-  for (let p = 1; p <= 24; p++) {
-    const n = c[p];
-    if (n === 0) continue;
-    const top = p > 12;
-    stack(svg, pointX(p) + POINT_W / 2, top ? TOP : BOTTOM, top ? 1 : -1,
-          n > 0 ? "x" : "o", Math.abs(n));
-  }
-  for (const n of c) n > 0 ? (x += n) : (o -= n);
-  // On the bar, each side's checkers sit in the half they must enter from.
-  const mid = (TOP + BOTTOM) / 2;
-  if (c[25] > 0) stack(svg, barX + BAR / 2, mid + 2 * R, 1, "x", c[25]);
-  if (c[0] < 0) stack(svg, barX + BAR / 2, mid - 2 * R, -1, "o", -c[0]);
-  tray(svg, "x", 15 - x);
-  tray(svg, "o", 15 - o);
-}
+});
+document.getElementById("term").addEventListener("click", () => {
+  if (!getSelection().toString()) input.focus();
+});
 
 async function main() {
-  const svg = document.getElementById("board");
-  drawBoard(svg);
-  const pos = await (await fetch("/position")).json();
-  drawPosition(svg, pos);
-  document.title = "ferngammon " + pos.id;
+  const r = await (await fetch("/state")).json();
+  promptEl.textContent = r.prompt;
+  await moveTo(r.board);
 }
 main();
 </script>
