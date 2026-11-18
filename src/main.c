@@ -84,8 +84,14 @@ static const char HELP_NET[] =
     "                               the output, input layer first\n"
     "set backup <how>               the target's rolls: bellman, all 21\n"
     "                               (default); sextet, a balanced six; or\n"
-    "                               sampled, the one thrown; all use bellman\n"
-    "                               whenever a double is available\n"
+    "                               sampled, the one thrown; at cube ply 1\n"
+    "                               all use bellman whenever a double is\n"
+    "                               available\n"
+    "set cube ply 0|1               the cube in training: 1 (default) by\n"
+    "                               one-ply backups; 0 by the net's values\n"
+    "                               of the double declined and taken, with\n"
+    "                               the decision trained toward the action's\n"
+    "                               value\n"
     "set optimizer <name>           sgd (default), momentum or adam\n"
     "set batch <n>                  updates averaged into each step (default 1)\n"
     "set momentum <m>               the momentum optimizer's (default 0.9)\n"
@@ -186,6 +192,10 @@ static const char HELP_BENCH[] =
     "                               rollout and merge copy from the sample,\n"
     "                               the errors resample whole games\n"
     "set score ply <n>              the engine's depth, 0..4 (default 0)\n"
+    "set score cube-ply <n>|auto    its cube decisions' depth, 0..4; auto\n"
+    "                               (default) is the score ply, but at least\n"
+    "                               1, since only a net trained with cube ply\n"
+    "                               0 knows the cube at 0-ply\n"
     "set score play-candidates <n>  plays its search considers (default 8)\n"
     "set score play-delta <eq>      ... within this of the best (default 0.16)\n"
     "merge <out> <sample> <shard>...  the shards of a rollout as one\n"
@@ -205,6 +215,7 @@ typedef struct {
     long episodes;
     int nalpha; /* rates given: one for all layers, or one per weight layer */
     Backup backup;
+    int cube_ply; /* the cube in training, 0 or 1 (trainer_ply) */
     float alpha[NET_MAX_LAYERS + 1];
     NetTraining training; /* all but the rates, which are alpha */
     NetInit init;
@@ -223,6 +234,7 @@ typedef struct {
     long sample_decisions; /* 0 for off */
     double sample_play_delta, sample_delta, sample_cube_delta;
     int score_ply, score_play_candidates;
+    int score_cube_ply; /* -1: the score ply, but at least 1 */
     double score_play_delta;
     long rollout_games;
     int rollout_truncate; /* 0 for off */
@@ -429,6 +441,7 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     Net *net = net_new_init(1, rules, &shape, &s->init);
     Trainer *t = trainer_new(net, threads, &training);
     t->backup = s->backup;
+    t->cube_ply = s->cube_ply;
     Game g;
     long games = 0;
 
@@ -844,6 +857,8 @@ static const char *write_config(const Session *s) {
     if (ok && s->backup != BACKUP_BELLMAN)
         ok = fprintf(f, ",\n  \"backup\": \"%s\"",
                      backup_name(s->backup)) >= 0;
+    if (ok && s->cube_ply != 1)
+        ok = fprintf(f, ",\n  \"cube ply\": %d", s->cube_ply) >= 0;
     /* Only a run that trains with a database names one: it must have the
      * same one to resume. */
     if (ok && s->bearoff_training != BEAROFF_TRAINING_OFF)
@@ -891,6 +906,7 @@ static const char *config_types(const Config *c) {
         {"weight-decay", CONFIG_NUMBER}, {"init", CONFIG_STRING},
         {"threads", CONFIG_NUMBER}, {"seed", CONFIG_NUMBER},
         {"checkpoint-every", CONFIG_NUMBER}, {"backup", CONFIG_STRING},
+        {"cube ply", CONFIG_NUMBER},
         {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER},
         {"bearoff", CONFIG_STRING}, {"bearoff hash", CONFIG_STRING},
         {"bearoff training", CONFIG_STRING}
@@ -993,8 +1009,10 @@ static const char *read_config(Session *s, const char *dir) {
         return msg;
     }
     /* Runs from before the optimizer was a setting trained by plain sgd
-     * from a uniform 0.1, which is what a missing key means. */
+     * from a uniform 0.1, and decided the cube at one ply, which is what a
+     * missing key means. */
     static const char *const optional[][2] = {
+        {"cube ply", "1"},
         {"optimizer", "sgd"},        {"batch", "1"},
         {"momentum", "0.9"},         {"adam beta1", "0.9"},
         {"adam beta2", "0.999"},     {"adam epsilon", "1e-8"},
@@ -1203,6 +1221,7 @@ static const char *train_run(Session *s, Rules rules) {
     Rng rng = rng_seed(s->seed ^ s->games);
     Trainer *t = trainer_new(s->net, s->threads, &training);
     t->backup = s->backup;
+    t->cube_ply = s->cube_ply;
     trainer_use_bearoff(t, s->bearoff, s->bearoff_training);
     /* A net whose games end at the database never learns the races it
      * covers, so it comes to need it: each checkpoint says so. */
@@ -1227,10 +1246,12 @@ static const char *train_run(Session *s, Rules rules) {
                  s->bearoff_path, s->bearoff->checkers, s->bearoff->points,
                  bearoff_training_name(s->bearoff_training));
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
-             "backup %s, %s, %d threads, seed %llu%s",
+             "backup %s, %s, %d threads, seed %llu%s%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
              alpha, backup_name(s->backup), optimizer, s->threads,
-             (unsigned long long)s->seed, with);
+             (unsigned long long)s->seed, with,
+             s->cube_ply == 0 && rules_has_cube(rules) ? ", cube at 0-ply"
+                                                       : "");
 
     game_new(&g, &rng, rules);
     while (s->games < (uint64_t)s->episodes && !stopping) {
@@ -1500,6 +1521,10 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     } else if (strcmp(key, "backup") == 0) {
         if (!backup_parse(value, &s->backup))
             return "backup is bellman, sextet or sampled";
+    } else if (strcmp(key, "cube ply") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return "cube ply is 0 or 1";
+        s->cube_ply = value[0] - '0';
     } else if (strcmp(key, "optimizer") == 0) {
         if (!optimizer_parse(value, &s->training.optimizer))
             return "optimizer is sgd, momentum or adam";
@@ -1583,6 +1608,13 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
             return "score ply is 0..4";
         s->score_ply = (int)n;
+    } else if (strcmp(key, "score cube-ply") == 0) {
+        if (strcmp(value, "auto") == 0)
+            s->score_cube_ply = -1;
+        else if (!parse_long(value, 0, &n) || n > SEARCH_MAX_PLY)
+            return "score cube-ply is auto or 0..4";
+        else
+            s->score_cube_ply = (int)n;
     } else if (strcmp(key, "score play-candidates") == 0) {
         if (!parse_long(value, 1, &n) || n > ROLL_PLAYS_MAX)
             return "score play-candidates is a positive number";
@@ -1789,6 +1821,13 @@ static const char *cmd_sample(Session *s, long games, const char *out) {
     return NULL;
 }
 
+/* The depth of the scored engine's cube decisions. */
+static int score_cube_ply(const Session *s) {
+    if (s->score_cube_ply >= 0)
+        return s->score_cube_ply;
+    return s->score_ply > 0 ? s->score_ply : 1;
+}
+
 /* The equity the loaded net gives up on a benchmark (score.h): a line for
  * each kind of decision. The provenance is <bench>.games, which rollout and
  * merge copy from the sample's, if it exists. */
@@ -1817,6 +1856,7 @@ static const char *cmd_score(Session *s, const char *bench,
     }
     ScoreSettings set = {.net = s->net,
                          .ply = s->score_ply,
+                         .cube_ply = score_cube_ply(s),
                          .play_candidates = s->score_play_candidates,
                          .play_delta = s->score_play_delta,
                          .threads = s->threads,
@@ -1896,6 +1936,7 @@ static const char *cmd_score_pair(Session *s, const char *bench,
     for (int k = 0; k < 2 && err == NULL; k++) {
         ScoreSettings set = {.net = net[k],
                              .ply = s->score_ply,
+                             .cube_ply = score_cube_ply(s),
                              .play_candidates = s->score_play_candidates,
                              .play_delta = s->score_play_delta,
                              .threads = s->threads,
@@ -1983,6 +2024,7 @@ static const char *cmd_score_run(Session *s, const char *bench,
         if (err == NULL) {
             ScoreSettings set = {.net = net,
                                  .ply = s->score_ply,
+                                 .cube_ply = score_cube_ply(s),
                                  .play_candidates = s->score_play_candidates,
                                  .play_delta = s->score_play_delta,
                                  .threads = s->threads,
@@ -2428,6 +2470,8 @@ int main(int argc, char **argv) {
                  .sample_delta = 0.16,
                  .sample_cube_delta = 0.16,
                  .score_play_candidates = 8,
+                 .score_cube_ply = -1,
+                 .cube_ply = 1,
                  .score_play_delta = 0.16,
                  .rollout_games = BENCH_BLOCK,
                  .rollout_vr = true,

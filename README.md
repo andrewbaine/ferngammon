@@ -222,6 +222,21 @@ whenever a double is possible, and the position with the cube turned is trained
 as well: a net that knows it can decide the cube without a search. The cube
 stops at 4096.
 
+`set cube ply 0` decides the cube in training from the net instead, as
+PureTD does. A cube decision is one of the cube's five inputs, and so is
+each of the positions it leads to: the same position with the double
+declined (`hold`), and with the cube turned and in the opponent's hands
+(`owned`). The decision takes `hold` and `owned` from the net, two
+evaluations rather than two one-ply backups, and is trained toward the
+value of the action taken: `hold` if it holds, `2 * owned` if it doubles
+and is taken, and 1 if it doubles and is dropped. A drop ends the game;
+otherwise the turn goes on from the position the action left, which is
+trained like any other, by the run's backup. So the backup is sampled or
+sextet on every ply, and the net learns `hold` and `owned` from the turns
+that reach them. `config.json` records `"cube ply": 0`, and only then; a
+run without it decided the cube at one ply. A net trained this way can be
+scored with its cube at 0-ply, `set score cube-ply 0`.
+
 Jacoby changes only the terminal value: a win with the cube still centered is
 one point. The net sees the cube's position, so it can learn that a gammon is
 worth nothing until the cube is turned, which is the whole of the rule.

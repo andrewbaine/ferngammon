@@ -1530,6 +1530,7 @@ Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg) {
     t->cfg = *cfg;
     t->fwd = alloc_aligned(sizeof *t->fwd);
     t->backup = BACKUP_BELLMAN;
+    t->cube_ply = 1;
     if (!trainer_in_place(cfg)) {
         size_t bytes = n->nfloats * sizeof(float);
         t->grad = alloc_aligned(bytes);
@@ -1726,7 +1727,58 @@ bool trainer_stops_at(const Trainer *t, const GameState *s) {
            bearoff_index(t->bearoff, s) >= 0;
 }
 
+/* A diverged net keeps running and still beats a random mover, so stop
+ * before it can overwrite anything worth keeping. */
+static void check_finite(const Trainer *t, float delta) {
+    if (isfinite(delta))
+        return;
+    char recent[TRAINER_RECENT * 32] = "";
+    for (int i = 0; i < TRAINER_RECENT; i++) {
+        int j = (t->recent_at + i) % TRAINER_RECENT;
+        snprintf(recent + strlen(recent), sizeof recent - strlen(recent),
+                 " %.3g/%.3g", (double)t->recent_td[j],
+                 (double)t->recent_step[j]);
+    }
+    double n = t->updates > 0 ? (double)t->updates : 1;
+    log_line(stderr, "training diverged after %ld updates since the last "
+             "checkpoint: td rms %.4f, step mean %.3f max %.3f; the last "
+             "updates' td/step:%s",
+             t->updates, sqrt(t->td_sq / n), t->step_sum / n, t->step_max,
+             recent);
+    abort();
+}
+
+/* The cube at 0-ply: decided by the net's values of the position with the
+ * double declined and with the cube turned, and the decision trained
+ * toward the value of the action taken. Leaves g at the position the
+ * action leaves, with no double available, and returns the points if the
+ * double was dropped. */
+static int cube_at_0ply(Trainer *t, Game *g) {
+    GameState held = g->state, doubled = state_double(&g->state);
+    held.can_double = false;
+    float hold, owned;
+    if (!bearoff_cube_equities(t->bearoff, &g->state, &hold, &owned)) {
+        hold = net_value(t->net, &held);
+        owned = net_value(t->net, &doubled);
+    }
+    float target;
+    CubeAction action = cube_action(hold, 2 * owned, &target);
+    check_finite(t, update(t, &g->state, target, false));
+    if (action == CUBE_DROPPED)
+        return game_drop(g);
+    if (action == CUBE_TAKEN)
+        game_double(g);
+    else
+        g->state = held;
+    return 0;
+}
+
 int trainer_ply(Trainer *t, Game *g, Rng *r) {
+    if (t->cube_ply == 0 && rules_has_cube(g->rules) && g->state.can_double) {
+        int points = cube_at_0ply(t, g);
+        if (points > 0)
+            return points;
+    }
     Expansion *e = t->e;
     const GameState *states = e->states;
     float *values = t->values;
@@ -1793,27 +1845,9 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
         }
     }
 
-    /* A diverged net keeps running and still beats a random mover, so stop
-     * before it can overwrite anything worth keeping. */
     /* Without the cube nothing has moved the weights since the batch, so
      * its forward pass holds; with it, the update above may have. */
-    float delta = update(t, &g->state, target, !cube);
-    if (!isfinite(delta)) {
-        char recent[TRAINER_RECENT * 32] = "";
-        for (int i = 0; i < TRAINER_RECENT; i++) {
-            int j = (t->recent_at + i) % TRAINER_RECENT;
-            snprintf(recent + strlen(recent), sizeof recent - strlen(recent),
-                     " %.3g/%.3g", (double)t->recent_td[j],
-                     (double)t->recent_step[j]);
-        }
-        double n = t->updates > 0 ? (double)t->updates : 1;
-        log_line(stderr, "training diverged after %ld updates since the last "
-                 "checkpoint: td rms %.4f, step mean %.3f max %.3f; the last "
-                 "updates' td/step:%s",
-                 t->updates, sqrt(t->td_sq / n), t->step_sum / n,
-                 t->step_max, recent);
-        abort();
-    }
+    check_finite(t, update(t, &g->state, target, !cube));
 
     if (action == CUBE_DROPPED)
         return game_drop(g);

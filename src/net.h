@@ -294,8 +294,9 @@ float net_backup(const Expansion *e, const float *values);
  * double, so how good each face is, and the bonus of a double, cancel in
  * every draw rather than on average. The design was speedy's.
  * BACKUP_SAMPLED takes one roll: the thrown one, as TD-Gammon did.
- * When a double is available, every mode uses the full Bellman backup:
- * max/min of noisy estimates of ND and DT would bias the cube target.
+ * When a double is available and the cube is decided at one ply, every
+ * mode uses the full Bellman backup: max/min of noisy estimates of ND and
+ * DT would bias the cube target.
  *
  * The values are what config.json's "backup" names. */
 typedef enum { BACKUP_BELLMAN, BACKUP_SEXTET, BACKUP_SAMPLED } Backup;
@@ -363,6 +364,7 @@ typedef struct {
     NetTraining cfg;
     NetForward *fwd; /* the next update's forward pass */
     Backup backup; /* BACKUP_BELLMAN unless set after trainer_new */
+    int cube_ply;  /* 1 unless set after trainer_new; see trainer_ply */
     /* The optimizer's state, unless sgd with batch 1 and no decay updates
      * in place: the summed gradient, the velocity or adam's first moment,
      * adam's second moment, and the steps taken. Kept only for the life of
@@ -402,7 +404,15 @@ void trainer_flush(Trainer *t);
 
 /* Decides the cube, updates the net, plays the best move for g's dice and
  * throws the next ones. Returns the points won if that ended the game,
- * otherwise 0. */
+ * otherwise 0.
+ *
+ * With cube_ply 1 the cube is decided from one-ply backups of ND and DT
+ * over every roll, and the decision trained toward the better. With
+ * cube_ply 0 it is decided from the net: ND is the value of the position
+ * with the double declined, DT twice its value with the cube turned. The
+ * decision is trained toward ND, DT or 1, the value of the action taken,
+ * and the turn goes on from the position the action leaves as an
+ * ordinary ply, by the trainer's backup. */
 int trainer_ply(Trainer *t, Game *g, Rng *r);
 
 /* How training uses a bearoff database (bearoff.h), by config.json's

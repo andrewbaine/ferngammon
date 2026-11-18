@@ -175,12 +175,16 @@ Measured from before the roll, a 2-ply checker play therefore looks one ply
 deeper than a 2-ply cube decision, since its own move comes first; gnubg
 counts the same way.
 
-**Double or not has no 0-ply value.** `E0(s)` is trained toward
-`max(ND, min(DT, 1))`, the value with the decision already made, and cannot
-be split back into ND and DT. Evaluating `s` with the double removed is no
-help: the net input for "a cube the mover could turn, but no double this
-turn" occurs only in the opening position, so that value is untrained.
-Wherever play is at 0-ply, cube actions are therefore made at 1-ply.
+**Double or not at 0-ply needs a net trained for it.** `E0(s)` is trained
+toward `max(ND, min(DT, 1))`, the value with the decision already made, and
+cannot be split back into ND and DT. The 0-ply decision reads them from
+other inputs: ND is `E0` of `s` with the double declined, the same checkers
+and cube with no double available, and DT is `2 E0(s^)`. Training with
+`set cube ply 0` trains those inputs on every turn that reaches them. A net
+trained with the cube at 1-ply has seen the first only in the opening
+position, so its 0-ply ND is untrained, and for it the sampler's and
+rollout's cube actions stay at 1-ply. `set score cube-ply` sets the
+scorer's.
 
 ### Candidates
 
@@ -904,7 +908,8 @@ benchmark is for.
   record's worst loss, which understates the true loss, and counted as a
   miss. The misses say how far the benchmark's candidates fit the engine.
 - **Double or not,** on every cube decision. The engine decides by its own
-  n-ply equities, at 1-ply when n is 0, and loses the rollout's value of
+  equities at `set score cube-ply`: by default the score ply, but 1-ply
+  when that is 0. It loses the rollout's value of
   the right action less that of its own: `max(nd, min(dt, 1))` less `nd`
   if it holds, or less `min(dt, 1)` if it doubles. A double is valued as
   the opponent answering it rightly.
@@ -973,6 +978,7 @@ performance ratings are scaled differently; this is plain equity.
 | `set seed <n>`                         | time    | `sample.seed`, `rollout.seed` |
 | `load bearoff <file>`                  | none    | `sample.bearoff`, `rollout.bearoff` |
 | `set score ply <n>`                    | 0       | (not in a file)          |
+| `set score cube-ply <n>\|auto`         | auto    | (not in a file)          |
 | `set score play-candidates <n>`        | 8       | (not in a file)          |
 | `set score play-delta <equity>`        | 0.16    | (not in a file)          |
 

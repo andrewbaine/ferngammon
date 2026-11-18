@@ -1234,6 +1234,31 @@ static void test_backups(void) {
             net_free(nets[1]);
         }
 
+    /* So does the cube at 0-ply, under each rule with the cube. */
+    for (Backup b = BACKUP_BELLMAN; b <= BACKUP_SAMPLED; b++)
+        for (Rules rules = JACOBY; rules <= CUBEFUL; rules++) {
+            Net *nets[2];
+            int threads[2] = {1, 3};
+            for (int i = 0; i < 2; i++) {
+                Rng r = rng_seed(13);
+                Game g;
+                nets[i] = net_new(6, rules, &NET_DEFAULT_SHAPE);
+                NetTraining cfg = net_training(0.01f);
+                Trainer *t = trainer_new(nets[i], threads[i], &cfg);
+                t->backup = b;
+                t->cube_ply = 0;
+                game_new(&g, &r, rules);
+                for (int ply = 0; ply < 400; ply++)
+                    if (trainer_ply(t, &g, &r) > 0)
+                        game_new(&g, &r, rules);
+                CHECK(t->updates > 0);
+                trainer_free(t);
+            }
+            CHECK(net_equal(nets[0], nets[1]));
+            net_free(nets[0]);
+            net_free(nets[1]);
+        }
+
     Rng r = rng_seed(14);
     for (int trial = 0; trial < 40; trial++) {
         Game start;
@@ -1486,11 +1511,12 @@ static void test_cube(void) {
 /* Every ply of cubeful training leaves a state the rules allow: the mover's
  * play from their dice, with the cube either untouched or turned once, and a
  * drop scoring the cube for the doubler. */
-static void test_trainer_cube_under(Rules rules) {
+static void test_trainer_cube_under(Rules rules, int cube_ply) {
     Rng r = rng_seed(11);
     Net *n = net_new(5, rules, &NET_DEFAULT_SHAPE);
     NetTraining cfg = net_training(0.003f);
     Trainer *t = trainer_new(n, 2, &cfg);
+    t->cube_ply = cube_ply;
     Game g;
     int turned = 0, games = 0;
 
@@ -1540,8 +1566,10 @@ static void test_trainer_cube_under(Rules rules) {
 }
 
 static void test_trainer_cube(void) {
-    test_trainer_cube_under(JACOBY);
-    test_trainer_cube_under(CUBEFUL);
+    for (int cube_ply = 0; cube_ply < 2; cube_ply++) {
+        test_trainer_cube_under(JACOBY, cube_ply);
+        test_trainer_cube_under(CUBEFUL, cube_ply);
+    }
 
     /* Without a cube in the rules the trainer never turns it. */
     Rng r = rng_seed(12);
@@ -1581,6 +1609,68 @@ static void test_trainer_cube(void) {
         trainer_free(t);
         net_free(n);
     }
+}
+
+/* The cube at 0-ply. A net whose every weight is 0 but the output's bias b
+ * values every position in play at b: ND is b and DT 2b. So b = -0.2 holds,
+ * b = 0.3 doubles and is taken, and b = 0.7 doubles and is dropped, and the
+ * first update moves the decision toward ND, DT or 1. With no rate the
+ * net stays put, so each delta is exactly the target less b. */
+static void test_trainer_cube_0ply(void) {
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_RELU}, ENC_TESAURO};
+    const float bias[3] = {-0.2f, 0.3f, 0.7f};
+    for (int owned = 0; owned < 2; owned++)
+        for (int k = 0; k < 3; k++) {
+            Net *n = net_new(5, JACOBY, &shape);
+            memset(n->blob, 0, n->nfloats * sizeof(float));
+            *n->bias_out = bias[k];
+            NetTraining still = net_training(0.01f);
+            still.alpha = (NetRates){{0}};
+            Trainer *t = trainer_new(n, 1, &still);
+            t->cube_ply = 0;
+            Game g = {.rules = JACOBY, .state = state_start(P1),
+                      .dice = {3, 1}, .winner = -1};
+            g.state.can_double = true;
+            if (owned) {
+                g.state.cube = P1;
+                g.state.cube_turns = 1;
+            }
+            GameState before = g.state;
+            Rng r = rng_seed(2);
+            trainer_stats_reset(t);
+            int points = trainer_ply(t, &g, &r);
+            float want[3] = {-0.2f, 0.6f, 1.0f};
+            CHECK(t->recent_td[0] == want[k] - bias[k]);
+            if (k == 2) {
+                CHECK(points == 1 << owned && t->updates == 1);
+                CHECK(g.winner == P1 && g.points == 1 << owned);
+            } else {
+                /* The turn goes on as an ordinary ply from the position
+                 * the action left: the cube untouched, or turned once. */
+                CHECK(points == 0 && t->updates == 2);
+                CHECK(g.state.turn == P2);
+                CHECK(g.state.cube_turns == before.cube_turns + (k == 1));
+                CHECK(g.state.cube == (k == 1 ? P2 : before.cube));
+                CHECK(g.state.can_double == (k == 1 || !owned));
+            }
+            trainer_free(t);
+            net_free(n);
+        }
+
+    /* search_cube at 0-ply is the net's values of the double declined and
+     * taken. */
+    Net *n = net_new(17, JACOBY, &shape);
+    Search *s = search_new(n);
+    GameState t = state_start(P1);
+    t.can_double = true;
+    GameState held = t, doubled = state_double(&t);
+    held.can_double = false;
+    float nd, dt;
+    search_cube(s, &t, 0, &nd, &dt);
+    CHECK(nd == net_value(n, &held) && dt == 2 * net_value(n, &doubled));
+    CHECK(nd != net_value(n, &t));
+    search_free(s);
+    net_free(n);
 }
 
 /* A net moved on to rules with the cube values every position as it did,
@@ -3359,8 +3449,9 @@ static void test_score(void) {
     spit(path, text);
     free(text);
 
-    ScoreSettings set = {.net = n, .ply = 0, .play_candidates = 8,
-                         .play_delta = 0.16, .threads = 3};
+    ScoreSettings set = {.net = n, .ply = 0, .cube_ply = 1,
+                         .play_candidates = 8, .play_delta = 0.16,
+                         .threads = 3};
     ScoreResult r;
     char err[1400] = "";
     FILE *d = fopen(details, "w");
@@ -4300,6 +4391,7 @@ int main(void) {
     test_net_threads();
     test_cube();
     test_trainer_cube();
+    test_trainer_cube_0ply();
     test_net_file();
     test_net_player();
     test_match();

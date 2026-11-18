@@ -367,6 +367,19 @@ grep -q '"backup": "sampled"' "$dir/sampled/config.json"
 if printf 'set backup coin\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: backup is bellman, sextet or sampled" "$dir/err30"
 
+# The cube at 0-ply: at 1 by default and not written; 0 is recorded in
+# config.json, read back by resume, and named in the log.
+not grep -q '"cube ply"' "$dir/sampled/config.json"
+not grep -q "cube at 0-ply" "$dir/sampled.out"
+printf 'set encoding tesauro\nset hidden 16\nset cube use on\nset jacoby on\nset cube ply 0\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/cube0\ntrain\n' "$dir" | $fern > "$dir/cube0.out"
+grep -q "training to 2 games from 0, alpha 0.003, backup bellman, sgd, 2 threads, seed 3, cube at 0-ply$" "$dir/cube0.out"
+grep -q '"cube ply": 0' "$dir/cube0/config.json"
+sed -i.bak 's/"episodes": 2,/"episodes": 3,/' "$dir/cube0/config.json"
+$fern --exec resume "$dir/cube0" > "$dir/cube02.out"
+grep -q "training to 3 games from 2, .*, cube at 0-ply$" "$dir/cube02.out"
+if printf 'set cube ply 2\n' | $fern 2> "$dir/err30b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: cube ply is 0 or 1$" "$dir/err30b"
+
 # The encoding by name: tesauro trains and records its name; the retired
 # table and tesauro+derived are refused, as setting, as run and as net.
 printf 'set encoding tesauro\nset hidden 16\nset episodes 1\nset threads 1\nset seed 3\nset checkpoints %s/tes\ntrain\n' "$dir" > "$dir/tes.fern"
@@ -590,6 +603,9 @@ if printf 'load weights %s/tes2/latest.net\nscore %s/b0.bm\n' "$dir" "$dir" | $f
 grep -q "one shard of a benchmark: merge them first$" "$dir/err39"
 if printf 'set score ply 9\n' | $fern 2> "$dir/err40"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: score ply is 0..4$" "$dir/err40"
+printf 'set score cube-ply 0\nset score cube-ply auto\nset score cube-ply 4\n' | $fern
+if printf 'set score cube-ply 5\n' | $fern 2> "$dir/err40b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: score cube-ply is auto or 0..4$" "$dir/err40b"
 if printf "load weights %s/tes2/latest.net\n$roll"'set rollout truncate 3\nrollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err29"
 if printf 'load weights %s/rates/1.net\nrollout %s/s0.bm %s/c.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
