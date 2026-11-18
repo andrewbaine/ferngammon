@@ -12,6 +12,9 @@
 # Watch cube0's drops in train.log for the drop attractor.
 #
 #   tools/sky/launch.sh jobs/sky/cube0.sh
+#
+# On-demand: on 2026-11-18 spot c7i.2xlarge in us-east-2 was taken back
+# 13 times in two hours, before cube0 had trained at all.
 EXP=cube0
 HIDDEN=256,256
 ALPHA=0.001
@@ -19,6 +22,7 @@ THREADS=8
 RULES=jacoby
 FROM=money256/c2/money/5500000.net
 CUBE_PLY="cube0:0 cube1:1"
+SPOT=no
 RUNS="
 cube0-s1 401 sextet:10800
 cube1-s1 401 sextet:10800

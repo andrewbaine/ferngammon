@@ -6,7 +6,8 @@
 #
 # The file is sh that sets EXP, the shared settings (HIDDEN, ALPHA, THREADS,
 # ENCODING, FROM, RULES, BEAROFF), and RUNS, one "name seed phases" per
-# line. CUBE_PLY is by arm, as BEAROFF_TRAINING is: a list of "arm:ply", as
+# line. SPOT=no runs them on on-demand VMs, for when spot capacity is too
+# scarce to make progress; the default is spot. CUBE_PLY is by arm, as BEAROFF_TRAINING is: a list of "arm:ply", as
 # "cube0:0", and an arm not in it takes fern's default. Naming runs launches only those. BEAROFF_TRAINING is by arm, the
 # name without its -s<k>: a list of "arm:how", as "off:off stop:stop", and
 # an arm not in it trains off, without the database, exactly as before. A run already done in the bucket is skipped by
@@ -29,7 +30,7 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
-BEAROFF_TRAINING= CUBE_PLY=
+BEAROFF_TRAINING= CUBE_PLY= SPOT=yes
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
 
@@ -50,7 +51,9 @@ echo "$RUNS" | while read -r name seed phases; do
         if [ "${t%%:*}" = "$arm" ]; then ply=${t#*:}; fi
     done
     echo "launching $EXP/$name: seed $seed, $phases${BEAROFF:+, bearoff $how}${ply:+, cube ply $ply}"
-    sky jobs launch -y -d -n "fern-$EXP-$name" tools/sky/arm.yaml \
+    spot=--use-spot
+    [ "$SPOT" != no ] || spot=--no-use-spot
+    sky jobs launch -y -d -n "fern-$EXP-$name" tools/sky/arm.yaml $spot \
         --config jobs.bucket=s3://fern-runs/sky-tmp \
         --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
         --env PHASES="$phases" --env HIDDEN="$HIDDEN" --env ALPHA="$ALPHA" \
