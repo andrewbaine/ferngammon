@@ -146,6 +146,18 @@ one cubeful training job.
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 
+## Benchmarking
+
+- **The key metric is the net's loss at 0-ply.** Always score a model at
+  `set score ply 0` (the default) and report that number first, whatever
+  it was trained with. A 1-ply or 2-ply score may go beside it as another
+  column, but never in place of it: search hides a weak net, and 0-ply is
+  what training improves and what play costs least. At 0-ply the cube is
+  still decided at 1-ply, since double or not has no 0-ply value
+  (`docs/rollouts.md`).
+- Compare runs at equal training hours (`timeline.tsv`), on a benchmark of
+  their rules.
+
 ## Invariants: do not break these
 
 - **`GameState` is exactly 32 bytes, 32-byte aligned, with no padding.** It is

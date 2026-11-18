@@ -148,6 +148,10 @@ compares two nets on the same decisions, with the much smaller error of
 their paired difference, and `score-run <bench> <dir> [<every>]` scores a
 run's checkpoints, each against the one before.
 
+The loss at 0-ply, the default `set score ply 0`, is fern's key metric:
+every model is benchmarked there first. Deeper scores may be shown beside
+it, but not instead of it, since search hides a weak net.
+
 ## Layout
 
 | File            | What it does                                        |
