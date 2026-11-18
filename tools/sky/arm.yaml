@@ -35,6 +35,7 @@ envs:
   RULES: ""
   BEAROFF: ""
   BEAROFF_TRAINING: "off"
+  CUBE_PLY: ""
   COMMIT: ""
 
 setup: |

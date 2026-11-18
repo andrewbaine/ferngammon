@@ -19,6 +19,8 @@
 #              bearoff/dmp-15-6.db, copied to the VM outside the run's
 #              directory, which is synced up and must not hold it
 #   BEAROFF_TRAINING   off, backup or stop, with BEAROFF (README.md)
+#   CUBE_PLY   optional: 0 or 1, fern's set cube ply; fern's default, 1, if
+#              empty
 #
 # The fern run is $RUN/run, with config.json and the checkpoints. Beside it:
 #
@@ -44,6 +46,7 @@ EVERY=${EVERY:-10000}
 RULES=${RULES:-}
 BEAROFF=${BEAROFF:-}
 BEAROFF_TRAINING=${BEAROFF_TRAINING:-off}
+CUBE_PLY=${CUBE_PLY:-}
 REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-run}/$RUN
 R=$D/run
@@ -201,6 +204,7 @@ while :; do
                 echo "load bearoff $DB"
                 echo "set bearoff training $BEAROFF_TRAINING"
             fi
+            [ -z "$CUBE_PLY" ] || echo "set cube ply $CUBE_PLY"
             echo "set alpha $ALPHA"
             echo "set backup $backup"
             echo "set episodes 1000000000"

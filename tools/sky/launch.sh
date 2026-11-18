@@ -6,7 +6,8 @@
 #
 # The file is sh that sets EXP, the shared settings (HIDDEN, ALPHA, THREADS,
 # ENCODING, FROM, RULES, BEAROFF), and RUNS, one "name seed phases" per
-# line. Naming runs launches only those. BEAROFF_TRAINING is by arm, the
+# line. CUBE_PLY is by arm, as BEAROFF_TRAINING is: a list of "arm:ply", as
+# "cube0:0", and an arm not in it takes fern's default. Naming runs launches only those. BEAROFF_TRAINING is by arm, the
 # name without its -s<k>: a list of "arm:how", as "off:off stop:stop", and
 # an arm not in it trains off, without the database, exactly as before. A run already done in the bucket is skipped by
 # arm.sh itself, so launching again is safe.
@@ -28,7 +29,7 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
-BEAROFF_TRAINING=
+BEAROFF_TRAINING= CUBE_PLY=
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
 
@@ -44,7 +45,11 @@ echo "$RUNS" | while read -r name seed phases; do
     for t in $BEAROFF_TRAINING; do
         if [ "${t%%:*}" = "$arm" ]; then how=${t#*:}; fi
     done
-    echo "launching $EXP/$name: seed $seed, $phases${BEAROFF:+, bearoff $how}"
+    ply=
+    for t in $CUBE_PLY; do
+        if [ "${t%%:*}" = "$arm" ]; then ply=${t#*:}; fi
+    done
+    echo "launching $EXP/$name: seed $seed, $phases${BEAROFF:+, bearoff $how}${ply:+, cube ply $ply}"
     sky jobs launch -y -d -n "fern-$EXP-$name" tools/sky/arm.yaml \
         --config jobs.bucket=s3://fern-runs/sky-tmp \
         --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
@@ -52,5 +57,6 @@ echo "$RUNS" | while read -r name seed phases; do
         --env THREADS="$THREADS" --env ENCODING="$ENCODING" \
         --env FROM="$FROM" --env RULES="$RULES" \
         --env BEAROFF="$([ "$how" = off ] || echo "$BEAROFF")" \
-        --env BEAROFF_TRAINING="$how" --env COMMIT="$COMMIT" < /dev/null
+        --env BEAROFF_TRAINING="$how" --env CUBE_PLY="$ply" \
+        --env COMMIT="$COMMIT" < /dev/null
 done
