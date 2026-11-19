@@ -12,8 +12,9 @@
  *          ND if min(DT, 1) <= ND, else min(DT, 1).
  *
  * A finished game is worth exactly what the rules score it, at any depth.
- * E1 is the target training moves E0 toward, to the bit, and the cube
- * decision at 1-ply is net_cube_equities's.
+ * Where no double is available, E1 is the target training moves E0
+ * toward, to the bit. The cube decision at 0-ply is net_cube_0ply's, the
+ * one training and play make.
  *
  * Moves inside the tree are always chosen at 0-ply. A Search is for one
  * thread; give each thread its own. */
@@ -48,9 +49,9 @@ float search_hold(Search *s, const GameState *t, int n);
 
 /* The cube decision at n-ply, 0 <= n <= SEARCH_MAX_PLY: nd = Hn(t) and
  * dt = 2 Hn(state_double(t)), per unit of the cube before the double. The
- * player on turn of t must be allowed to double. At 0-ply they are the
- * net's values of t with the double declined and of state_double(t), which
- * only a net trained with the cube at 0-ply has learned (trainer_ply). */
+ * player on turn of t must be allowed to double. At 0-ply they are
+ * net_cube_0ply's: the net's values of t with the double declined and of
+ * state_double(t). */
 void search_cube(Search *s, const GameState *t, int n, float *nd, float *dt);
 
 /* Every legal play of a roll from t, best first by 0-ply, ties in expand's

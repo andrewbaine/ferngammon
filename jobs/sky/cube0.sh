@@ -17,6 +17,10 @@
 #
 #   tools/sky/launch.sh jobs/sky/cube0.sh
 #
+# Launched from 4ed007f, when the cube could still be decided at 1-ply.
+# Since then 0-ply is the only cube and CUBE_PLY is not read: launched
+# again, cube1 would train at 0-ply too.
+#
 # EXP is cube0c: cube0 was a first try from money256's jacoby net,
 # cancelled after an hour, and a new name keeps arm.sh from resuming it.
 #

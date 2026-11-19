@@ -340,7 +340,7 @@ void bench_write_header(FILE *f, const BenchHeader *h) {
     if (h->sample_part != NULL) {
         fputs(h->sample_part, f);
     } else {
-        fputs("fernbm 1\n", f);
+        fputs("fernbm 2\n", f);
         fputs(OPENING, f);
         for (int i = 0; i <= KEY_RECORDS; i++)
             if (key_written(h, i))
@@ -491,7 +491,7 @@ static const char *expects(const Key *k, char *buf, size_t size) {
         snprintf(buf, size, "a whole number of at least %ld", k->min);
         return buf;
     case K_FIXED:
-        snprintf(buf, size, "%ld in version 1", k->min);
+        snprintf(buf, size, "%ld in version 2", k->min);
         return buf;
     case K_DOUBLE:
         return "a number of at least 0";
@@ -696,8 +696,13 @@ bool bench_read_header(BenchReader *r, BenchHeader *h, char *err,
         fail(err, size, 1, "the file is empty");
     if (got <= 0)
         goto bad;
-    if (strcmp(r->text, "fernbm 1") != 0) {
-        fail(err, size, r->line, "not a fernbm 1 file");
+    if (strcmp(r->text, "fernbm 1") == 0) {
+        fail(err, size, r->line, "a fernbm 1 file, whose cube was decided at "
+             "1-ply: sample and roll out again");
+        goto bad;
+    }
+    if (strcmp(r->text, "fernbm 2") != 0) {
+        fail(err, size, r->line, "not a fernbm 2 file");
         goto bad;
     }
     append(&part, &len, &cap, r->text);

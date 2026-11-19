@@ -1,4 +1,4 @@
-/* Rollout benchmark files, fernbm 1 (docs/rollouts.md): the header that
+/* Rollout benchmark files, fernbm 2 (docs/rollouts.md): the header that
  * says everything that made a file, and its records, one decision a line.
  *
  * A sample file lists hard decisions met in self-play: cube decisions, and
@@ -7,7 +7,7 @@
  * each record with its equities and their standard errors.
  *
  * The reader is strict. It refuses a missing, unknown, repeated or
- * out-of-order key, a value that does not parse or that version 1 fixes
+ * out-of-order key, a value that does not parse or that version 2 fixes
  * otherwise, and any record that is not a decision of the file's rules:
  * every candidate must be a distinct legal play of its roll, and a
  * benchmark's candidates must come best first and then by ascending loss. */
@@ -24,14 +24,16 @@
 #include "net.h"
 #include "state.h"
 
-/* The values version 1 fixes. They are written in every header, so a later
- * version that lets them vary needs no new format. */
+/* The values version 2 fixes. They are written in every header, so a later
+ * version that lets them vary needs no new format. Version 1 decided the
+ * cube at 1-ply, in the screen and in the rollout player; its files are
+ * refused. */
 enum {
     BENCH_CANDIDATE_PLY = 0,
-    BENCH_CUBE_SCREEN_PLY = 1,
+    BENCH_CUBE_SCREEN_PLY = 0,
     BENCH_STRATIFIED_ROLLS = 2,
     BENCH_CHECKER_PLY = 0,
-    BENCH_CUBE_PLY = 1,
+    BENCH_CUBE_PLY = 0,
     BENCH_START_CUBE_TURNS = 0,
     BENCH_BLOCK = 1296, /* rollout games come in blocks of every two rolls */
     BENCH_TEXT_MAX = 1024
@@ -122,7 +124,7 @@ typedef struct {
 BenchRecord *bench_record_new(void);
 void bench_record_free(BenchRecord *r);
 
-/* Writes the header, from "fernbm 1" through "end": the sample part, the
+/* Writes the header, from "fernbm 2" through "end": the sample part, the
  * rollout part if h->rolled, and the comment on the records of that kind of
  * file. */
 void bench_write_header(FILE *f, const BenchHeader *h);

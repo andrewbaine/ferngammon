@@ -1416,19 +1416,6 @@ CubeAction cube_action(float hold, float doubled, float *value) {
     return action;
 }
 
-/* The successors in e with the cube turned by the player on turn of s. */
-static void turned_states(const Expansion *e, const GameState *s,
-                          GameState *out) {
-    GameState doubled = state_double(s);
-    GameState after = state_next(&doubled);
-    for (int i = 0; i < e->nstates; i++) {
-        out[i] = e->states[i];
-        out[i].cube = after.cube;
-        out[i].can_double = after.can_double;
-        out[i].cube_turns = after.cube_turns;
-    }
-}
-
 /* ---- the net as a player ---- */
 
 NetPlayer *net_player_new(const Net *n) {
@@ -1436,7 +1423,7 @@ NetPlayer *net_player_new(const Net *n) {
     p->net = n;
     p->bearoff = NULL;
     p->e = expansion_new();
-    p->turned = alloc_aligned(PLAYS_MAX * sizeof *p->turned);
+    p->plays = alloc_aligned(ROLL_PLAYS_MAX * sizeof *p->plays);
     p->values = alloc_aligned(PLAYS_MAX * sizeof *p->values);
     p->batch = alloc_aligned(ROLL_PLAYS_MAX * sizeof *p->batch);
     return p;
@@ -1444,7 +1431,7 @@ NetPlayer *net_player_new(const Net *n) {
 
 void net_player_free(NetPlayer *p) {
     expansion_free(p->e);
-    free(p->turned);
+    free(p->plays);
     free(p->values);
     free(p->batch);
     free(p);
@@ -1470,25 +1457,28 @@ static int net_move(const Game *g, const Expansion *e, int roll, void *ctx) {
     (void)g;
     int n = roll_plays(e, roll);
     for (int i = 0; i < n; i++)
-        p->turned[i] = *roll_state(e, roll, i);
-    player_values(p, p->turned, n, p->batch);
+        p->plays[i] = *roll_state(e, roll, i);
+    player_values(p, p->plays, n, p->batch);
     for (int i = 0; i < n; i++)
         p->values[roll_state_index(e, roll, i)] = p->batch[i];
     return net_best_play(e, p->values, roll);
 }
 
+void net_cube_0ply(const Net *n, const Bearoff *b, const GameState *s,
+                   float *hold, float *owned) {
+    if (bearoff_cube_equities(b, s, hold, owned))
+        return;
+    GameState states[2] = {*s, state_double(s)};
+    states[0].can_double = false;
+    float values[2];
+    net_values(n, states, 2, values);
+    *hold = values[0];
+    *owned = values[1];
+}
+
 void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
                        float *owned) {
-    if (bearoff_cube_equities(p->bearoff, s, hold, owned))
-        return;
-    Expansion *e = p->e;
-    expand(s, e);
-    player_values(p, e->states, e->nstates, p->values);
-    *hold = net_backup(e, p->values);
-
-    turned_states(e, s, p->turned);
-    player_values(p, p->turned, e->nstates, p->values);
-    *owned = net_backup(e, p->values);
+    net_cube_0ply(p->net, p->bearoff, s, hold, owned);
 }
 
 static bool net_offer(const Game *g, void *ctx) {
@@ -1525,12 +1515,9 @@ Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg) {
     t->pool = net_pool_new(n, threads);
     t->e = expansion_new();
     t->values = alloc_aligned(PLAYS_MAX * sizeof *t->values);
-    t->doubled = alloc_aligned(PLAYS_MAX * sizeof *t->doubled);
-    t->doubled_values = alloc_aligned(PLAYS_MAX * sizeof *t->doubled_values);
     t->cfg = *cfg;
     t->fwd = alloc_aligned(sizeof *t->fwd);
     t->backup = BACKUP_BELLMAN;
-    t->cube_ply = 1;
     if (!trainer_in_place(cfg)) {
         size_t bytes = n->nfloats * sizeof(float);
         t->grad = alloc_aligned(bytes);
@@ -1689,8 +1676,6 @@ void trainer_free(Trainer *t) {
     net_pool_free(t->pool);
     expansion_free(t->e);
     free(t->values);
-    free(t->doubled);
-    free(t->doubled_values);
     free(t->grad);
     free(t->moment1);
     free(t->moment2);
@@ -1748,20 +1733,13 @@ static void check_finite(const Trainer *t, float delta) {
     abort();
 }
 
-/* The cube at 0-ply: decided by the net's values of the position with the
- * double declined and with the cube turned, and the decision trained
- * toward the value of the action taken. Leaves g at the position the
- * action leaves, with no double available, and returns the points if the
- * double was dropped. */
-static int cube_at_0ply(Trainer *t, Game *g) {
-    GameState held = g->state, doubled = state_double(&g->state);
-    held.can_double = false;
-    float hold, owned;
-    if (!bearoff_cube_equities(t->bearoff, &g->state, &hold, &owned)) {
-        hold = net_value(t->net, &held);
-        owned = net_value(t->net, &doubled);
-    }
-    float target;
+/* The cube at 0-ply (net_cube_0ply), the decision trained toward the
+ * value of the action taken. Leaves g at the position the action leaves,
+ * with no double available, and returns the points if the double was
+ * dropped. */
+static int decide_cube(Trainer *t, Game *g) {
+    float hold, owned, target;
+    net_cube_0ply(t->net, t->bearoff, &g->state, &hold, &owned);
     CubeAction action = cube_action(hold, 2 * owned, &target);
     check_finite(t, update(t, &g->state, target, false));
     if (action == CUBE_DROPPED)
@@ -1769,13 +1747,13 @@ static int cube_at_0ply(Trainer *t, Game *g) {
     if (action == CUBE_TAKEN)
         game_double(g);
     else
-        g->state = held;
+        g->state.can_double = false;
     return 0;
 }
 
 int trainer_ply(Trainer *t, Game *g, Rng *r) {
-    if (t->cube_ply == 0 && rules_has_cube(g->rules) && g->state.can_double) {
-        int points = cube_at_0ply(t, g);
+    if (rules_has_cube(g->rules) && g->state.can_double) {
+        int points = decide_cube(t, g);
         if (points > 0)
             return points;
     }
@@ -1787,11 +1765,8 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
      * those and the thrown one, which is played. Bellman draws nothing, so
      * its dice are those of every run before the other backups. */
     int roll = roll_index(g->dice[0], g->dice[1]);
-    bool cube = rules_has_cube(g->rules) && g->state.can_double;
     int rolls[6], nrolls = 0;
-    /* The max/min of noisy cube equities is biased. Decide the cube from
-     * both full expectations, never from the dice chosen for a backup. */
-    if (!cube && t->backup == BACKUP_SEXTET) {
+    if (t->backup == BACKUP_SEXTET) {
         int faces[6] = {1, 2, 3, 4, 5, 6};
         for (int i = 5; i > 0; i--) {
             int j = (int)rng_below(r, (uint32_t)(i + 1));
@@ -1801,7 +1776,7 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
         }
         net_sextet_rolls(faces, rolls);
         nrolls = 6;
-    } else if (!cube && t->backup == BACKUP_SAMPLED) {
+    } else if (t->backup == BACKUP_SAMPLED) {
         rolls[0] = roll;
         nrolls = 1;
     }
@@ -1813,46 +1788,15 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
             mask |= 1u << rolls[i];
         expand_rolls(&g->state, mask, e);
     }
-    /* The first update's forward pass is made with the batch, on weights
-     * that do not change until it is done. */
-    const GameState *first = cube ? NULL : &g->state;
-    pool_eval_root(t->pool, states, e->nstates, values, first, t->fwd);
+    /* The update's forward pass is made with the batch, on weights that do
+     * not change until it is done. */
+    pool_eval_root(t->pool, states, e->nstates, values, &g->state, t->fwd);
     /* Covered successors take their exact values, on one thread and after
      * the batch, so the result does not depend on the threads. */
     bearoff_values(t->bearoff, states, e->nstates, values);
     float target = nrolls == 0 ? net_backup(e, values)
                                : net_backup_rolls(e, values, rolls, nrolls);
-
-    CubeAction action = CUBE_HOLD;
-    if (cube) {
-        /* The same successors with the cube in the opponent's hands say what
-         * a double is worth. That position is a real one, so it is trained
-         * too; a net that knows it can decide the cube without a search. */
-        GameState doubled = state_double(&g->state);
-        turned_states(e, &g->state, t->doubled);
-        pool_eval_root(t->pool, t->doubled, e->nstates, t->doubled_values,
-                       &doubled, t->fwd);
-        bearoff_values(t->bearoff, t->doubled, e->nstates, t->doubled_values);
-        float owned =
-            nrolls == 0 ? net_backup(e, t->doubled_values)
-                        : net_backup_rolls(e, t->doubled_values, rolls, nrolls);
-        update(t, &doubled, owned, true);
-
-        action = cube_action(target, 2 * owned, &target);
-        if (action != CUBE_HOLD) {
-            states = t->doubled;
-            values = t->doubled_values;
-        }
-    }
-
-    /* Without the cube nothing has moved the weights since the batch, so
-     * its forward pass holds; with it, the update above may have. */
-    check_finite(t, update(t, &g->state, target, !cube));
-
-    if (action == CUBE_DROPPED)
-        return game_drop(g);
-    if (action == CUBE_TAKEN)
-        game_double(g);
+    check_finite(t, update(t, &g->state, target, true));
 
     int best = net_best_play(e, values, roll);
     int points = game_play(g, &states[roll_state_index(e, roll, best)]);

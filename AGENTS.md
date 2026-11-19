@@ -123,7 +123,7 @@ one cubeful training job.
 | `src/encode.*`     | Speedy's tesauro input encoding                       |
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
 | `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
-| `src/bench.*`      | Rollout benchmark files, fernbm 1 (`docs/rollouts.md`) |
+| `src/bench.*`      | Rollout benchmark files, fernbm 2 (`docs/rollouts.md`) |
 | `src/bearoff.*`    | Bearoff databases: exact values of races of C checkers on P points |
 | `src/search.*`     | The n-ply search, cube decided at every node          |
 | `src/sample.*`     | Self-play that writes the hard decisions (`sample`)   |
@@ -152,9 +152,13 @@ one cubeful training job.
   `set score ply 0` (the default) and report that number first, whatever
   it was trained with. A 1-ply or 2-ply score may go beside it as another
   column, but never in place of it: search hides a weak net, and 0-ply is
-  what training improves and what play costs least. At 0-ply the cube is
-  still decided at 1-ply, since double or not has no 0-ply value
-  (`docs/rollouts.md`).
+  what training improves and what play costs least.
+- 0-ply has one definition for every decision, the cube included: look at
+  the positions each choice leads to, as the net values them, and take the
+  best. For the cube those are the position with the double declined and
+  the position with the cube turned (`net_cube_0ply`). Training, play,
+  `hint`, `sample`, `rollout` and `score` all decide it so. Do not bring
+  back a 1-ply cube or a second path for it.
 - Compare runs at equal training hours (`timeline.tsv`), on a benchmark of
   their rules.
 

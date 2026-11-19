@@ -215,10 +215,8 @@ void search_cube(Search *s, const GameState *t, int n, float *nd, float *dt) {
         return;
     }
     if (n == 0) {
-        GameState held = *t, doubled = state_double(t);
-        held.can_double = false;
-        *nd = net_value(s->net, &held);
-        *dt = 2 * net_value(s->net, &doubled);
+        net_cube_0ply(s->net, NULL, t, nd, &owned);
+        *dt = 2 * owned;
         return;
     }
     *nd = hold_and_double(s, t, n, 0, dt);

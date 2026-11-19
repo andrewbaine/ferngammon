@@ -108,12 +108,12 @@ static void play_game(const SampleSettings *set, Search *search, long g,
             log->cube_met += !covered;
             GameState c = canonical(t, true);
             float nd, dt, value;
-            search_cube(search, &c, 1, &nd, &dt);
+            search_cube(search, &c, 0, &nd, &dt);
             float offered = dt < 1 ? dt : 1;
             bool close = (offered > nd ? offered - nd : nd - offered) <=
                              set->cube_delta ||
                          (dt > 1 ? dt - 1 : 1 - dt) <= set->cube_delta;
-            if (set->ply > 1)
+            if (set->ply > 0)
                 search_cube(search, &c, set->ply, &nd, &dt);
             CubeAction action = cube_action(nd, dt, &value);
             if (close && !covered) {

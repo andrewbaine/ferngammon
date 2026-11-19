@@ -102,8 +102,9 @@ refused command is told the same way, and does not stop a script. A new game
 starts when one ends. There is no match play yet, and no beavers.
 
 `hint` lists the net's plays for the roll, best first, with their equities;
-before the roll it gives the cube decision. The equities are the net's
-one-ply values, so they are labelled 0-ply, as gnubg labels the same thing.
+before the roll it gives the cube decision. Both are at 0-ply, the net's
+values of the positions each choice leads to, and labelled so as gnubg
+labels the same thing.
 
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
@@ -117,12 +118,12 @@ bearoff` takes it away. See
 
 `sample <games> <out>` starts a rollout benchmark of the loaded net
 (`docs/rollouts.md`): self-play at `set sample ply` (default 2) that writes
-every hard decision it meets to `out`, a fernbm 1 sample file, and the games
+every hard decision it meets to `out`, a fernbm 2 sample file, and the games
 that met each one to `out.games`. Both paths must be new: neither is ever
 overwritten. Provenance is published first and the sample last, so a visible
 sample always has its provenance. A move decision is hard when another play
 is within `set sample delta` of the best at 0-ply, and a cube decision when
-its 1-ply equities are within `set sample cube-delta` of a different action.
+its 0-ply equities are within `set sample cube-delta` of a different action.
 The file is the same at any thread count, and more games or wider deltas
 only add to it. Sampling and rollouts require an unchanged loaded checkpoint;
 after training or growing the net, save its weights and load that checkpoint
@@ -140,7 +141,8 @@ shards. The result is the same at any thread count and in any shard.
 order, and `tools/sky/rollout-launch.sh` runs the shards as SkyPilot spot
 jobs (`docs/rollouts.md`).
 
-`score <bench>` measures the loaded net, at `set score ply`, against a
+`score <bench>` measures the loaded net, at `set score ply` for its moves
+and its cube alike, against a
 benchmark of its rules: the mean equity it gives up per decision, for moves,
 doubles and takes, with standard errors over whole games when the sample's
 provenance is beside the benchmark. `score <bench> <a.net> <b.net>`
@@ -150,7 +152,9 @@ run's checkpoints, each against the one before.
 
 The loss at 0-ply, the default `set score ply 0`, is fern's key metric:
 every model is benchmarked there first. Deeper scores may be shown beside
-it, but not instead of it, since search hides a weak net.
+it, but not instead of it, since search hides a weak net. 0-ply means one
+thing for every decision: look at the positions each choice leads to, as
+the net values them, and take the best. The cube is no exception.
 
 ## Layout
 
@@ -216,30 +220,30 @@ not part of any evaluation: `cube_turns` rides along in the state and scales
 the final score. Its position is, because under cubeful rules the value of a
 position includes the double the player on turn may offer.
 
-The decisions are the usual comparisons. Let `hold` be the equity without
-doubling and `owned` the equity of the same position with the cube in the
-opponent's hands. The opponent takes a double when `2 * owned < 1`, since a
-drop costs them a point, and the player doubles when what the opponent would
-concede, `min(1, 2 * owned)`, beats `hold`. In training both equities come from
-one-ply backups over the same successors, so a cubeful ply evaluates them twice
-whenever a double is possible, and the position with the cube turned is trained
-as well: a net that knows it can decide the cube without a search. The cube
-stops at 4096.
+The decisions are the usual comparisons, made at 0-ply like every other
+decision: by the net's values of the positions each choice leads to. Let
+`hold` be the net's value of the same position with the double declined,
+the same checkers and cube with no double available, and `owned` its value
+with the cube turned and in the opponent's hands. Each is one of the cube's
+five inputs. The opponent takes a double when `2 * owned < 1`, since a drop
+costs them a point, and the player doubles when what the opponent would
+concede, `min(1, 2 * owned)`, beats `hold`. The cube stops at 4096.
 
-`set cube ply 0` decides the cube in training from the net instead, as
-PureTD does. A cube decision is one of the cube's five inputs, and so is
-each of the positions it leads to: the same position with the double
-declined (`hold`), and with the cube turned and in the opponent's hands
-(`owned`). The decision takes `hold` and `owned` from the net, two
-evaluations rather than two one-ply backups, and is trained toward the
-value of the action taken: `hold` if it holds, `2 * owned` if it doubles
-and is taken, and 1 if it doubles and is dropped. A drop ends the game;
+Training makes the same decision and trains it toward the value of the
+action taken: `hold` if it holds, `2 * owned` if it doubles and is taken,
+and 1 if it doubles and is dropped, as PureTD does. A drop ends the game;
 otherwise the turn goes on from the position the action left, which is
-trained like any other, by the run's backup. So the backup is sampled or
-sextet on every ply, and the net learns `hold` and `owned` from the turns
-that reach them. `config.json` records `"cube ply": 0`, and only then; a
-run without it decided the cube at one ply. A net trained this way can be
-scored with its cube at 0-ply, `set score cube-ply 0`.
+trained like any other, by the run's backup. So the net learns `hold` and
+`owned` from the turns that reach them, and every backup stays as cheap
+under the cube as without it.
+
+The cube was once decided at 1-ply, from backups over all 21 rolls. That
+gave every net a second way to decide that no other decision had, and left
+the inputs of the declined double untrained. It is gone: training, play,
+`hint`, `sample`, `rollout` and `score` all decide the cube at 0-ply, and a
+run's `config.json` from then that says `"cube ply"` resumes at 0-ply.
+Nets trained at 1-ply play the cube badly at 0-ply, and benchmarks of
+version 1 (`fernbm 1`), whose cube was decided at 1-ply, are refused.
 
 Jacoby changes only the terminal value: a win with the cube still centered is
 one point. The net sees the cube's position, so it can learn that a gammon is
@@ -328,11 +332,6 @@ are unbiased; they trade variance for cost.
   a quarter of the full backup's cost.
 - `sampled`: the one roll thrown, as TD-Gammon did. The thrown roll is
   expanded to be played in any case, so this costs little beyond that.
-
-Whenever a double is available, all three use the full 21-roll backup for
-both no double and double/take. Applying the cube's max/min to sampled
-equities would bias the target, even though those equities are unbiased.
-The cheaper backups therefore save less time under cubeful rules.
 
 The move played is the same under each, so only the target differs. On
 this laptop, one thread, the retired tesauro+derived 128-unit net trained

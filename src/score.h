@@ -7,7 +7,7 @@
  * the rollout's best equity less its pick's; a pick outside the record's
  * candidates was not rolled out, so it is charged the record's worst loss
  * and counted as a miss. On a cube decision it doubles and takes by its own
- * equities at cube_ply, and loses what the rollout says the right
+ * equities at n-ply, and loses what the rollout says the right
  * action is worth over its own: the double on every cube record, the take
  * on those where the sampler doubled, so that takes come in the proportion
  * play produces them.
@@ -27,8 +27,7 @@
 
 typedef struct {
     const Net *net;
-    int ply;             /* the engine's search depth */
-    int cube_ply;        /* its cube decisions' depth */
+    int ply;             /* the engine's search depth, cube and checkers */
     int play_candidates; /* its play filter */
     double play_delta;
     int threads;

@@ -175,16 +175,17 @@ Measured from before the roll, a 2-ply checker play therefore looks one ply
 deeper than a 2-ply cube decision, since its own move comes first; gnubg
 counts the same way.
 
-**Double or not at 0-ply needs a net trained for it.** `E0(s)` is trained
-toward `max(ND, min(DT, 1))`, the value with the decision already made, and
-cannot be split back into ND and DT. The 0-ply decision reads them from
-other inputs: ND is `E0` of `s` with the double declined, the same checkers
-and cube with no double available, and DT is `2 E0(s^)`. Training with
-`set cube ply 0` trains those inputs on every turn that reaches them. A net
-trained with the cube at 1-ply has seen the first only in the opening
-position, so its 0-ply ND is untrained, and for it the sampler's and
-rollout's cube actions stay at 1-ply. `set score cube-ply` sets the
-scorer's.
+**Double or not at 0-ply** is decided like any other choice, from the
+net's values of the positions it leads to. `E0(s)` is trained toward
+`max(ND, min(DT, 1))`, the value with the decision already made, and
+cannot be split back into ND and DT, so the decision reads them from other
+inputs: ND is `E0` of `s` with the double declined, the same checkers and
+cube with no double available, and DT is `2 E0(s^)`. Training makes the
+same decision and so trains those inputs on every turn that reaches them.
+Training, play, the sampler, the rollout player and the scorer at 0-ply
+all decide the cube this way. A net trained when the cube was decided at
+1-ply has seen the declined double only at the opening, and plays the
+cube badly at 0-ply.
 
 ### Candidates
 
@@ -206,7 +207,7 @@ For one alternative `a`, three values matter:
 | `Vπ(a)`    | the value when both sides play π to the end of the game     |
 | `VπT(a)`   | the same, but cut off after `T` plies and scored with `E0`  |
 
-In version 1, π plays checkers at 0-ply and the cube at 1-ply. The rollout's
+In version 2, π plays checkers and the cube at 0-ply. The rollout's
 estimate `Y` is the mean of `G` game results. Its error has three parts:
 
 ```
@@ -219,12 +220,12 @@ Y - V*  =  (Y - VπT)  +  (VπT - Vπ)       +  (Vπ - V*)
 - **Truncation bias** is zero with `truncate off`. Otherwise it is the
   net's error at the leaves, which no number of games removes.
 - **Player bias** is the price of rolling out with π rather than perfect
-  play. Nothing in version 1 changes it.
+  play. Nothing in version 2 changes it.
 
 **A truncated rollout is a search.** Under dmp and cubeless, π's play is
 exactly the search's: moves at 0-ply, no cube. So `VπT(x) = -ET(x)` for a
 candidate, and a truncated rollout is a Monte Carlo estimate of the T-ply
-search value. Under the cube they differ: π decides the cube at 1-ply, the
+search value. Under the cube they differ: π decides the cube at 0-ply, the
 search with the depth left.
 
 ## Invariants
@@ -285,7 +286,7 @@ the reasoning behind the last column, and "Budget" how to choose them.
 | `N`          | `sample.candidates`       | most candidates recorded a move decision             | >= 2; 8                 | fewer engine picks outside the candidates; more rollouts; a larger winner's curse | yes: a superset |
 | `δ`          | `sample.delta`            | window for recorded candidates                       | 0.16                    | more move decisions, with more candidates each               | yes: a superset |
 | `δ_c`        | `sample.cube-delta`       | closeness for a cube decision to be kept             | 0.16                    | more cube decisions                                          | yes: a superset |
-|              | `sample.candidate-ply`, `sample.cube-screen-ply` | depths of the candidate filters and the cube screen | fixed: 0 and 1 | | |
+|              | `sample.candidate-ply`, `sample.cube-screen-ply` | depths of the candidate filters and the cube screen | fixed: 0 and 0 | | |
 |              | `sample.seed`             | the sampler's dice                                   | any                     | other games of the same kind                                 | no change in expectation |
 
 **The rollout**
@@ -295,7 +296,7 @@ the reasoning behind the last column, and "Budget" how to choose them.
 | `G`          | `rollout.games`           | games per alternative                                | a multiple of 1296; 1296 | noise variance falls as `1/G`; cost grows as `G`            | yes        |
 | `T`          | `rollout.truncate`        | plies before a game is scored by `E0`                | >= 2 or `off`; `off`    | less leaf bias, more noise a game; cost grows as `ℓ(T)`      | no steady trend; no bias at `off` |
 | vr           | `rollout.vr`              | the net's luck terms subtracted                      | `on`, `off`; `on` until the pilot | less noise if the net is good; about 20 times the cost a game without the cube, nearly free with it | unbiased: yes; better: no |
-| `n_c`, `n_q` | `rollout.checker-ply`, `rollout.cube-ply` | π's checker and cube depth           | fixed: 0 and 1          | a stronger π and less player bias, at a large cost           | no         |
+| `n_c`, `n_q` | `rollout.checker-ply`, `rollout.cube-ply` | π's checker and cube depth           | fixed: 0 and 0          | a stronger π and less player bias, at a large cost           | no         |
 |              | `rollout.stratified-rolls` | opening rolls enumerated                            | fixed: 2                |                                                              |            |
 |              | `rollout.seed`            | the dice after the stratified rolls                  | any                     | other noise                                                  | no change in expectation |
 | `C`, `P`     | `rollout.bearoff`         | the bearoff database: a game stops at the first race it covers, scored exactly | none, or `load bearoff` | less noise, and none of the net's error in those races | no change in expectation |
@@ -347,9 +348,8 @@ mathematics for every net and every position, not from measurement.
   `Y`. `Var(Y - L) < Var(Y)` exactly when `Cov(Y, L) > Var(L) / 2`. If `E0`
   equalled `Vπ`, `Y - L` would not vary at all; with a real net it is a bet
   on the net's accuracy. It also costs: expanding all 21 rolls at every ply
-  is about 400 evaluations where playing the roll thrown is about 20. Under
-  the cube, the 1-ply cube actions evaluate those rolls already whenever
-  the player on roll may double, so there it is nearly free. What counts is
+  is about 400 evaluations where playing the roll thrown is about 20. What
+  counts is
   efficiency, `1 / (variance x cost)`, and that must be measured: see "The
   pilot".
 - **Truncation** replaces the rest of the game with `E0` of the leaf. The
@@ -363,7 +363,7 @@ mathematics for every net and every position, not from measurement.
 - **A deeper rollout player,** such as `rollout.checker-ply 1`, changes π
   and so the player bias. Deeper is usually stronger, but not always: gnubg
   found an odd-ply effect, where 1-ply can be no better than 0-ply. Version
-  1 fixes the rollout player; the header has keys for it.
+  2 fixes the rollout player; the header has keys for it.
 
 ### Sampling settings
 
@@ -471,8 +471,7 @@ reach `D`, nothing is written.
 - **Moves.** The play filter, `sample.play-candidates` and
   `sample.play-delta`, chooses plays by 0-ply as in "Candidates". The
   sampler makes the one with the highest `sample.ply` value.
-- **Cube actions** are made at `sample.ply`, as in "Evaluation at n-ply", or
-  at 1-ply when `sample.ply` is 0.
+- **Cube actions** are made at `sample.ply`, as in "Evaluation at n-ply".
 
 The recorded candidates come from a different filter, so the play the
 sampler makes need not be among them.
@@ -482,10 +481,10 @@ sampler makes need not be among them.
 At every ply:
 
 - **A cube decision,** if the player on roll may double. The screen uses
-  the 1-ply equities `ND1` and `DT1`, the cheapest there are. The decision
+  the 0-ply equities `ND0` and `DT0`, the cheapest there are. The decision
   is kept if it is close in either way:
-  - `|min(DT1, 1) - ND1| <= cube-delta`, double against no double; or
-  - `|DT1 - 1| <= cube-delta`, take against drop.
+  - `|min(DT0, 1) - ND0| <= cube-delta`, double against no double; or
+  - `|DT0 - 1| <= cube-delta`, take against drop.
 - **A move decision,** for the roll thrown, with the cube as it stands after
   any cube action. It is kept if it has at least two candidates.
 
@@ -541,8 +540,8 @@ file, or, with `i/k` where `0 <= i < k`, the records whose index is `i`
 modulo `k`.
 
 - **The rollout player π** is the loaded net, which must have the hash the
-  sample file names. It plays both sides, checkers at 0-ply and the cube at
-  1-ply, as `net_player` does now.
+  sample file names. It plays both sides, checkers and the cube at 0-ply,
+  as `net_player` does.
 - **A candidate** is rolled out from its position, the opponent on roll.
 - **ND** is rolled out from the decision's state with the mover on roll, who
   may not double on that turn.
@@ -585,8 +584,7 @@ taken out of the result, as in gnubg:
 
 - **The luck of a roll.** Each ply's cube action comes first. Then all 21
   rolls of the position, with the cube as it now stands, are expanded and
-  evaluated in one batch. Whenever the player on roll could double, the
-  1-ply cube action has already evaluated these. For roll `r`, `V_r` is
+  evaluated in one batch. For roll `r`, `V_r` is
   the value of its best play by 0-ply, for the roller: the largest `-E0`
   over its successors. The luck of the roll thrown is
   `V_r - sum_r' w_r' V_r'`, where `w` is each roll's probability.
@@ -665,7 +663,11 @@ should keep this in mind.
   `rollout.shard`, that all `k` shards are present, and that every record
   of the sample appears once. The merged file has no `rollout.shard` line.
 
-## The format: `fernbm 1`
+## The format: `fernbm 2`
+
+Version 2 decides the cube at 0-ply, in the screen and in π. Version 1
+decided it at 1-ply; its files are refused, with a message that says so,
+and must be sampled and rolled out again.
 
 Plain text in UTF-8, one line per record, fields separated by single
 spaces. Lines starting `#` are comments.
@@ -680,10 +682,10 @@ spaces. Lines starting `#` are comments.
 
 The header states everything that determined the file, one setting a line,
 so that a reader never needs a default or this document. It includes the
-values version 1 fixes, so that a later version that lets them vary needs no
+values version 2 fixes, so that a later version that lets them vary needs no
 new format, and comment lines that say what the records mean.
 
-- The first line is `fernbm 1`.
+- The first line is `fernbm 2`.
 - Every setting is a line `<key> <value>`. The key has no spaces; the value
   is the rest of the line and may have spaces, as the CPU's name does. Keys
   are padded to line up the values, and a reader splits at the first run of
@@ -707,8 +709,8 @@ new format, and comment lines that say what the records mean.
 - A reader refuses a missing, unknown, repeated or out-of-order key, a
   value that does not parse, and a fixed value it does not support:
   `sample.candidate-ply` other than 0, `sample.cube-screen-ply` other than
-  1, `rollout.stratified-rolls` other than 2, `rollout.checker-ply` other
-  than 0, `rollout.cube-ply` other than 1, and `rollout.start-cube-turns`
+  0, `rollout.stratified-rolls` other than 2, `rollout.checker-ply` other
+  than 0, `rollout.cube-ply` other than 0, and `rollout.start-cube-turns`
   other than 0.
 - A reader checks the counts against each other and the records:
   `sample.cube-kept` is at most `sample.cube-met` and `sample.move-kept` at
@@ -735,7 +737,7 @@ end
 A benchmark's header, in full:
 
 ```
-fernbm 1
+fernbm 2
 # A fern rollout benchmark, or the sample of decisions it is made from:
 # hard decisions from self-play by one net. docs/rollouts.md in
 # ferngammon describes the format.
@@ -756,7 +758,7 @@ sample.play-delta        0.160000
 sample.candidate-ply     0
 sample.candidates        8
 sample.delta             0.160000
-sample.cube-screen-ply   1
+sample.cube-screen-ply   0
 sample.cube-delta        0.160000
 sample.seed              7
 sample.games             5000
@@ -772,7 +774,7 @@ rollout.sample-hash      51c2e07d9a83f610
 rollout.games            1296
 rollout.stratified-rolls 2
 rollout.checker-ply      0
-rollout.cube-ply         1
+rollout.cube-ply         0
 rollout.start-cube-turns 0
 rollout.vr               on
 rollout.truncate         off
@@ -806,10 +808,10 @@ The keys:
 | `sample.ply`               | the sampler's search depth                                     |
 | `sample.play-candidates`   | the sampler's play filter: most plays searched                 |
 | `sample.play-delta`        | the sampler's play filter: window below the best               |
-| `sample.candidate-ply`     | depth of the candidate filters; 0 in version 1                 |
+| `sample.candidate-ply`     | depth of the candidate filters; 0 in version 2                 |
 | `sample.candidates`        | `N`: most candidates recorded, at least 2                      |
 | `sample.delta`             | `delta`: window for recorded candidates                        |
-| `sample.cube-screen-ply`   | depth of the cube screen; 1 in version 1                       |
+| `sample.cube-screen-ply`   | depth of the cube screen; 0 in version 2                       |
 | `sample.cube-delta`        | closeness for a cube decision to be kept                       |
 | `sample.seed`              | the sampler's seed                                             |
 | `sample.games`             | games played                                                   |
@@ -820,10 +822,10 @@ The keys:
 | `sample.records`           | records written, after merging repeats                         |
 | `rollout.sample-hash`      | FNV-1a 64 of the whole sample file, for provenance             |
 | `rollout.games`            | `G`, a positive multiple of 1296                               |
-| `rollout.stratified-rolls` | opening rolls enumerated; 2 in version 1                       |
-| `rollout.checker-ply`      | π's checker play; 0 in version 1                               |
-| `rollout.cube-ply`         | π's cube actions; 1 in version 1                               |
-| `rollout.start-cube-turns` | `cube_turns` an ND game starts at; 0 in version 1              |
+| `rollout.stratified-rolls` | opening rolls enumerated; 2 in version 2                       |
+| `rollout.checker-ply`      | π's checker play; 0 in version 2                               |
+| `rollout.cube-ply`         | π's cube actions; 0 in version 2                               |
+| `rollout.start-cube-turns` | `cube_turns` an ND game starts at; 0 in version 2              |
 | `rollout.vr`               | `on` or `off`                                                  |
 | `rollout.truncate`         | `T`, at least 2, or `off`                                      |
 | `rollout.seed`             | the rollout's seed                                             |
@@ -908,8 +910,8 @@ benchmark is for.
   record's worst loss, which understates the true loss, and counted as a
   miss. The misses say how far the benchmark's candidates fit the engine.
 - **Double or not,** on every cube decision. The engine decides by its own
-  equities at `set score cube-ply`: by default the score ply, but 1-ply
-  when that is 0. It loses the rollout's value of
+  equities at `set score ply`, the same depth as its moves. It loses the
+  rollout's value of
   the right action less that of its own: `max(nd, min(dt, 1))` less `nd`
   if it holds, or less `min(dt, 1)` if it doubles. A double is valued as
   the opponent answering it rightly.
@@ -978,7 +980,6 @@ performance ratings are scaled differently; this is plain equity.
 | `set seed <n>`                         | time    | `sample.seed`, `rollout.seed` |
 | `load bearoff <file>`                  | none    | `sample.bearoff`, `rollout.bearoff` |
 | `set score ply <n>`                    | 0       | (not in a file)          |
-| `set score cube-ply <n>\|auto`         | auto    | (not in a file)          |
 | `set score play-candidates <n>`        | 8       | (not in a file)          |
 | `set score play-delta <equity>`        | 0.16    | (not in a file)          |
 
@@ -1051,9 +1052,10 @@ trust before a large run.
   - A game with `vr off` and no cube evaluates only the roll thrown: about
     20 evaluations a ply, 3 ms a game. With `vr on` it is about 400 a ply,
     70 ms a game.
-  - Under the cube, the 1-ply cube actions cost about 800 a ply whenever
-    the player on roll may double, so a game is about 140 ms with
-    variance reduction or without.
+  - Under the cube, the 0-ply cube actions cost two evaluations a ply
+    whenever the player on roll may double, so a game costs about what
+    it does without the cube. These costs were measured in version 1,
+    whose 1-ply cube cost about 800 evaluations a ply.
   - A move decision with 5 candidates, a guess at the average that
     `sample` will report, and 1296 games: about 7.5 CPU-minutes with
     `vr on` and no cube, 20 seconds with `vr off`, 15 minutes under the
@@ -1291,11 +1293,12 @@ decisions.
 Each table's rows give the cube's location as its label says.
 
 **(a) Double or not,** by the player on roll at `s`, before rolling. The
-rows give the cube from the mover's side.
+rows give the cube from the mover's side. `s'` is `s` with the double
+declined: the same checkers and cube with no double available.
 
 | cube at `s`    | 0-ply                  | 1-ply                      | 2-ply |
 | -------------- | ---------------------- | -------------------------- | ----- |
-| centred        | DT = `2 E0(s^)`; no ND | ND `S(s)`, DT `S(s^)`; 800 | ND: `S(s)`, then `S(b)` and `S(b^)` per roll. DT: `S(s^)`, then `S(b')` and `S(b'^)` per roll. 34,000 |
+| centred        | ND = `E0(s')`, DT = `2 E0(s^)`; 2 | ND `S(s)`, DT `S(s^)`; 800 | ND: `S(s)`, then `S(b)` and `S(b^)` per roll. DT: `S(s^)`, then `S(b')` and `S(b'^)` per roll. 34,000 |
 | the mover's    | as centred             | as centred; 800            | ND: `S(s)`, then `S(b)` per roll. DT: as centred. 26,000 |
 | the opponent's | no decision            | no decision                | no decision |
 

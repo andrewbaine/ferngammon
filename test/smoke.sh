@@ -367,18 +367,16 @@ grep -q '"backup": "sampled"' "$dir/sampled/config.json"
 if printf 'set backup coin\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: backup is bellman, sextet or sampled" "$dir/err30"
 
-# The cube at 0-ply: at 1 by default and not written; 0 is recorded in
-# config.json, read back by resume, and named in the log.
+# The cube is decided at 0-ply, the only way: set cube ply is gone, and a
+# run from when it could be 1 resumes with "cube ply" read and ignored.
+if printf 'set cube ply 0\n' | $fern 2> "$dir/err30b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: unknown setting" "$dir/err30b"
 not grep -q '"cube ply"' "$dir/sampled/config.json"
-not grep -q "cube at 0-ply" "$dir/sampled.out"
-printf 'set encoding tesauro\nset hidden 16\nset cube use on\nset jacoby on\nset cube ply 0\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/cube0\ntrain\n' "$dir" | $fern > "$dir/cube0.out"
-grep -q "training to 2 games from 0, alpha 0.003, backup bellman, sgd, 2 threads, seed 3, cube at 0-ply$" "$dir/cube0.out"
-grep -q '"cube ply": 0' "$dir/cube0/config.json"
-sed -i.bak 's/"episodes": 2,/"episodes": 3,/' "$dir/cube0/config.json"
-$fern --exec resume "$dir/cube0" > "$dir/cube02.out"
-grep -q "training to 3 games from 2, .*, cube at 0-ply$" "$dir/cube02.out"
-if printf 'set cube ply 2\n' | $fern 2> "$dir/err30b"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: cube ply is 0 or 1$" "$dir/err30b"
+sed -e 's/"episodes": 2,/"episodes": 3, "cube ply": 1,/' "$dir/sampled/config.json" > "$dir/sampled/config.new"
+mv "$dir/sampled/config.new" "$dir/sampled/config.json"
+grep -q '"cube ply": 1' "$dir/sampled/config.json"
+$fern --exec resume "$dir/sampled" > "$dir/sampled2.out"
+grep -q "training to 3 games from 2, alpha 0.003, backup sampled," "$dir/sampled2.out"
 
 # The encoding by name: tesauro trains and records its name; the retired
 # table and tesauro+derived are refused, as setting, as run and as net.
@@ -454,16 +452,19 @@ grep -q "^Moves for you will now be played by fern.$" "$dir/game5"
 printf 'load weights %s/9.net\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nhint\nset cube owner 1\nhint\nend game\n' "$run" |
     $fern > "$dir/game6"
 grep -q "^Cube analysis$" "$dir/game6"
-grep -q "^1\. No double  *[-+][0-9.]*$" "$dir/game6"
-grep -q "^[23]\. Double, take  *[-+][0-9.]*  ([-+][0-9.]*)$" "$dir/game6"
+grep -q "^[123]\. No double  *[-+][0-9.]*" "$dir/game6"
+grep -q "^[123]\. Double, take  *[-+][0-9.]*" "$dir/game6"
 grep -q "^[23]\. Redouble, pass  *+1.000  ([-+][0-9.]*)$" "$dir/game6"
 grep -q "^Proper cube action: " "$dir/game6"
 grep -q " wins a .* point.*\.$" "$dir/game6"
 grep -q "^The score (after 1 game) is: " "$dir/game6"
 
-# With the game all but won, the net doubles and the human drops; then the
-# human doubles and the net drops.
-printf 'load weights %s/9.net\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nset turn 0\nset board /z8AAAAQAAAAAA\nplay\nhint\ndrop\nset turn 1\nset board /z8AAAAQAAAAAA\ndouble\n' "$run" |
+# With the game won, the net doubles and the human drops; then the human
+# doubles and the net drops. The cube is decided at 0-ply, by values alone,
+# so the race's exact values come from a database: two on the 2 point
+# against two on the opponent's 4 point.
+printf 'set cube use on\nset jacoby on\nset threads 2\nbearoff build 2 6 %s/won.db\n' "$dir" | $fern > /dev/null
+printf 'load weights %s/9.net\nload bearoff %s/won.db\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nset turn 0\nset board GAAAMAAAAAAAAA\nplay\nhint\ndrop\nset turn 1\nset board GAAAMAAAAAAAAA\ndouble\n' "$run" "$dir" |
     $fern > "$dir/game7"
 grep -q "^fern doubles.$" "$dir/game7"
 grep -q "^Proper cube action: Double, pass$" "$dir/game7"
@@ -515,7 +516,12 @@ grep -q "^fern rolls 6, you rolls 3.$" "$dir/game3" # the next game starts
 # its provenance, the same at any thread count, and its errors.
 printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 1\nset sample ply 1\nsample 3 %s/s1.bm\n' "$dir" "$dir" | $fern > "$dir/sample1"
 grep -q "^${ts}sample $dir/s1.bm: cubeful, ply 1, seed 3, 3 games, [0-9]* plies; cube [0-9]* of [0-9]* kept, move [0-9]* of [0-9]*; [0-9]* records  [0-9.]*s$" "$dir/sample1"
-head -1 "$dir/s1.bm" | grep -q '^fernbm 1$'
+head -1 "$dir/s1.bm" | grep -q '^fernbm 2$'
+grep -q '^sample.cube-screen-ply   0$' "$dir/s1.bm"
+# A version 1 file, whose cube was decided at 1-ply, is refused.
+sed '1s/fernbm 2/fernbm 1/' "$dir/s1.bm" > "$dir/v1.bm"
+if printf 'load weights %s/cubeful/latest.net\nrollout %s/v1.bm %s/v1out.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/errv1"; then echo "expected an error"; exit 1; fi
+grep -q "a fernbm 1 file, whose cube was decided at 1-ply: sample and roll out again" "$dir/errv1"
 grep -q '^net.rules                cubeful$' "$dir/s1.bm"
 grep -q '^sample.ply               1$' "$dir/s1.bm"
 grep -q '^sample.games             3$' "$dir/s1.bm"
@@ -603,9 +609,8 @@ if printf 'load weights %s/tes2/latest.net\nscore %s/b0.bm\n' "$dir" "$dir" | $f
 grep -q "one shard of a benchmark: merge them first$" "$dir/err39"
 if printf 'set score ply 9\n' | $fern 2> "$dir/err40"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: score ply is 0..4$" "$dir/err40"
-printf 'set score cube-ply 0\nset score cube-ply auto\nset score cube-ply 4\n' | $fern
-if printf 'set score cube-ply 5\n' | $fern 2> "$dir/err40b"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: score cube-ply is auto or 0..4$" "$dir/err40b"
+if printf 'set score cube-ply 0\n' | $fern 2> "$dir/err40b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: unknown setting" "$dir/err40b"
 if printf "load weights %s/tes2/latest.net\n$roll"'set rollout truncate 3\nrollout %s/s0.bm %s/b.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 7: $dir/b.bm exists with another header" "$dir/err29"
 if printf 'load weights %s/rates/1.net\nrollout %s/s0.bm %s/c.bm\n' "$dir" "$dir" "$dir" | $fern > /dev/null 2> "$dir/err30"; then echo "expected an error"; exit 1; fi

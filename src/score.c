@@ -82,7 +82,7 @@ static void score_move(const ScoreSettings *set, Search *s, const Decision *d,
 static void score_cube(const ScoreSettings *set, Search *s, const Decision *d,
                        Outcome *o) {
     float nd, dt, value;
-    search_cube(s, &d->state, set->cube_ply, &nd, &dt);
+    search_cube(s, &d->state, set->ply, &nd, &dt);
     CubeAction mine = cube_action(nd, dt, &value);
     snprintf(o->choice, sizeof o->choice, "%s",
              mine == CUBE_HOLD ? "nd" : mine == CUBE_TAKEN ? "dt" : "dp");

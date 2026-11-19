@@ -1,7 +1,7 @@
 /* Rollouts of docs/rollouts.md: every alternative of a decision played out
  * many times by the net, both sides, to measure its equity.
  *
- * The rollout player plays checkers at 0-ply and decides the cube at 1-ply.
+ * The rollout player plays checkers and decides the cube at 0-ply.
  * Game g of a decision throws two fixed rolls, from g mod 1296, so that
  * every block of 1296 games throws every pair of opening rolls once; after
  * them its dice come from the seed, the decision's key and g. Every

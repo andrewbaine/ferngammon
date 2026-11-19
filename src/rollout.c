@@ -30,8 +30,6 @@
 typedef struct {
     Expansion *e;
     float *values;
-    GameState *turned;
-    float *turned_values;
     GameState *plays; /* one roll's, when the rest are not needed */
 } Worker;
 
@@ -82,8 +80,6 @@ Rollout *rollout_new(const RolloutSettings *set) {
         Worker *w = &r->workers[i];
         w->e = expansion_new();
         w->values = alloc(PLAYS_MAX * sizeof *w->values);
-        w->turned = alloc(PLAYS_MAX * sizeof *w->turned);
-        w->turned_values = alloc(PLAYS_MAX * sizeof *w->turned_values);
         w->plays = alloc(ROLL_PLAYS_MAX * sizeof *w->plays);
     }
     return r;
@@ -96,26 +92,11 @@ void rollout_free(Rollout *r) {
         Worker *w = &r->workers[i];
         expansion_free(w->e);
         free(w->values);
-        free(w->turned);
-        free(w->turned_values);
         free(w->plays);
     }
     free(r->workers);
     free(r->results);
     free(r);
-}
-
-/* The successors of t with the cube turned by its player on turn, as
- * training and the search build them. */
-static void turn_cube(const Expansion *e, const GameState *t, GameState *out) {
-    GameState doubled = state_double(t);
-    GameState after = state_next(&doubled);
-    for (int i = 0; i < e->nstates; i++) {
-        out[i] = e->states[i];
-        out[i].cube = after.cube;
-        out[i].can_double = after.can_double;
-        out[i].cube_turns = after.cube_turns;
-    }
 }
 
 /* The best of a roll's plays by 0-ply, the first of any that tie, and its
@@ -175,38 +156,31 @@ double rollout_game(Rollout *r, int worker, const GameState *start,
             d2 = rng_die(&rng);
         }
         int roll = roll_index(d1, d2);
-        bool doubling = rules_has_cube(net->rules) && t.can_double;
+        if (rules_has_cube(net->rules) && t.can_double) {
+            /* The cube at 0-ply, as net_player decides it. */
+            float hold, owned, value;
+            net_cube_0ply(net, set->bearoff, &t, &hold, &owned);
+            CubeAction a = cube_action(hold, 2 * owned, &value);
+            if (a == CUBE_DROPPED)
+                return side * cube - luck;
+            if (a == CUBE_TAKEN) {
+                t = state_double(&t);
+                cube = (double)(1 << t.cube_turns);
+            } else {
+                t.can_double = false;
+            }
+        }
 
         GameState next;
-        if (set->vr || doubling) {
+        if (set->vr) {
+            /* The luck of the roll: its best play's value less the mean
+             * over the 21, with the cube as it now stands. */
             expand(&t, e);
             rollout_values(set, e->states, e->nstates, w->values);
-            const GameState *succ = e->states;
-            const float *vals = w->values;
-            float mean = net_backup(e, w->values);
-            if (doubling) {
-                /* The 1-ply cube action of net_player, on the same
-                 * expansion. */
-                turn_cube(e, &t, w->turned);
-                rollout_values(set, w->turned, e->nstates,
-                               w->turned_values);
-                float owned = net_backup(e, w->turned_values), value;
-                CubeAction a = cube_action(mean, 2 * owned, &value);
-                if (a == CUBE_DROPPED)
-                    return side * cube - luck;
-                if (a == CUBE_TAKEN) {
-                    t = state_double(&t);
-                    cube = (double)(1 << t.cube_turns);
-                    succ = w->turned;
-                    vals = w->turned_values;
-                    mean = owned;
-                }
-            }
-            float top;
-            int best = best_of(e, vals, roll, &top);
-            if (set->vr)
-                luck += side * cube * ((double)top - (double)mean);
-            next = succ[roll_state_index(e, roll, best)];
+            float mean = net_backup(e, w->values), top;
+            int best = best_of(e, w->values, roll, &top);
+            luck += side * cube * ((double)top - (double)mean);
+            next = e->states[roll_state_index(e, roll, best)];
         } else {
             expand_roll(&t, roll, e);
             int count = roll_plays(e, roll);

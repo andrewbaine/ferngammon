@@ -294,9 +294,6 @@ float net_backup(const Expansion *e, const float *values);
  * double, so how good each face is, and the bonus of a double, cancel in
  * every draw rather than on average. The design was speedy's.
  * BACKUP_SAMPLED takes one roll: the thrown one, as TD-Gammon did.
- * When a double is available and the cube is decided at one ply, every
- * mode uses the full Bellman backup: max/min of noisy estimates of ND and
- * DT would bias the cube target.
  *
  * The values are what config.json's "backup" names. */
 typedef enum { BACKUP_BELLMAN, BACKUP_SEXTET, BACKUP_SAMPLED } Backup;
@@ -320,15 +317,24 @@ typedef enum { CUBE_HOLD, CUBE_TAKEN, CUBE_DROPPED } CubeAction;
 
 CubeAction cube_action(float hold, float doubled, float *value);
 
-/* The net as a side in game_run: the best play by value, and the cube by the
- * same one-ply backups training uses. With a bearoff database of the net's
+/* The cube at 0-ply, as every part of fern decides it: hold is the net's
+ * value of s with the double declined, the same checkers and cube with no
+ * double available, and owned its value of state_double(s), the cube
+ * turned and in the opponent's hands, which is half the equity of a double
+ * that is taken. Where b covers s, b's exact ones; b may be NULL. The
+ * player on turn of s must be allowed to double. */
+void net_cube_0ply(const Net *n, const struct Bearoff *b, const GameState *s,
+                   float *hold, float *owned);
+
+/* The net as a side in game_run: the best play by value, and the cube at
+ * 0-ply, as training decides it. With a bearoff database of the net's
  * rules, its exact values replace the net's wherever it covers a position,
  * so the side plays the races it covers perfectly. */
 typedef struct {
     const Net *net;
     const struct Bearoff *bearoff; /* NULL, or of the net's rules */
     Expansion *e;
-    GameState *turned; /* the states of e with the cube turned */
+    GameState *plays; /* one roll's plays */
     float *values;
     float *batch; /* one roll's values, in the order of its plays */
 } NetPlayer;
@@ -341,10 +347,7 @@ void net_player_free(NetPlayer *p);
 void net_player_use_bearoff(NetPlayer *p, const struct Bearoff *b);
 Player net_player(NetPlayer *p);
 
-/* The equities of the player on turn of s, by the one-ply backups the net
- * plays with: hold without doubling, and owned with the cube turned and in
- * the opponent's hands, which is half the equity of a double that is
- * taken. Where the player's bearoff database covers s, its exact ones. */
+/* The player's cube equities of s, net_cube_0ply's with its database. */
 void net_cube_equities(NetPlayer *p, const GameState *s, float *hold,
                        float *owned);
 
@@ -358,13 +361,10 @@ typedef struct {
     Net *net;
     NetPool *pool;
     Expansion *e;
-    float *values;      /* one per state in e */
-    GameState *doubled; /* the states of e with the cube turned */
-    float *doubled_values;
+    float *values; /* one per state in e */
     NetTraining cfg;
     NetForward *fwd; /* the next update's forward pass */
     Backup backup; /* BACKUP_BELLMAN unless set after trainer_new */
-    int cube_ply;  /* 1 unless set after trainer_new; see trainer_ply */
     /* The optimizer's state, unless sgd with batch 1 and no decay updates
      * in place: the summed gradient, the velocity or adam's first moment,
      * adam's second moment, and the steps taken. Kept only for the life of
@@ -406,12 +406,9 @@ void trainer_flush(Trainer *t);
  * throws the next ones. Returns the points won if that ended the game,
  * otherwise 0.
  *
- * With cube_ply 1 the cube is decided from one-ply backups of ND and DT
- * over every roll, and the decision trained toward the better. With
- * cube_ply 0 it is decided from the net: ND is the value of the position
- * with the double declined, DT twice its value with the cube turned. The
- * decision is trained toward ND, DT or 1, the value of the action taken,
- * and the turn goes on from the position the action leaves as an
+ * The cube is decided at 0-ply (net_cube_0ply) and the decision trained
+ * toward ND, DT or 1, the value of the action taken. Unless that ended
+ * the game, the turn goes on from the position the action left as an
  * ordinary ply, by the trainer's backup. */
 int trainer_ply(Trainer *t, Game *g, Rng *r);
 

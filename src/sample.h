@@ -1,7 +1,7 @@
 /* The sampler of docs/rollouts.md: self-play by one net at n-ply that
- * writes down the hard decisions it meets, as a fernbm 1 sample file.
+ * writes down the hard decisions it meets, as a fernbm 2 sample file.
  *
- * Every ply is examined. A cube decision is kept when its 1-ply equities
+ * Every ply is examined. A cube decision is kept when its 0-ply equities
  * are close, a move decision when it has at least two candidates: plays
  * within delta of the best by 0-ply, at most N of them. What is kept is
  * judged on the decision's state as a record rebuilds it, so a decision
