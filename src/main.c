@@ -809,7 +809,7 @@ static const char *write_config(const Session *s) {
     bool ok = f != NULL &&
         fprintf(f,
                 "{\n"
-                "  \"version\": 2,\n"
+                "  \"version\": 3,\n"
                 "  \"cube use\": \"%s\",\n"
                 "  \"gammons\": \"%s\",\n"
                 "  \"jacoby\": \"%s\",\n"
@@ -890,8 +890,8 @@ static const char *config_types(const Config *c) {
         {"weight-decay", CONFIG_NUMBER}, {"init", CONFIG_STRING},
         {"threads", CONFIG_NUMBER}, {"seed", CONFIG_NUMBER},
         {"checkpoint-every", CONFIG_NUMBER}, {"backup", CONFIG_STRING},
-        /* Written by runs from when the cube could be decided at 1-ply;
-         * every run now decides it at 0-ply, so it is read and ignored. */
+        /* Written by runs from when the cube could be decided at 1-ply,
+         * which read_config refuses with its reason. */
         {"cube ply", CONFIG_NUMBER},
         {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER},
         {"bearoff", CONFIG_STRING}, {"bearoff hash", CONFIG_STRING},
@@ -911,8 +911,9 @@ static const char *config_types(const Config *c) {
             return "unknown setting";
     }
     const ConfigField *v = config_find(c, "version");
-    if (v == NULL || (strcmp(v->value, "1") && strcmp(v->value, "2")))
-        return "version must be 1 or 2";
+    if (v == NULL || (strcmp(v->value, "1") && strcmp(v->value, "2") &&
+                      strcmp(v->value, "3")))
+        return "version must be 1, 2 or 3";
     return NULL;
 }
 
@@ -957,6 +958,27 @@ static const char *read_config(Session *s, const char *dir) {
             return "config.json: gammons is on, off or jacoby";
         s->gammons = strcmp(value, "off") != 0;
         s->jacoby = strcmp(value, "jacoby") == 0;
+    }
+
+    /* Before version 3 the cube was decided at 1-ply, by default and
+     * whatever "cube ply" said. Such a run's cube cannot carry on at 0-ply
+     * as if nothing had changed, so it is refused; its checkpoints still
+     * load, and a new run may start from one. Without the cube nothing
+     * changed, so those runs resume. */
+    bool cubeful = v1 ? s->cube
+                      : json_field(c, "cube use", value, sizeof value) &&
+                            strcmp(value, "on") == 0;
+    if (cubeful && (strcmp(config_find(c, "version")->value, "3") != 0 ||
+                    config_find(c, "cube ply") != NULL)) {
+        snprintf(msg, sizeof msg, "%s: a cubeful run from when the cube was "
+                 "decided at 1-ply; start a new run, from one of its "
+                 "checkpoints if you like", path);
+        return msg;
+    }
+    if (config_find(c, "cube ply") != NULL) {
+        snprintf(msg, sizeof msg, "%s: cube ply: the cube is decided at "
+                 "0-ply; remove the key", path);
+        return msg;
     }
 
     /* Runs from before the encoding was a setting used the retired table. */

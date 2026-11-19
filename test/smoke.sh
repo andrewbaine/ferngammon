@@ -109,12 +109,15 @@ grep -q "^${ts}line 1: cube use is on or off" "$dir/err13"
 if printf 'set doubling on\n' | $fern 2> "$dir/err14"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: unknown setting" "$dir/err14"
 
-# A run configured before the cube settings were renamed still resumes.
+# A cubeful run configured before the cube settings were renamed decided
+# its cube at 1-ply, so it is refused; its checkpoints still load.
 mkdir "$dir/old"
 sed -e 's/"cube use": "on"/"doubling": "on"/' -e 's/"gammons": "on"/"gammons": "jacoby"/' \
-    -e '/"jacoby": "on"/d' "$run/config.json" > "$dir/old/config.json"
+    -e '/"jacoby": "on"/d' -e 's/"version": 3,/"version": 1,/' "$run/config.json" > "$dir/old/config.json"
 cp "$run/latest.net" "$dir/old/"
-$fern --exec resume "$dir/old" | grep -q "already trained to 9 games"
+if $fern --exec resume "$dir/old" 2> "$dir/err4b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}$dir/old/config.json: a cubeful run from when the cube was decided at 1-ply; start a new run, from one of its checkpoints if you like$" "$dir/err4b"
+printf 'load weights %s/old/latest.net\n' "$dir" | $fern > /dev/null
 if printf 'set alpha 2\n' | $fern 2> "$dir/err7"; then echo "expected an error"; exit 1; fi
 if printf 'set hidden 100\nbench 1 1\n' | $fern 2> "$dir/err9"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: widths are positive multiples of 16" "$dir/err9"
@@ -367,16 +370,30 @@ grep -q '"backup": "sampled"' "$dir/sampled/config.json"
 if printf 'set backup coin\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: backup is bellman, sextet or sampled" "$dir/err30"
 
-# The cube is decided at 0-ply, the only way: set cube ply is gone, and a
-# run from when it could be 1 resumes with "cube ply" read and ignored.
+# The cube is decided at 0-ply, the only way: set cube ply is gone. Runs
+# are version 3. A cubeful run from before, or one whose config.json says
+# "cube ply", decided its cube at 1-ply and is refused; a run without the
+# cube from before resumes, since nothing changed for it.
 if printf 'set cube ply 0\n' | $fern 2> "$dir/err30b"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: unknown setting" "$dir/err30b"
+grep -q '"version": 3,' "$dir/sampled/config.json"
 not grep -q '"cube ply"' "$dir/sampled/config.json"
-sed -e 's/"episodes": 2,/"episodes": 3, "cube ply": 1,/' "$dir/sampled/config.json" > "$dir/sampled/config.new"
-mv "$dir/sampled/config.new" "$dir/sampled/config.json"
-grep -q '"cube ply": 1' "$dir/sampled/config.json"
-$fern --exec resume "$dir/sampled" > "$dir/sampled2.out"
-grep -q "training to 3 games from 2, alpha 0.003, backup sampled," "$dir/sampled2.out"
+cp -R "$dir/sampled" "$dir/ply1"
+sed -i.bak 's/"episodes": 2,/"episodes": 3, "cube ply": 1,/' "$dir/ply1/config.json"
+if $fern --exec resume "$dir/ply1" 2> "$dir/err30c"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}$dir/ply1/config.json: a cubeful run from when the cube was decided at 1-ply" "$dir/err30c"
+cp -R "$dir/sampled" "$dir/v2cube"
+sed -i.bak 's/"version": 3,/"version": 2,/' "$dir/v2cube/config.json"
+if $fern --exec resume "$dir/v2cube" 2> "$dir/err30d"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}$dir/v2cube/config.json: a cubeful run from when the cube was decided at 1-ply" "$dir/err30d"
+cp -R "$dir/sextet" "$dir/v2nocube"
+sed -i.bak -e 's/"version": 3,/"version": 2,/' -e 's/"episodes": 3,/"episodes": 4,/' "$dir/v2nocube/config.json"
+$fern --exec resume "$dir/v2nocube" > "$dir/v2nocube.out"
+grep -q "training to 4 games from 3, alpha 0.003, backup sextet," "$dir/v2nocube.out"
+cp -R "$dir/sextet" "$dir/nocubeply"
+sed -i.bak 's/"episodes": 3,/"episodes": 3, "cube ply": 0,/' "$dir/nocubeply/config.json"
+if $fern --exec resume "$dir/nocubeply" 2> "$dir/err30e"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}$dir/nocubeply/config.json: cube ply: the cube is decided at 0-ply; remove the key$" "$dir/err30e"
 
 # The encoding by name: tesauro trains and records its name; the retired
 # table and tesauro+derived are refused, as setting, as run and as net.
@@ -736,11 +753,11 @@ while IFS='|' read -r change message; do
 done <<'CONFIGS'
 s/"hidden": \[32\]/"hidden": [16,16]/|latest.net does not match config.json
 s/"activation": \["relu"\]/"activation": ["tanh"]/|latest.net does not match config.json
-s/"version": 2,/"version": 2/|invalid configuration JSON
-s/"version": 2,/"version": 2, "version": 2,/|invalid configuration JSON
+s/"version": 3,/"version": 3/|invalid configuration JSON
+s/"version": 3,/"version": 3, "version": 3,/|invalid configuration JSON
 s/"alpha": 0.003,/"alpha": [0.003,],/|invalid configuration JSON
 s/"hidden": \[32\]/"hidden": "32"/|wrong JSON type
-s/"version": 2,/"version": 99,/|version must be 1 or 2
+s/"version": 3,/"version": 99,/|version must be 1, 2 or 3
 s/^}/} garbage/|invalid configuration JSON
 CONFIGS
 

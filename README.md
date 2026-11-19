@@ -240,9 +240,12 @@ under the cube as without it.
 The cube was once decided at 1-ply, from backups over all 21 rolls. That
 gave every net a second way to decide that no other decision had, and left
 the inputs of the declined double untrained. It is gone: training, play,
-`hint`, `sample`, `rollout` and `score` all decide the cube at 0-ply, and a
-run's `config.json` from then that says `"cube ply"` resumes at 0-ply.
-Nets trained at 1-ply play the cube badly at 0-ply, and benchmarks of
+`hint`, `sample`, `rollout` and `score` all decide the cube at 0-ply.
+Runs since are `config.json` version 3. `resume` refuses a cubeful run
+from before, or any run whose `config.json` says `"cube ply"`, since its
+cube was trained the other way; its checkpoints still load, and a new run
+can start from one. A run without the cube resumes, as nothing changed for
+it. Nets trained at 1-ply play the cube badly at 0-ply, and benchmarks of
 version 1 (`fernbm 1`), whose cube was decided at 1-ply, are refused.
 
 Jacoby changes only the terminal value: a win with the cube still centered is
