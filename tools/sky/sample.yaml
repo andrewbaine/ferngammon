@@ -1,0 +1,37 @@
+# A sample of hard decisions as a SkyPilot managed job: tools/sky/sample.sh
+# on a spot VM, started again on another if the VM is taken away. The
+# sample goes to s3://fern-runs/samples/<run>. tools/sky/sample-launch.sh
+# launches it.
+#
+# Each thread plays one game at a time, and a game at 2-ply takes about a
+# minute of one core, so 64 vCPUs play the 50 to 70 games of a sample of
+# 2000 decisions in a wave or two.
+name: fern-sample
+
+resources:
+  infra: aws/us-east-2
+  instance_type: c7i.16xlarge
+  use_spot: true
+  job_recovery:
+    strategy: FAILOVER
+    max_restarts_on_errors: 2
+
+workdir: .
+
+envs:
+  RUN: ""
+  GAMES: ""
+  THREADS: ""
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  # Scripts lose their executable bit in the sync: run them by sh. Empty
+  # GAMES and THREADS take sample.sh's defaults.
+  [ -n "$GAMES" ] || unset GAMES
+  [ -n "$THREADS" ] || unset THREADS
+  sh tools/sky/sample.sh

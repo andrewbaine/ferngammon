@@ -989,6 +989,19 @@ nothing in the file. Both steps need a net loaded with `load weights`, and
 
 ## Running on AWS
 
+A sample runs as one SkyPilot managed job: `tools/sky/sample.yaml` runs
+`tools/sky/sample.sh` on a 64-vCPU spot VM, and
+
+```
+tools/sky/sample-launch.sh <run> <net> <settings>
+```
+
+puts the net and `settings`, a fern script of `set seed` and `set sample`
+lines, in `s3://fern-runs/samples/<run>/` and launches it. The job writes
+`sample.bm`, `sample.bm.games`, `sample.log` and `machines` beside them,
+and `done` last. A sample is made in one go, so a preempted job starts it
+again. Copy it down with `aws s3 sync` and roll it out as below.
+
 Large rollouts run as SkyPilot managed jobs, one per shard:
 `tools/sky/rollout.yaml` runs `tools/sky/rollout.sh` on a spot VM, and
 `tools/sky/rollout-launch.sh` puts a run's inputs in the bucket and launches

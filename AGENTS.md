@@ -140,6 +140,7 @@ one cubeful training job.
 | `tools/land.sh`    | Lands a branch on main and keeps it, after `make test` |
 | `tools/finish.sh`  | Lands a branch, then removes its worktree and window  |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
+| `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
 | `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job        |
 | `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
