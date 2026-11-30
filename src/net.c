@@ -1404,6 +1404,15 @@ float net_backup_rolls(const Expansion *e, const float *values,
     return sum / (float)n;
 }
 
+float net_target_bound(Rules rules) {
+    return rules == DMP ? 1.0f : 3.0f;
+}
+
+float net_clamp_target(Rules rules, float target) {
+    float bound = net_target_bound(rules);
+    return target > bound ? bound : target < -bound ? -bound : target;
+}
+
 CubeAction cube_action(float hold, float doubled, float *value) {
     CubeAction action = doubled < 1 ? CUBE_TAKEN : CUBE_DROPPED;
     float offered = doubled < 1 ? doubled : 1;
@@ -1540,7 +1549,7 @@ Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg) {
 }
 
 void trainer_stats_reset(Trainer *t) {
-    t->updates = 0;
+    t->updates = t->clamped = 0;
     t->td_sq = t->step_sum = t->step_max = 0;
     for (int i = 0; i < TRAINER_RECENT; i++)
         t->recent_td[i] = t->recent_step[i] = 0;
@@ -1733,6 +1742,16 @@ static void check_finite(const Trainer *t, float delta) {
     abort();
 }
 
+/* The target as trained: clamped if the trainer clamps, and counted if
+ * that moved it. */
+static float trained_target(Trainer *t, float target) {
+    if (!t->clamp)
+        return target;
+    float c = net_clamp_target(t->net->rules, target);
+    t->clamped += c != target;
+    return c;
+}
+
 /* The cube at 0-ply (net_cube_0ply), the decision trained toward the
  * value of the action taken. Leaves g at the position the action leaves,
  * with no double available, and returns the points if the double was
@@ -1741,7 +1760,7 @@ static int decide_cube(Trainer *t, Game *g) {
     float hold, owned, target;
     net_cube_0ply(t->net, t->bearoff, &g->state, &hold, &owned);
     CubeAction action = cube_action(hold, 2 * owned, &target);
-    check_finite(t, update(t, &g->state, target, false));
+    check_finite(t, update(t, &g->state, trained_target(t, target), false));
     if (action == CUBE_DROPPED)
         return game_drop(g);
     if (action == CUBE_TAKEN)
@@ -1796,7 +1815,7 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
     bearoff_values(t->bearoff, states, e->nstates, values);
     float target = nrolls == 0 ? net_backup(e, values)
                                : net_backup_rolls(e, values, rolls, nrolls);
-    check_finite(t, update(t, &g->state, target, true));
+    check_finite(t, update(t, &g->state, trained_target(t, target), true));
 
     int best = net_best_play(e, values, roll);
     int points = game_play(g, &states[roll_state_index(e, roll, best)]);

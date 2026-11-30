@@ -365,6 +365,9 @@ typedef struct {
     NetTraining cfg;
     NetForward *fwd; /* the next update's forward pass */
     Backup backup; /* BACKUP_BELLMAN unless set after trainer_new */
+    /* Clamps every TD target to what the net's rules can be worth,
+     * net_target_bound. False unless set after trainer_new. */
+    bool clamp;
     /* The optimizer's state, unless sgd with batch 1 and no decay updates
      * in place: the summed gradient, the velocity or adam's first moment,
      * adam's second moment, and the steps taken. Kept only for the life of
@@ -381,13 +384,22 @@ typedef struct {
      * updates in place; otherwise it is measured once the batch's step is
      * taken, the same for every update of the batch: the sum of how far
      * each V(s) moved times its delta, over the sum of delta^2. */
-    long updates;
+    long updates, clamped; /* clamped: targets moved by the clamp */
     double td_sq, step_sum, step_max;
     float recent_td[TRAINER_RECENT], recent_step[TRAINER_RECENT];
     int recent_at;
     const struct Bearoff *bearoff; /* NULL unless training with one */
     int bearoff_training;          /* a BearoffTraining */
 } Trainer;
+
+/* The most a position can be worth under rules, cube at 1, either way: 1
+ * under dmp, else 3, a backgammon. Under the cube a double is taken only
+ * below 1, so it never lifts an equity past the bound. */
+float net_target_bound(Rules rules);
+
+/* target within net_target_bound(rules); NaN stays NaN, so a diverged net
+ * is still caught. */
+float net_clamp_target(Rules rules, float target);
 
 Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg);
 void trainer_free(Trainer *t);
@@ -409,7 +421,9 @@ void trainer_flush(Trainer *t);
  * The cube is decided at 0-ply (net_cube_0ply) and the decision trained
  * toward ND, DT or 1, the value of the action taken. Unless that ended
  * the game, the turn goes on from the position the action left as an
- * ordinary ply, by the trainer's backup. */
+ * ordinary ply, by the trainer's backup. With t->clamp, both targets are
+ * clamped (net_clamp_target); the moves and the cube are decided on the
+ * net's own values. */
 int trainer_ply(Trainer *t, Game *g, Rng *r);
 
 /* How training uses a bearoff database (bearoff.h), by config.json's

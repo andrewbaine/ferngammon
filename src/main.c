@@ -90,6 +90,9 @@ static const char HELP_NET[] =
     "set backup <how>               the target's rolls: bellman, all 21\n"
     "                               (default); sextet, a balanced six; or\n"
     "                               sampled, the one thrown\n"
+    "set clamp on|off               clamp each TD target to what the rules\n"
+    "                               can be worth, 3 or 1 under dmp (default\n"
+    "                               off)\n"
     "set optimizer <name>           sgd (default), momentum or adam\n"
     "set batch <n>                  updates averaged into each step (default 1)\n"
     "set momentum <m>               the momentum optimizer's (default 0.9)\n"
@@ -209,6 +212,7 @@ typedef struct {
     long episodes;
     int nalpha; /* rates given: one for all layers, or one per weight layer */
     Backup backup;
+    bool clamp; /* the TD targets, to net_target_bound */
     float alpha[NET_MAX_LAYERS + 1];
     NetTraining training; /* all but the rates, which are alpha */
     NetInit init;
@@ -433,6 +437,7 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     Net *net = net_new_init(1, rules, &shape, &s->init);
     Trainer *t = trainer_new(net, threads, &training);
     t->backup = s->backup;
+    t->clamp = s->clamp;
     Game g;
     long games = 0;
 
@@ -848,6 +853,9 @@ static const char *write_config(const Session *s) {
     if (ok && s->backup != BACKUP_BELLMAN)
         ok = fprintf(f, ",\n  \"backup\": \"%s\"",
                      backup_name(s->backup)) >= 0;
+    /* Written only when on, as runs from before it were off. */
+    if (ok && s->clamp)
+        ok = fputs(",\n  \"clamp\": \"on\"", f) >= 0;
     /* Only a run that trains with a database names one: it must have the
      * same one to resume. */
     if (ok && s->bearoff_training != BEAROFF_TRAINING_OFF)
@@ -895,6 +903,7 @@ static const char *config_types(const Config *c) {
         {"weight-decay", CONFIG_NUMBER}, {"init", CONFIG_STRING},
         {"threads", CONFIG_NUMBER}, {"seed", CONFIG_NUMBER},
         {"checkpoint-every", CONFIG_NUMBER}, {"backup", CONFIG_STRING},
+        {"clamp", CONFIG_STRING},
         /* Written by runs from when the cube could be decided at 1-ply,
          * which read_config refuses with its reason. */
         {"cube ply", CONFIG_NUMBER},
@@ -1022,12 +1031,14 @@ static const char *read_config(Session *s, const char *dir) {
         return msg;
     }
     /* Runs from before the optimizer was a setting trained by plain sgd
-     * from a uniform 0.1, which is what a missing key means. */
+     * from a uniform 0.1, and without clamped targets, which is what a
+     * missing key means. */
     static const char *const optional[][2] = {
         {"optimizer", "sgd"},        {"batch", "1"},
         {"momentum", "0.9"},         {"adam beta1", "0.9"},
         {"adam beta2", "0.999"},     {"adam epsilon", "1e-8"},
-        {"weight-decay", "0"},       {"init", "0.1"}};
+        {"weight-decay", "0"},       {"init", "0.1"},
+        {"clamp", "off"}};
     for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
         const char *key = optional[i][0];
         const char *err = cmd_set(s, key,
@@ -1232,6 +1243,7 @@ static const char *train_run(Session *s, Rules rules) {
     Rng rng = rng_seed(s->seed ^ s->games);
     Trainer *t = trainer_new(s->net, s->threads, &training);
     t->backup = s->backup;
+    t->clamp = s->clamp;
     trainer_use_bearoff(t, s->bearoff, s->bearoff_training);
     /* A net whose games end at the database never learns the races it
      * covers, so it comes to need it: each checkpoint says so. */
@@ -1256,10 +1268,10 @@ static const char *train_run(Session *s, Rules rules) {
                  s->bearoff_path, s->bearoff->checkers, s->bearoff->points,
                  bearoff_training_name(s->bearoff_training));
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
-             "backup %s, %s, %d threads, seed %llu%s",
+             "backup %s%s, %s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
-             alpha, backup_name(s->backup), optimizer, s->threads,
-             (unsigned long long)s->seed, with);
+             alpha, backup_name(s->backup), s->clamp ? " clamped" : "",
+             optimizer, s->threads, (unsigned long long)s->seed, with);
 
     game_new(&g, &rng, rules);
     while (s->games < (uint64_t)s->episodes && !stopping) {
@@ -1300,12 +1312,19 @@ static const char *train_run(Session *s, Rules rules) {
         if (s->bearoff_training == BEAROFF_TRAINING_STOP)
             snprintf(at_db, sizeof at_db, "  bearoff %5.1f%%",
                      100.0 * (double)ended / (double)(since ? since : 1));
+        /* With clamp on, the share of targets the clamp moved. */
+        char clamped[48] = "";
+        if (s->clamp)
+            snprintf(clamped, sizeof clamped, "  clamped %.4f%%",
+                     100.0 * (double)t->clamped / n_up);
         log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%%s  vs "
-                 "random: win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f",
+                 "random: win %5.1f%% pts %+.3f  td %.4f  step %.3f max "
+                 "%.3f%s",
                  (unsigned long long)s->games, (double)plies / secs,
                  100.0 * (double)drops / (double)(since ? since : 1), at_db,
                  100 * win_rate, ppg,
-                 sqrt(t->td_sq / n_up), t->step_sum / n_up, t->step_max);
+                 sqrt(t->td_sq / n_up), t->step_sum / n_up, t->step_max,
+                 clamped);
         trainer_stats_reset(t);
 
         char name[64];
@@ -1463,6 +1482,7 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     bool *flag = strcmp(key, "cube use") == 0  ? &s->cube
                  : strcmp(key, "gammons") == 0 ? &s->gammons
                  : strcmp(key, "jacoby") == 0  ? &s->jacoby
+                 : strcmp(key, "clamp") == 0   ? &s->clamp
                                                : NULL;
     if (flag != NULL) {
         static char msg[64];

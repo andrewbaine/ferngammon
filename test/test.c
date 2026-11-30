@@ -1288,6 +1288,53 @@ static void test_backup_cube_0ply(void) {
     net_free(reference);
 }
 
+/* With clamp on, a target past what the rules allow trains as the bound
+ * would: a net valuing everything at 5 backs up -5, which under cubeless
+ * trains as -3, under dmp as -1, and as -5 with clamp off. NaN passes the
+ * clamp, so divergence is still caught. */
+static void test_clamp_target(void) {
+    CHECK(net_target_bound(CUBELESS) == 3 && net_target_bound(CUBEFUL) == 3);
+    CHECK(net_target_bound(JACOBY) == 3 && net_target_bound(DMP) == 1);
+    CHECK(net_clamp_target(CUBELESS, 3.5f) == 3);
+    CHECK(net_clamp_target(CUBELESS, -4) == -3);
+    CHECK(net_clamp_target(CUBELESS, 2.5f) == 2.5f);
+    CHECK(net_clamp_target(DMP, 1.5f) == 1 && net_clamp_target(DMP, -2) == -1);
+    CHECK(isnan(net_clamp_target(CUBELESS, NAN)));
+
+    NetShape shape = {1, {16}, {ACT_RELU}, ENC_TESAURO};
+    Rules rules[] = {CUBELESS, DMP};
+    for (int k = 0; k < 2; k++) {
+        float bound = net_target_bound(rules[k]);
+        Net *nets[3];
+        for (int i = 0; i < 3; i++) {
+            nets[i] = net_new(1, rules[k], &shape);
+            memset(nets[i]->blob, 0, nets[i]->nfloats * sizeof(float));
+            *nets[i]->bias_out = 5;
+        }
+        GameState start = state_start(P1);
+        NetTraining cfg = net_training(0.01f);
+        /* 0 clamped by trainer_ply, 1 unclamped, 2 updated by hand
+         * toward the bound. */
+        for (int i = 0; i < 2; i++) {
+            Trainer *t = trainer_new(nets[i], 1, &cfg);
+            t->clamp = i == 0;
+            Game g = {.rules = rules[k], .state = start, .dice = {3, 1},
+                      .winner = -1};
+            Rng rng = rng_seed(7);
+            CHECK(trainer_ply(t, &g, &rng) == 0);
+            CHECK(t->clamped == (i == 0));
+            trainer_free(t);
+        }
+        Trainer *t = trainer_new(nets[2], 1, &cfg);
+        trainer_update(t, &start, -bound);
+        trainer_free(t);
+        CHECK(net_equal(nets[0], nets[2]));
+        CHECK(!net_equal(nets[0], nets[1]));
+        for (int i = 0; i < 3; i++)
+            net_free(nets[i]);
+    }
+}
+
 static void test_net_backup(void) {
     GameState s = state_start(P1);
     float *values = malloc(PLAYS_MAX * sizeof *values);
@@ -4363,6 +4410,7 @@ int main(void) {
     test_sextet();
     test_backups();
     test_backup_cube_0ply();
+    test_clamp_target();
     test_net_backup();
     test_net_threads();
     test_cube();

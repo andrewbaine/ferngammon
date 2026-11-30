@@ -356,6 +356,19 @@ one per hidden layer and one for the output, input layer first: `set alpha
 and each rate is applied only where its layer's weights move. `config.json`
 records one rate as a number and several as a list.
 
+`set clamp on` clamps every TD target to what a position can be worth
+under the run's rules with the cube at 1: 3, a backgammon, or 1 under
+dmp. A double is taken only below 1, so the cube never lifts an equity
+past that. The output stays linear and unclamped, and the moves and the
+cube are still decided on the net's own values: only the target moves,
+so training never bootstraps toward a value no game can reach, and the
+gradient is never cut off. NaN passes the clamp, so a diverged run still
+stops. The default is off, as before; `config.json` has `"clamp": "on"`
+only when it is on, and each checkpoint's line then ends with the share
+of targets it moved. In 2000 games of self-play cube0, the best cubeful
+net, valued 0.03% of the positions it met past 3, all where the result
+was already certain, so for a net like it the clamp changes little.
+
 ### Optimizers and the rest
 
 The defaults are what fern has always done, so that each change from them

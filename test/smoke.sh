@@ -370,6 +370,21 @@ grep -q '"backup": "sampled"' "$dir/sampled/config.json"
 if printf 'set backup coin\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: backup is bellman, sextet or sampled" "$dir/err30"
 
+# The clamp: off by default and not written; on, it is named in the log,
+# each checkpoint says how many targets it moved, and resume reads it back.
+not grep -q 'clamp' "$dir/out1"
+not grep -q '"clamp"' "$run/config.json"
+printf 'set encoding tesauro\nset hidden 16\nset clamp on\nset cube use on\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/clamp\ntrain\n' "$dir" | $fern > "$dir/clamp.out"
+grep -q "training to 2 games from 0, alpha 0.003, backup bellman clamped, sgd," "$dir/clamp.out"
+grep -q "^${ts}games        2 .* max [-0-9.]*  clamped [0-9.]*%$" "$dir/clamp.out"
+grep -q '"clamp": "on"' "$dir/clamp/config.json"
+sed -i.bak 's/"episodes": 2,/"episodes": 3,/' "$dir/clamp/config.json"
+$fern --exec resume "$dir/clamp" > "$dir/clamp2.out"
+grep -q "training to 3 games from 2, alpha 0.003, backup bellman clamped," "$dir/clamp2.out"
+printf 'set clamp on\nset clamp off\n' | $fern
+if printf 'set clamp yes\n' | $fern 2> "$dir/err58"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: clamp is on or off$" "$dir/err58"
+
 # The cube is decided at 0-ply, the only way: set cube ply is gone. Runs
 # are version 3. A cubeful run from before, or one whose config.json says
 # "cube ply", decided its cube at 1-ply and is refused; a run without the
