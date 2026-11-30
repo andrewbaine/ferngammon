@@ -249,6 +249,12 @@ can start from one. A run without the cube resumes, as nothing changed for
 it. Nets trained at 1-ply play the cube badly at 0-ply, and benchmarks of
 version 1 (`fernbm 1`), whose cube was decided at 1-ply, are refused.
 
+The pilot that settled it, `jobs/sky/cube0.sh`, trained one net from the
+same cubeless start each way for 8 hours. At 0-ply the net trained at
+0-ply lost 0.0106 a double on a cubeful benchmark, the one trained at
+1-ply 0.0313, and 0.0094 against 0.0130 over all decisions; with no
+backups at the cube it also played 3.7 times as many games.
+
 Jacoby changes only the terminal value: a win with the cube still centered is
 one point. The net sees the cube's position, so it can learn that a gammon is
 worth nothing until the cube is turned, which is the whole of the rule.

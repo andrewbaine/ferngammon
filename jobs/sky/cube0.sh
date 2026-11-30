@@ -26,6 +26,37 @@
 #
 # On-demand: on 2026-11-18 spot c7i.2xlarge in us-east-2 was taken back
 # 13 times in two hours, before cube0 had trained at all.
+#
+# Results, 2026-11-29. The cube at 0-ply wins. Both arms are in
+# s3://fern-runs/cube0c/ and ../runs/cube0c/. The bench256 benchmarks
+# are fernbm 1 and refused, so they were scored on ../runs/bench-cube0/
+# cubeful.bm instead: 2196 decisions from 73 games, sampled at 2-ply by
+# cube0's last net and rolled out with G = 1296, untruncated. Loss at
+# score ply 0, a less b, negative for a:
+#
+#   a                    b                 double             all
+#   cube0, 8 h, 9.28M    cube1, 8 h, 2.53M -0.0207 +/- 0.0039 -0.0036 +/- 0.0007
+#   cube0 at 2.52M games cube1, 2.53M      -0.0207 +/- 0.0042 -0.0025 +/- 0.0006
+#   cube1, 2.53M         cubeful256-5.5M   -0.0029 +/- 0.0013 +0.0000 +/- 0.0004
+#
+# cube0 at 0.0094 in all against cube1's 0.0130, and 0.0106 against
+# 0.0313 in doubles. At score ply 1 the arms are close: -0.0005 +/-
+# 0.0003 in all, and doubles alike.
+#
+# - cube0 ran 3.7 times as many games in the same hours, having no 1-ply
+#   backups at the cube, and at equal games still doubles far better at
+#   0-ply: it learns the cube's inputs, which 1-ply backups never trained.
+# - cube1 is no better at 0-ply than the cubeful256 net: a net trained at
+#   1-ply needs search to double well.
+# - cube0's loss is 0.0108 at 1M games, about 0.0100 from 3M to 8M, and
+#   0.0094 at the end; doubles are already 0.0105 at 2.5M. Most of the 8
+#   hours were not needed.
+# - Drops held near 51% to the end: no drop attractor.
+#
+# The benchmark favours cube0, whose last net sampled it: that net misses
+# no candidate, cube1 misses 19. That bears on moves more than on the
+# cube, where every action is rolled out. A benchmark sampled by another
+# net would settle it.
 EXP=cube0c
 HIDDEN=256,256
 ALPHA=0.001
