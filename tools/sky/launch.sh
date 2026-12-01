@@ -17,7 +17,8 @@
 # ...": ARM_HIDDEN, the arm's widths if not HIDDEN; ARM_FROM, the arm whose
 # run of the same seed this one goes on from (arm.sh's FROM_RUN), counting
 # its hours; and ARM_GROW, the commands that grow its net first (arm.sh's
-# GROW). EVERY sets checkpoint-every.
+# GROW). EVERY sets checkpoint-every. ARM_ALPHA gives an arm its own
+# alpha if not ALPHA.
 #
 # Runs from the worktree's top level, with the worktree clean and its
 # commit recorded in each run, so that what trained can be found again.
@@ -36,7 +37,7 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
-BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= EVERY=10000
+BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= ARM_ALPHA= EVERY=10000
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
 
@@ -64,13 +65,14 @@ echo "$RUNS" | while read -r name seed phases; do
     from_arm=$(by_arm "$ARM_FROM" "")
     from_run=${from_arm:+$EXP/$from_arm-s${name##*-s}}
     grow=$(by_arm "$ARM_GROW" "")
-    echo "launching $EXP/$name: seed $seed, $phases, $hidden${from_run:+ from $from_run}${grow:+ by $grow}${BEAROFF:+, bearoff $how}"
+    alpha=$(by_arm "$ARM_ALPHA" "$ALPHA")
+    echo "launching $EXP/$name: seed $seed, $phases, $hidden at alpha $alpha${from_run:+ from $from_run}${grow:+ by $grow}${BEAROFF:+, bearoff $how}"
     spot=--use-spot
     [ "$SPOT" != no ] || spot=--no-use-spot
     sky jobs launch -y -d -n "fern-$EXP-$name" tools/sky/arm.yaml $spot \
         --config jobs.bucket=s3://fern-runs/sky-tmp \
         --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
-        --env PHASES="$phases" --env HIDDEN="$hidden" --env ALPHA="$ALPHA" \
+        --env PHASES="$phases" --env HIDDEN="$hidden" --env ALPHA="$alpha" \
         --env THREADS="$THREADS" --env ENCODING="$ENCODING" \
         --env FROM="$FROM" --env RULES="$RULES" \
         --env FROM_RUN="$from_run" --env GROW="$grow" --env EVERY="$EVERY" \
