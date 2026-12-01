@@ -343,6 +343,59 @@ such as an interactive `sky launch` of a g6.xlarge.
 Its numbers set the first B, the backup switch points and the layer
 profile.
 
+**First results** (`noise 50000`, seed 11, 256,256 relu; noise scale
+`tr Σ / |G|²` of the whole net, and of the input layer and the output):
+
+| net | td rms | design | Bellman | sextet | sampled | input / output (Bellman) |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| money256 dmp at 100k games | 0.069 | 3.0 | 501 | 554 | 1,734 | 592 / 205 |
+| dmp 1M | 0.059 | 3.1 | 16 | 19 | 83 | 104 / 4.8 |
+| dmp 5.5M | 0.023 | 1.8 | 1,892 | 4,336 | 57,720 | 3,736 / 1,131 |
+| cubeless 100k | 0.068 | 3.3 | 27 | 33 | 160 | 79 / 8.6 |
+| cubeless 1M | 0.053 | 2.7 | 508 | 683 | 4,533 | 834 / 311 |
+| cubeless 5.5M | 0.029 | 1.6 | 1,693 | 4,145 | 55,630 | 6,446 / 666 |
+| cube0 (cubeful, cube at 0-ply) | 0.028 | 1.5 | 833 | 1,924 | 24,000 | 2,116 / 277 |
+
+The money256 nets of the cube stages were trained with the cube at 1-ply.
+Under today's 0-ply cube their td rms is about 0.14, five times cube0's,
+and cube decisions they were never trained toward dominate their
+gradients. They are left out of the table.
+
+What they say:
+
+- **The useful batch is large, and it grows.**
+  - Converged nets have a noise scale near 1,000 to 2,000 under Bellman, and
+    about 25,000 to 58,000 under sampled.
+  - So under Bellman, batches into the hundreds should still nearly scale
+    linearly. That is good news for the GPU: B in the low thousands is not
+    wasteful late in a run.
+  - The scale is small (16 to 30) while the net is learning fast: dmp at
+    1M games, and cubeless just after its transfer from dmp. So B should
+    start small and rise. (At 100k games, dmp's net is still near random
+    and its mean gradient small, which makes its scale large.)
+- **When to switch backups.**
+  - Late in a run, the sampled gradient's variance is about 30 times
+    Bellman's, which agrees with PureTD's loss floors (about 40). That is
+    above Bellman's cost ratio (5 to 16 on CPU), so Bellman is cheaper per
+    unit of information.
+  - Early in a run, at dmp 1M games, the ratio is about 5, so sampled is
+    cheaper.
+  - Sextet's ratio to Bellman goes from 1.2 early to about 2.3 late, near
+    its cost ratio (about 3). So late in a run sextet and Bellman cost
+    about the same per unit of information.
+  - This is the volume-first schedule that schedule256 found, and it
+    gives a rule for the switch: change backup when the trace ratio
+    passes the cost ratio.
+- **Per layer.** The input layer's noise scale is 3 to 20 times the
+  output's. Its gradients are noisier relative to their mean, so a single
+  SGD rate is too high for the input layer or too low for the output. That
+  is the opposite direction to the pilot PBT's picks, which came from a
+  128-wide net early in training; check it again with PBT.
+- **Correlation.** Without the cube, plies of one game are positively
+  correlated (design effect 1.6 to 3). A batch of consecutive plies is
+  worth a half to a third of independent ones, so lockstep games are the
+  right way to batch. Under the cube the effect is near 1.5 for cube0.
+
 ### Phase 1: lockstep engine (CPU, reference)
 
 - **Changes:**
