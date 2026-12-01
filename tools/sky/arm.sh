@@ -13,6 +13,16 @@
 #   HIDDEN, ALPHA, THREADS, ENCODING   as fern's settings
 #   FROM       optional: a net in the bucket to start from, as
 #              reference/tes128-1000000.net
+#   FROM_RUN   optional, instead of FROM: another run of the bucket, as
+#              grow/p128-s1, waited for until it is done. The run starts from its
+#              newest checkpoint and goes on from its training time, so
+#              that timeline.tsv counts the hours of both and PHASES is
+#              the budget of the two together
+#   GROW       optional: fern commands applied to the loaded net before
+#              it trains, separated by +, a space in one written =, as
+#              widen=256+deepen=1: Net2Net (README.md). After set seed,
+#              which widen draws from
+#   EVERY      checkpoint-every, in games (default 10000)
 #   RULES      optional: dmp, cubeless, cubeful or jacoby; fern's default,
 #              cubeless, if empty
 #   BEAROFF    optional: a bearoff database in the bucket, as
@@ -44,6 +54,8 @@ EVERY=${EVERY:-10000}
 RULES=${RULES:-}
 BEAROFF=${BEAROFF:-}
 BEAROFF_TRAINING=${BEAROFF_TRAINING:-off}
+FROM_RUN=${FROM_RUN:-}
+GROW=${GROW:-}
 REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-run}/$RUN
 R=$D/run
@@ -149,6 +161,23 @@ if [ -f "$D/done" ]; then
     say "already done"
     exit 0
 fi
+# A run that goes on from another starts at its newest checkpoint and the
+# training seconds it had then.
+START=0
+if [ -n "$FROM_RUN" ]; then
+    # Launched beside the run it goes on from, it waits for it: the wait
+    # is not training time.
+    while ! aws s3 ls "$BUCKET/$FROM_RUN/done" > /dev/null 2>&1; do
+        say "waiting for $FROM_RUN"
+        sleep 300
+    done
+    aws s3 cp "$BUCKET/$FROM_RUN/timeline.tsv" "$D/from-timeline.tmp" \
+        --only-show-errors
+    set -- $(tail -n 1 "$D/from-timeline.tmp")
+    START=$1
+    FROM=$FROM_RUN/run/$2.net
+    say "from $FROM at $START s"
+fi
 [ -f "$D/commit" ] || echo "${COMMIT:-unknown}" > "$D/commit"
 [ -f "$D/timeline.tsv" ] || printf 'elapsed\tgames\tbackup\n' > "$D/timeline.tsv"
 echo "$(stamp) $(uname -m), $CPUS cpus, $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2)" >> "$D/machines"
@@ -156,14 +185,15 @@ echo "$(stamp) $(uname -m), $CPUS cpus, $(grep -m1 'model name' /proc/cpuinfo 2>
 # A run with no config.json never wrote its first checkpoint: start over.
 if [ ! -f "$R/config.json" ]; then
     rm -rf "$R"
-    set_elapsed 0
+    set_elapsed "$START"
 else
     # The newest checkpoint may be younger than the timeline's last row,
     # written in the seconds before the VM went: it is then counted at that
     # row's time, a little short, which favours no arm.
     g=$(newest)
-    e=$(awk -F '\t' -v g="$g" 'NR > 1 && $2 + 0 <= g + 0 { e = $1 }
-                               END { print e + 0 }' "$D/timeline.tsv")
+    e=$(awk -F '\t' -v g="$g" -v s="$START" '
+        NR > 1 && $2 + 0 <= g + 0 { e = $1 }
+        END { print (e + 0 > s + 0 ? e + 0 : s + 0) }' "$D/timeline.tsv")
     set_elapsed "$e"
 fi
 say "from $(cat "$D/elapsed") s of $PHASES"
@@ -201,12 +231,13 @@ while :; do
                 echo "load bearoff $DB"
                 echo "set bearoff training $BEAROFF_TRAINING"
             fi
+            echo "set seed $SEED"
+            [ -z "$GROW" ] || echo "$GROW" | tr '+=' '\n '
             echo "set alpha $ALPHA"
             echo "set backup $backup"
             echo "set episodes 1000000000"
             echo "set checkpoint-every $EVERY"
             echo "set threads $THREADS"
-            echo "set seed $SEED"
             echo "set checkpoints $R"
             echo "train"
         } > "$D/next.tmp"

@@ -13,6 +13,12 @@
 # without the database, exactly as before. A run already done in the
 # bucket is skipped by arm.sh itself, so launching again is safe.
 #
+# Growing a net (README.md) takes three more lists by arm, each "arm:value
+# ...": ARM_HIDDEN, the arm's widths if not HIDDEN; ARM_FROM, the arm whose
+# run of the same seed this one goes on from (arm.sh's FROM_RUN), counting
+# its hours; and ARM_GROW, the commands that grow its net first (arm.sh's
+# GROW). EVERY sets checkpoint-every.
+#
 # Runs from the worktree's top level, with the worktree clean and its
 # commit recorded in each run, so that what trained can be found again.
 # SkyPilot uploads the worktree through fern-runs/sky-tmp rather than
@@ -30,7 +36,7 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
-BEAROFF_TRAINING= SPOT=yes
+BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= EVERY=10000
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
 
@@ -46,15 +52,28 @@ echo "$RUNS" | while read -r name seed phases; do
     for t in $BEAROFF_TRAINING; do
         if [ "${t%%:*}" = "$arm" ]; then how=${t#*:}; fi
     done
-    echo "launching $EXP/$name: seed $seed, $phases${BEAROFF:+, bearoff $how}"
+    # The value of the arm in a list "arm:value ...", or $2.
+    by_arm() {
+        v=$2
+        for t in $1; do
+            if [ "${t%%:*}" = "$arm" ]; then v=${t#*:}; fi
+        done
+        echo "$v"
+    }
+    hidden=$(by_arm "$ARM_HIDDEN" "$HIDDEN")
+    from_arm=$(by_arm "$ARM_FROM" "")
+    from_run=${from_arm:+$EXP/$from_arm-s${name##*-s}}
+    grow=$(by_arm "$ARM_GROW" "")
+    echo "launching $EXP/$name: seed $seed, $phases, $hidden${from_run:+ from $from_run}${grow:+ by $grow}${BEAROFF:+, bearoff $how}"
     spot=--use-spot
     [ "$SPOT" != no ] || spot=--no-use-spot
     sky jobs launch -y -d -n "fern-$EXP-$name" tools/sky/arm.yaml $spot \
         --config jobs.bucket=s3://fern-runs/sky-tmp \
         --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
-        --env PHASES="$phases" --env HIDDEN="$HIDDEN" --env ALPHA="$ALPHA" \
+        --env PHASES="$phases" --env HIDDEN="$hidden" --env ALPHA="$ALPHA" \
         --env THREADS="$THREADS" --env ENCODING="$ENCODING" \
         --env FROM="$FROM" --env RULES="$RULES" \
+        --env FROM_RUN="$from_run" --env GROW="$grow" --env EVERY="$EVERY" \
         --env BEAROFF="$([ "$how" = off ] || echo "$BEAROFF")" \
         --env BEAROFF_TRAINING="$how" \
         --env COMMIT="$COMMIT" < /dev/null
