@@ -24,16 +24,6 @@ with one worktree per branch:
       git worktree add <name> -b <name> main
       cd <name>
 
-  `tools/start.sh <name> [pi arguments]` does this and starts a coding
-  agent (pi) inside the new worktree, so its working directory and
-  AGENTS.md are the branch's. It must run inside tmux: the agent gets a
-  tmux window named after the branch, which outlives the terminal and,
-  when the agent exits, stays open at a shell in the worktree. Run it
-  again with the same name to come back: it switches to the branch's
-  window if it is open, or else reuses the worktree and continues that
-  worktree's last pi session. Run it from anywhere in the checkout.
-  `FERN_AGENT=:` makes the worktree without an agent, and needs no tmux.
-
 - Merges to main are fast-forward only: no merge commits, so main's
   history is a straight line of commits that each passed `make test`.
   When your branch is done and `make test` passes in it, rebase it onto
@@ -46,18 +36,6 @@ with one worktree per branch:
 
   If the merge fails, main has moved on: rebase again and retry. Never
   use `--no-ff` or a plain merge that would make a merge commit.
-
-  You need not wait for the branch to be done to land work from it.
-  `tools/land.sh [name]` lands a branch and leaves it in place: it
-  refuses a dirty worktree, rebases onto main, always runs `make test`,
-  then fast-forwards main. The branch then equals main, so keep
-  committing on it and land again later. With no name it lands the
-  branch checked out here, so an agent can land its own work from its
-  worktree. It stops at the first failure, before main moves.
-
-  `tools/finish.sh <name>`, run from `main/`, lands the branch with
-  `land.sh` and then ends the agent: it closes the branch's tmux window,
-  which stops its pi, then removes the worktree and branch.
   Don't remove a worktree from inside it: the agent there loses its
   working directory.
 - Once per clone, from any worktree, set up what enforces this. Both live
@@ -138,9 +116,6 @@ one cubeful training job.
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern` |
 | `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
-| `tools/start.sh`   | A worktree for a branch, with pi started inside it    |
-| `tools/land.sh`    | Lands a branch on main and keeps it, after `make test` |
-| `tools/finish.sh`  | Lands a branch, then removes its worktree and window  |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
 | `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job        |
