@@ -69,6 +69,10 @@ w-s2 502 sextet:21600
 # - One checkpoint is a noisy reading. s256x2-s2's last five checkpoints,
 #   25k games apart, scored 0.0125, 0.0119, 0.0126, 0.0139 and 0.0130 on
 #   ref: a spread as wide as the differences above.
+# - Averaged over each run's 5 newest checkpoints (score-hours.sh -k 5),
+#   w less s256x2 is -0.0012 on ref, -0.0002 on cube0 and -0.0010 on c3m;
+#   d is +0.0000, +0.0004 and -0.0001; wd +0.0002, +0.0011 and +0.0003.
+#   Widening's lead survives the averaging on ref and c3m.
 # - Corrected 2026-12-01: the ref row first recorded was taken at 5.93 h
 #   from a stale local copy of w-s2's timeline (score-hours.sh now
 #   refuses one).

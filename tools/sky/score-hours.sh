@@ -2,7 +2,7 @@
 # Scores an experiment's runs on a benchmark at equal training hours: the
 # rule for comparing runs (AGENTS.md), by the loss at score ply 0.
 #
-#   tools/sky/score-hours.sh [-s step] [-b control] <exp> <bench> [arm ...]
+#   tools/sky/score-hours.sh [-s step] [-b control] [-k n] <exp> <bench> [arm ...]
 #   tools/sky/score-hours.sh -b s256x2 grow256 ../runs/bench-ref/cubeful.bm
 #
 # The runs are synced from s3://fern-runs/<exp> into ../runs/<exp> first.
@@ -17,15 +17,20 @@
 #   verdict     with -b, at the last hour every run reached: each arm's
 #               newest net there less the control's of the same seed, by
 #               the paired score (negative is better than the control),
-#               then each arm's mean difference over seeds
+#               then each arm's mean difference over seeds. With -k n,
+#               each seed's difference is the mean over the n newest
+#               checkpoints there, paired newest with newest: one
+#               checkpoint's score moves by as much as the arms differ
 set -eu
 
 step=1
 control=
-while getopts s:b: opt; do
+k=1
+while getopts s:b:k: opt; do
     case $opt in
     s) step=$OPTARG ;;
     b) control=$OPTARG ;;
+    k) k=$OPTARG ;;
     *) exit 2 ;;
     esac
 done
@@ -76,6 +81,12 @@ trained() { tail -n 1 "$local/$1/timeline.tsv" | cut -f 1; }
 at() {
     awk -F '\t' -v t="$2" 'NR > 1 && $1 + 0 <= t + 0 { g = $2 }
                            END { if (g != "") print g }' "$local/$1/timeline.tsv"
+}
+# The n newest checkpoints of a run trained for at most <seconds>, newest
+# first.
+newest_at() {
+    awk -F '\t' -v t="$2" 'NR > 1 && $1 + 0 <= t + 0 { print $2 }' \
+        "$local/$1/timeline.tsv" | tail -n "$3" | sort -rn
 }
 # The loss of a net on the whole benchmark at score ply 0.
 loss() {
@@ -130,17 +141,33 @@ echo "== verdict at $(echo "$last / 3600" | bc -l | cut -c1-5) training hours: e
 for a in $arms; do
     diffs=
     for r in $(echo "$runs" | grep "^$a-s"); do
-        k=${r##*-s}
-        [ -d "$local/$control-s$k" ] || continue
-        ga=$(at "$r" "$last")
-        gb=$(at "$control-s$k" "$last")
-        line=$(printf 'score %s %s %s\n' "$bench" "$local/$r/run/$ga.net" \
-            "$local/$control-s$k/run/$gb.net" | "$FERN" 2>&1 | grep 'ply 0: all')
-        d=$(echo "$line" | sed -n 's/.*a-b \([-+0-9.]*\) +\/- \([0-9.]*\).*/\1 \2/p')
-        la=$(echo "$line" | sed -n 's/.* a \([0-9.]*\)  b \([0-9.]*\) .*/\1 \2/p')
-        printf '%-8s seed %s: %s at %s games %s, %s at %s games %s: %s\n' "$a" "$k" \
-            "$a" "$ga" "${la% *}" "$control" "$gb" "${la#* }" "$(echo "$d" | sed 's/ / +\/- /')"
-        diffs="$diffs ${d% *}"
+        k_seed=${r##*-s}
+        [ -d "$local/$control-s$k_seed" ] || continue
+        set -- $(newest_at "$r" "$last" "$k")
+        gas=$*
+        set -- $(newest_at "$control-s$k_seed" "$last" "$k")
+        gbs=$*
+        sum=0 n=0 out=
+        for ga in $gas; do
+            gb=${1:-}
+            [ -n "$gb" ] || break
+            shift
+            line=$(printf 'score %s %s %s\n' "$bench" "$local/$r/run/$ga.net" \
+                "$local/$control-s$k_seed/run/$gb.net" | "$FERN" 2>&1 | grep 'ply 0: all')
+            d=$(echo "$line" | sed -n 's/.*a-b \([-+0-9.]*\) +\/- \([0-9.]*\).*/\1 \2/p')
+            [ -n "$out" ] || out="$ga $gb $(echo "$line" | sed -n 's/.* a \([0-9.]*\)  b \([0-9.]*\) .*/\1 \2/p') $d"
+            # bc takes no leading +.
+            dd=${d% *}
+            sum=$(echo "$sum + ${dd#+}" | bc -l)
+            n=$((n + 1))
+        done
+        set -- $out
+        mean=$(echo "$sum / $n" | bc -l)
+        printf '%-8s seed %s: %s at %s games %s, %s at %s games %s: %+.4f +/- %s' \
+            "$a" "$k_seed" "$a" "$1" "$3" "$control" "$2" "$4" "$5" "$6"
+        [ "$n" -eq 1 ] || printf ', mean of %d checkpoints %+.4f' "$n" "$mean"
+        echo
+        diffs="$diffs $mean"
     done
     echo "$diffs" | awk -v a="$a" '{ for (i = 1; i <= NF; i++) m += $i
         if (NF) printf "%-8s mean over %d seeds: %+.4f\n", a, NF, m / NF }'
