@@ -40,6 +40,26 @@ local=../runs/$exp
 [ -f "$bench" ] || { echo "$bench: no such file" >&2; exit 1; }
 mkdir -p "$local"
 aws s3 sync "s3://fern-runs/$exp/" "$local/" --exact-timestamps --only-show-errors
+# The sync once left timelines hours old while the bucket had new ones,
+# and scored stale nets as current. The timelines say which hours are
+# scored, so fetch them outright, and refuse any checkpoint they name that
+# did not arrive. A run whose local timeline still ends elsewhere than the
+# bucket's stops the script: a stale run must never be scored.
+for r in $(cd "$local" && ls -d *-s* 2>/dev/null); do
+    aws s3 ls "s3://fern-runs/$exp/$r/timeline.tsv" > /dev/null 2>&1 || continue
+    aws s3 cp "s3://fern-runs/$exp/$r/timeline.tsv" "$local/$r/timeline.tsv" \
+        --only-show-errors ||
+        { echo "$r: cannot fetch its timeline" >&2; exit 1; }
+    want=$(aws s3 cp "s3://fern-runs/$exp/$r/timeline.tsv" - | tail -n 1)
+    [ "$(tail -n 1 "$local/$r/timeline.tsv")" = "$want" ] ||
+        { echo "$r: local timeline is stale against the bucket" >&2; exit 1; }
+    for g in $(awk -F '\t' 'NR > 1 { print $2 }' "$local/$r/timeline.tsv"); do
+        [ -f "$local/$r/run/$g.net" ] && continue
+        aws s3 cp "s3://fern-runs/$exp/$r/run/$g.net" "$local/$r/run/$g.net" \
+            --only-show-errors ||
+            { echo "$r: checkpoint $g.net is in its timeline but not the bucket" >&2; exit 1; }
+    done
+done
 
 runs=$(cd "$local" && for r in *-s*; do
     [ -f "$r/timeline.tsv" ] && [ "$(wc -l < "$r/timeline.tsv")" -gt 1 ] || continue

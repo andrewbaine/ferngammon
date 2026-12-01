@@ -58,13 +58,20 @@ w-s2 502 sextet:21600
 # better; each seed's paired se is 0.0005 to 0.0011:
 #
 #   bench    s256x2   d        w        wd
-#   ref      0.0124   +0.0002  -0.0005  +0.0002
+#   ref      0.0127   +0.0003  -0.0011  +0.0006
 #   cube0    0.0119   +0.0005  -0.0001  +0.0008
 #   c3m      0.0124   -0.0000  -0.0011  -0.0002
 #
 # - At 6 hours no way of growing beats scratch by more than its noise.
-#   Widening (w) comes closest: ahead in 5 of 6 seed-bench pairs, by 4 to
-#   9% of the loss. Deepening (d, wd) is even with scratch or behind it.
+#   Widening (w) comes closest: ahead in 5 of 6 seed-bench pairs, by up to
+#   9% of the loss on ref and c3m, even on cube0. Deepening (d, wd) is even
+#   with scratch or behind it.
+# - One checkpoint is a noisy reading. s256x2-s2's last five checkpoints,
+#   25k games apart, scored 0.0125, 0.0119, 0.0126, 0.0139 and 0.0130 on
+#   ref: a spread as wide as the differences above.
+# - Corrected 2026-12-01: the ref row first recorded was taken at 5.93 h
+#   from a stale local copy of w-s2's timeline (score-hours.sh now
+#   refuses one).
 # - Growing pays early and the lead fades. On bench-ref at 3 h, w was at
 #   0.0139 and 0.0122 against scratch's 0.0151 and 0.0148, and d and wd
 #   were about even; by 5 to 6 h scratch had caught up.
