@@ -51,3 +51,29 @@ d-s2 502 sextet:21600
 p128x2-s2 502 sextet:7200
 w-s2 502 sextet:21600
 "
+#
+# Results, 2026-12-01 (tools/sky/score-hours.sh -b s256x2; full output in
+# s3://fern-runs/grow256/result-*.txt). Loss at score ply 0, each grown
+# arm less s256x2 at 6 training hours, mean of the two seeds, negative
+# better; each seed's paired se is 0.0005 to 0.0011:
+#
+#   bench    s256x2   d        w        wd
+#   ref      0.0124   +0.0002  -0.0005  +0.0002
+#   cube0    0.0119   +0.0005  -0.0001  +0.0008
+#   c3m      0.0124   -0.0000  -0.0011  -0.0002
+#
+# - At 6 hours no way of growing beats scratch by more than its noise.
+#   Widening (w) comes closest: ahead in 5 of 6 seed-bench pairs, by 4 to
+#   9% of the loss. Deepening (d, wd) is even with scratch or behind it.
+# - Growing pays early and the lead fades. On bench-ref at 3 h, w was at
+#   0.0139 and 0.0122 against scratch's 0.0151 and 0.0148, and d and wd
+#   were about even; by 5 to 6 h scratch had caught up.
+# - Small nets are worth more per hour early on: at 2 h p128x2 (0.0158,
+#   0.0147) beat s256x2 (0.0170, 0.0171), and p128 and p256 trailed it.
+#   p128 played 12M games in 2 h, against s256x2's 1.9M, but it is too
+#   narrow, and wd, grown from it, ended worst.
+# - A deepened net's identity layer made the steps jump at first: d-s2
+#   hit max 4.7 within minutes, then settled. Nothing diverged.
+# - Two seeds and one parent budget (2 h) cannot settle it. Worth trying
+#   next: w with a 1 h parent, a longer budget, and alpha for the new
+#   layer.
