@@ -225,6 +225,11 @@ float net_update(Net *n, const GameState *s, float target,
 float net_gradient(const Net *n, const GameState *s, float target,
                    float *grad);
 
+/* The end of each weight layer's range in the blob: layer k (0 the input
+ * layer, n->shape.layers the output) runs from end[k - 1], or 0, to end[k]. A
+ * layer's range holds its weights and its bias. */
+void net_layer_ends(const Net *n, size_t end[NET_MAX_LAYERS + 1]);
+
 /* How the trainer turns TD errors into weight changes. Each update's
  * gradient (net_gradient) is summed over batch updates, and their mean
  * takes one step of the optimizer, at each layer's rate:

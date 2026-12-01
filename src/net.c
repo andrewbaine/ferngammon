@@ -1570,9 +1570,7 @@ static void trainer_record(Trainer *t, float delta, float step) {
     t->recent_at = (t->recent_at + 1) % TRAINER_RECENT;
 }
 
-/* The end of each weight layer's range in the blob: layer k (0 the input
- * layer, layers the output) runs from the end of k - 1 to end[k]. */
-static void layer_ends(const Net *n, size_t end[NET_MAX_LAYERS + 1]) {
+void net_layer_ends(const Net *n, size_t end[NET_MAX_LAYERS + 1]) {
     int layers = n->shape.layers;
     for (int k = 0; k < layers; k++)
         end[k] = (size_t)((k + 1 < layers ? n->weight[k + 1] : n->output) -
@@ -1594,7 +1592,7 @@ static void trainer_step(Trainer *t) {
     float *w = n->blob, *g = t->grad, *m = t->moment1, *v = t->moment2;
     float scale = 1.0f / (float)t->pending;
     size_t end[NET_MAX_LAYERS + 1];
-    layer_ends(n, end);
+    net_layer_ends(n, end);
     t->steps++;
     /* Adam's corrections for moments that start at zero. */
     float fix1 = 1.0f - powf(c->beta1, (float)t->steps);

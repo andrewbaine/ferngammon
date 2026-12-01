@@ -25,7 +25,7 @@ FPFLAGS ?= -ffp-contract=fast -DFERN_FP_CONTRACT_FAST
 TOPS    := $(CURDIR) $(shell pwd -L)
 COMPILE  = $(CCACHE) $(CC) $(CPPFLAGS) $(CFLAGS) $(FPFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
 
-LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/config.c src/gui.c
+LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/noise.c src/config.c src/gui.c
 REF  := test/reference.c
 
 # Line editing and history at the prompt, by libedit, when it is installed:

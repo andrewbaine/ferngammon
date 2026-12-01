@@ -108,6 +108,7 @@ one cubeful training job.
 | `src/sample.*`     | Self-play that writes the hard decisions (`sample`)   |
 | `src/rollout.*`    | Rollouts of a sample's decisions (`rollout`)          |
 | `src/score.*`      | An engine's loss on a benchmark (`score`)             |
+| `src/noise.*`      | How noisy a net's TD gradient is (`noise`)            |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, the game)   |

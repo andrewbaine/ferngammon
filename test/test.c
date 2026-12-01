@@ -15,6 +15,7 @@
 #include "bench.h"
 #include "expand.h"
 #include "net.h"
+#include "noise.h"
 #include "game.h"
 #include "match.h"
 #include "reference.h"
@@ -1224,6 +1225,70 @@ static void test_sextet(void) {
 /* Each backup trains, under every rule, the same at any thread count; and
  * the move played does not depend on the backup, only the target does, so
  * from the same weights and dice, the first ply's play agrees. */
+/* noise_dice against brute force: the variance of the sextet's estimate
+ * over all 720 orders, and of the one roll thrown over the 36 throws, both
+ * about the backup. noise_measure gives the same at any thread count. */
+static void test_noise(void) {
+    static int orders[720][6];
+    CHECK(permutations(orders) == 720);
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    Net *n = net_new(43, CUBEFUL, &shape);
+    float *values = malloc(PLAYS_MAX * sizeof *values);
+    const char *ids[] = {"4HPwATDgc/ABMA", "4HPhASLgc/ABMA", "jGfkASjg8wcBMA"};
+    for (int k = 0; k < 3; k++) {
+        GameState s;
+        CHECK(state_from_id(ids[k], &s));
+        expand(&s, e);
+        net_values(n, e->states, e->nstates, values);
+        double var[NOISE_BACKUPS];
+        double t = noise_dice(e, values, var);
+        CHECK(fabs(t - net_backup(e, values)) < 1e-5);
+        CHECK(var[BACKUP_BELLMAN] == 0);
+        double sextet = 0, sampled = 0;
+        for (int p = 0; p < 720; p++) {
+            int rolls[6];
+            net_sextet_rolls(orders[p], rolls);
+            double d = net_backup_rolls(e, values, rolls, 6) - t;
+            sextet += d * d / 720;
+        }
+        for (int d1 = 1; d1 <= 6; d1++)
+            for (int d2 = 1; d2 <= 6; d2++) {
+                int roll = roll_index(d1, d2);
+                double d = net_backup_rolls(e, values, &roll, 1) - t;
+                sampled += d * d / 36;
+            }
+        CHECK(sampled > 0 && sextet > 0 && sextet < sampled);
+        CHECK(fabs(var[BACKUP_SEXTET] - sextet) < 1e-6 * sampled + 1e-9);
+        CHECK(fabs(var[BACKUP_SAMPLED] - sampled) < 1e-6 * sampled + 1e-9);
+    }
+    free(values);
+
+    NoiseResult r[2];
+    for (int i = 0; i < 2; i++) {
+        NoiseSettings set = {.net = n, .threads = i == 0 ? 1 : 3,
+                             .seed = 7, .positions = 300};
+        char err[128];
+        CHECK(noise_measure(&set, &r[i], err, sizeof err));
+    }
+    CHECK(memcmp(&r[0], &r[1], sizeof r[0]) == 0);
+    CHECK(r[0].positions >= 300 && r[0].games > 1 && r[0].cube > 0);
+    CHECK(r[0].layers == 3);
+    for (int b = 0; b < NOISE_BACKUPS; b++)
+        CHECK(r[0].all.trace[b] > 0);
+    CHECK(r[0].all.trace[BACKUP_BELLMAN] < r[0].all.trace[BACKUP_SEXTET]);
+    CHECK(r[0].all.trace[BACKUP_SEXTET] < r[0].all.trace[BACKUP_SAMPLED]);
+    size_t weights = 0;
+    double trace = 0;
+    for (int k = 0; k < r[0].layers; k++) {
+        weights += r[0].layer[k].weights;
+        trace += r[0].layer[k].trace[BACKUP_SAMPLED];
+    }
+    CHECK(weights == n->nfloats && r[0].all.weights == n->nfloats);
+    CHECK(fabs(trace - r[0].all.trace[BACKUP_SAMPLED]) <
+          1e-9 * r[0].all.trace[BACKUP_SAMPLED]);
+    net_free(n);
+}
+
 static void test_backups(void) {
     for (Backup b = BACKUP_BELLMAN; b <= BACKUP_SAMPLED; b++)
         for (Rules rules = CUBELESS; rules <= CUBEFUL; rules++) {
@@ -4422,6 +4487,7 @@ int main(void) {
     test_net_values();
     test_net_grow();
     test_sextet();
+    test_noise();
     test_backups();
     test_backup_cube_0ply();
     test_clamp_target();

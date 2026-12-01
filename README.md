@@ -190,6 +190,7 @@ the net values them, and take the best. The cube is no exception.
 | `src/sample.*`  | Self-play that writes hard decisions (`sample`)     |
 | `src/rollout.*` | Rollouts of a sample's decisions (`rollout`)        |
 | `src/score.*`   | An engine's loss on a benchmark (`score`)           |
+| `src/noise.*`   | How noisy a net's TD gradient is (`noise`)          |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 
@@ -431,6 +432,25 @@ Away from plain sgd the step is measured once a batch's step is taken: the
 sum of how far each V(s) moved times its error, over the sum of the errors
 squared, the same for the whole batch. It can be negative, when the
 batch's other updates pull a position away from its target.
+
+### How noisy the gradient is
+
+`noise <positions>` plays the loaded net against itself as training does
+and measures the gradient each update would take, (T - V(s)) dV/dw, with
+T the Bellman target. The sextet's and the sampled roll's targets differ
+from T by dice alone, and their variance about it is exact from the same
+expansion: over the 21 rolls for sampled, over all 720 orders of the faces
+for the sextet. So one pass gives every backup's gradient noise.
+
+For each weight layer and the whole net it reports |G|^2, the squared mean
+gradient, and the noise scale tr(Sigma) / |G|^2 (McCandlish et al., 2018)
+of each backup. Below about that batch, doubling the batch nearly doubles
+what a step can do; above it, little. |G|^2 is corrected for its own
+estimate's noise, which it also reports: when the correction is near
+|G|^2, more positions are needed. The design effect is how much the
+positions of one game are worth less, or more, than independent ones.
+Cube decisions are samples too, with no dice in their targets.
+`docs/batching-plan.md` is what the numbers are for.
 
 ### Population based training
 

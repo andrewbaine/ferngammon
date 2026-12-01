@@ -656,6 +656,19 @@ if printf 'merge %s/m.bm %s/s0.bm %s/b0.bm\n' "$dir" "$dir" "$dir" | $fern 2> "$
 grep -q "^${ts}line 1: $dir/b0.bm is a shard of 2, but 1 were given$" "$dir/err35"
 if printf 'merge %s/m.bm\n' "$dir" | $fern 2> "$dir/err36"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: merge <out> <sample> <shard>..." "$dir/err36"
+# noise: the gradient's noise under each backup, a line a layer; the same
+# at any thread count; refused without a net or with too few positions.
+printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 1\nnoise 200\n' "$dir" | $fern > "$dir/noise1"
+grep -q "^${ts}noise: cubeful, seed 3, [0-9]* positions ([0-9]* cube) in [0-9]* games  td rms [0-9.]*  dice rms sextet [0-9.]* sampled [0-9.]*  design effect [0-9.e+-]*$" "$dir/noise1"
+grep -q "^${ts}noise layer 1 .* weights  |G|^2 .* scale bellman .* sextet .* sampled " "$dir/noise1"
+grep -q "^${ts}noise output .* weights  |G|^2 " "$dir/noise1"
+grep -q "^${ts}noise all .* weights  |G|^2 " "$dir/noise1"
+printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 3\nnoise 200\n' "$dir" | $fern > "$dir/noise3"
+test "$(grep 'noise all' "$dir/noise1" | cut -d' ' -f2-)" = "$(grep 'noise all' "$dir/noise3" | cut -d' ' -f2-)"
+if printf 'noise 100\n' | $fern 2> "$dir/errn1"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: noise needs a net: load weights <file>$" "$dir/errn1"
+if printf 'noise 1\n' | $fern 2> "$dir/errn2"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: noise <positions>, at least 2$" "$dir/errn2"
 # Scored: the rollout's own net, with the provenance merge copied.
 test -s "$dir/m.bm.games"
 printf 'load weights %s/tes2/latest.net\nset threads 2\nscore %s/m.bm %s/d.txt\n' "$dir" "$dir" "$dir" | $fern > "$dir/score1"

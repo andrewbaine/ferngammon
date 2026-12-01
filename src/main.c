@@ -38,6 +38,7 @@
 #include "log.h"
 #include "rollout.h"
 #include "sample.h"
+#include "noise.h"
 #include "score.h"
 #include "search.h"
 
@@ -196,6 +197,10 @@ static const char HELP_BENCH[] =
     "                               decision; with <bench>.games, which\n"
     "                               rollout and merge copy from the sample,\n"
     "                               the errors resample whole games\n"
+    "noise <positions>              how noisy the loaded net's TD gradient is\n"
+    "                               under each backup, from self-play, and\n"
+    "                               the batch it wants: the noise scale\n"
+    "                               tr(Sigma) / |G|^2, per layer and in all\n"
     "set score ply <n>              the engine's depth, 0..4 (default 0)\n"
     "set score play-candidates <n>  plays its search considers (default 8)\n"
     "set score play-delta <eq>      ... within this of the best (default 0.16)\n"
@@ -1913,6 +1918,64 @@ static const char *cmd_score(Session *s, const char *bench,
     return NULL;
 }
 
+/* A noise scale, which is meaningless when the mean gradient is lost in
+ * its own noise. */
+static void format_scale(double trace, double mean_sq, char *out,
+                         size_t size) {
+    if (!(mean_sq > 0) || !isfinite(trace))
+        snprintf(out, size, "%10s", "-");
+    else
+        snprintf(out, size, "%10.4g", trace / mean_sq);
+}
+
+/* The noise of the loaded net's gradient (noise.h): a line of totals, then
+ * a line a weight layer and one for the whole net, each with |G|^2, what was
+ * taken off it for the noise of its own estimate, and the noise scale of
+ * each backup. A correction near |G|^2 means too few positions. */
+static const char *cmd_noise(Session *s, long positions) {
+    static char msg[256];
+    if (s->net == NULL)
+        return "noise needs a net: load weights <file>";
+    const char *bad = bearoff_agrees(s->bearoff, s->net->rules,
+                                     "the loaded net");
+    if (bad != NULL)
+        return bad;
+    NoiseSettings set = {.net = s->net,
+                         .bearoff = s->bearoff,
+                         .threads = s->threads,
+                         .seed = s->seed,
+                         .positions = positions,
+                         .stop = &stopping};
+    NoiseResult r;
+    double start = now();
+    if (!noise_measure(&set, &r, msg, sizeof msg))
+        return msg;
+    log_line(stdout, "noise: %s, seed %llu, %ld positions (%ld cube) in %ld "
+             "games  td rms %.4f  dice rms sextet %.4f sampled %.4f  "
+             "design effect %.2f",
+             rules_name(s->net->rules), (unsigned long long)s->seed,
+             r.positions, r.cube, r.games, sqrt(r.td_sq),
+             sqrt(r.dice_sq[BACKUP_SEXTET]), sqrt(r.dice_sq[BACKUP_SAMPLED]),
+             r.design);
+    for (int k = 0; k <= r.layers; k++) {
+        const NoiseLayer *l = k < r.layers ? &r.layer[k] : &r.all;
+        char name[16], b[NOISE_BACKUPS][24];
+        if (k == r.layers)
+            snprintf(name, sizeof name, "all");
+        else if (k == r.layers - 1)
+            snprintf(name, sizeof name, "output");
+        else
+            snprintf(name, sizeof name, "layer %d", k + 1);
+        for (int i = 0; i < NOISE_BACKUPS; i++)
+            format_scale(l->trace[i], l->mean_sq, b[i], sizeof b[i]);
+        log_line(stdout, "noise %-7s %8zu weights  |G|^2 %.4g (less %.2g of "
+                 "noise)  scale bellman %s sextet %s sampled %s",
+                 name, l->weights, l->mean_sq, l->mean_var, b[0], b[1], b[2]);
+    }
+    log_line(stdout, "noise: done  %.1fs", now() - start);
+    return NULL;
+}
+
 /* <bench>.games if it exists, else "". */
 static void provenance_of(const char *bench, char *games, size_t size) {
     games[0] = '\0';
@@ -2326,6 +2389,10 @@ static const char *run(Session *s, char *line) {
                : n == 4         ? cmd_score_pair(s, words[1], words[2], words[3])
                                 : "usage: score <bench> [<details>] | "
                                   "score <bench> <a.net> <b.net>";
+    if (strcmp(cmd, "noise") == 0)
+        return n == 2 && parse_long(words[1], 2, &a) ? cmd_noise(s, a)
+                                                     : "usage: noise <positions>, "
+                                                       "at least 2";
     if (strcmp(cmd, "score-run") == 0) {
         if ((n != 3 && n != 4) || (n == 4 && !parse_long(words[3], 1, &a)))
             return "usage: score-run <bench> <dir> [<every>]";
