@@ -39,7 +39,7 @@ typedef struct {
     const Bearoff *bearoff; /* of the net's rules, or NULL */
     int threads;
     uint64_t seed;
-    long positions; /* backup samples to take; cube samples come extra */
+    long positions; /* samples to take at least, in two games at least */
     const StopFlag *stop;
 } NoiseSettings;
 

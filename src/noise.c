@@ -285,7 +285,8 @@ bool noise_measure(const NoiseSettings *set, NoiseResult *r, char *err,
     /* Games in waves of one a thread, folded in their order, so the totals
      * do not depend on how many threads played them. */
     long next = 0;
-    while (ok && t.samples < set->positions) {
+    /* The noise of the mean is estimated between games, so it takes two. */
+    while (ok && (t.samples < set->positions || t.games < 2)) {
         /* Threads that fail to start leave their games to the next wave. */
         int played = 1;
         w[0].game = next;
@@ -306,7 +307,7 @@ bool noise_measure(const NoiseSettings *set, NoiseResult *r, char *err,
             }
             fold(&t, &w[i], layers);
             next++;
-            if (t.samples >= set->positions)
+            if (t.samples >= set->positions && t.games >= 2)
                 break;
         }
     }

@@ -678,7 +678,7 @@ grep -q "^${ts}line 1: usage: merge <out> <sample> <shard>..." "$dir/err36"
 # noise: the gradient's noise under each backup, a line a layer; the same
 # at any thread count; refused without a net or with too few positions.
 printf 'load weights %s/cubeful/latest.net\nset seed 3\nset threads 1\nnoise 200\n' "$dir" | $fern > "$dir/noise1"
-grep -q "^${ts}noise: cubeful, seed 3, [0-9]* positions ([0-9]* cube) in [0-9]* games  td rms [0-9.]*  dice rms sextet [0-9.]* sampled [0-9.]*  design effect [0-9.e+-]*$" "$dir/noise1"
+grep -q "^${ts}noise: cubeful, seed 3, [0-9]* positions ([0-9]* cube) in [0-9]* games  td rms [0-9.]*  dice rms sextet [0-9.]* sampled [0-9.]*  design effect [-0-9.e+]*$" "$dir/noise1"
 grep -q "^${ts}noise layer 1 .* weights  |G|^2 .* scale bellman .* sextet .* sampled " "$dir/noise1"
 grep -q "^${ts}noise output .* weights  |G|^2 " "$dir/noise1"
 grep -q "^${ts}noise all .* weights  |G|^2 " "$dir/noise1"
