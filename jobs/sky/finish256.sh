@@ -43,3 +43,25 @@ b-s2 602 bellman:21600
 l-s2 602 sextet:21600
 bl-s2 602 bellman:21600
 "
+#
+# Results, 2026-12-02 (tools/sky/score-hours.sh -k 5 -b ctl; full output in
+# s3://fern-runs/finish256/result-*.txt). Every run took 6.00 training
+# hours on one VM. Loss at score ply 0, each arm less ctl, mean of each
+# seed's 5 newest checkpoints, then of the two seeds; each paired
+# difference has an se of about 0.0003:
+#
+#   bench    ctl     b        bl       l
+#   ref      0.0096  -0.0001  -0.0001  -0.0001
+#   cube0    0.0088  +0.0001  +0.0003  +0.0001
+#   c3m      0.0087  -0.0000  +0.0000  -0.0002
+#
+# - No arm beats the control on any benchmark. Neither exact targets nor
+#   a lower rate is what held cube0 back.
+# - Bellman ran at about 5,400 plies/s to sextet's 13,000, so b and bl
+#   played 3.1M to 3.5M games to ctl's 5.9M to 6.8M, and still came out
+#   even: per game it learns more, per hour the same.
+# - Against cube0's starting net, 6 more hours gained nothing on ref
+#   (+0.0000 to +0.0002 for every run) but 0.0004 to 0.0009 on cube0 and
+#   c3m. Those two were rolled out by cube0's own line, so the gain may be
+#   the net agreeing with its own rollouts rather than playing better.
+#   On the independent benchmark 256,256 is spent: widen to 512,512.
