@@ -476,15 +476,73 @@ rate. A score belongs to its benchmark: compare nets on the same one.
 
 A benchmark is sampled and rolled out by one net, so it grades other nets
 by that net's judgement and favours nets that play like it. A net is best
-judged on a benchmark from another line of training. The ones in use are
-cubeful, each sampled at 2-ply from self-play and rolled out by the same
-net with 1296 games a decision, untruncated, with variance reduction:
+judged on a benchmark from another line of training.
 
-| benchmark | made by | decisions | games |
-| --------- | ------- | --------- | ----- |
-| `bench-ref`   | `reference/cubeful256-5500000.net`, money256's cubeful stage | 2114 | 65 |
-| `bench-cube0` | cube0 at 9.28M games, the best cubeful net below | 2196 | 73 |
-| `bench-c3m`   | cube0 at 3M games | 2148 | 67 |
+**Rules.** A benchmark is of one rules, its header's `net.rules`, and
+`score` refuses a net of any other. The three in use are all `cubeful`:
+the cube in play, gammons and backgammons counting whether or not the
+cube was turned, no Jacoby rule, no beavers, and every game scored as
+money play. None is a money benchmark, which here means the `jacoby`
+rules, where a gammon counts only once the cube is turned (README's
+first paragraph); a money net cannot be scored on them.
+
+**Positions.** Each holds the hard decisions met in self-play of its
+net from the opening position, both sides playing at 2-ply: every play
+and every cube action chosen by a 2-ply search over the plays a 0-ply
+filter keeps, the best 8 within 0.16. Every game starts from the
+standard opening, so the positions are what that net's play reaches, in
+the proportions it reaches them, and nothing is subsampled. A decision
+is kept when it is close at 0-ply:
+
+- **cube:** wherever the player on roll may double, kept if double and
+  no double, or take and drop, are within 0.16 of each other by 0-ply;
+- **move:** for the roll thrown, kept if a second play is within 0.16 of
+  the best by 0-ply; the candidates rolled out are the best play by
+  0-ply and up to 7 more within 0.16 of it.
+
+A decision met more than once, as the opening rolls are, is written once
+with a weight of how often it was met, and is scored at that weight.
+
+**Rollouts.** Each candidate, and for a cube decision no double and double
+and take, is played out 1296 times by the same net at 0-ply, checkers and
+cube alike, to the end of the game: untruncated, so a game is scored as it
+ended, with no net's estimate at a leaf. The first two rolls of each
+block of 1296 games are every pair of rolls once, every alternative of a
+decision throws the same dice, and the net's luck is taken out
+(variance reduction). A decision records only where the cube lies
+(centred, the mover's or the opponent's), not its level: each rollout
+starts with the cube at 1 wherever it lies, so the equities are per unit
+of the cube, and only doubles made inside the rollout raise it.
+
+| | `bench-ref` | `bench-cube0` | `bench-c3m` |
+| --- | --- | --- | --- |
+| net | `reference/cubeful256-5500000.net` | cube0 at 9,279,906 games | cube0 at 3,000,000 games |
+| net hash | `23d1c0a9ea59cb7b` | `613cf5c9167d4164` | `c9743fac89b82a11` |
+| line of training | money256's cubeful stage, cube at 1-ply | cube0c, cube at 0-ply | cube0c, cube at 0-ply |
+| rules | cubeful | cubeful | cubeful |
+| sample seed | 3300 | 3200 | 3400 |
+| games played | 65 | 73 | 67 |
+| plies | 2589 | 2763 | 2652 |
+| cube decisions met, kept | 1822, 250 | 1972, 254 | 1873, 248 |
+| move decisions met, kept | 2144, 1802 | 2262, 1847 | 2208, 1824 |
+| records (repeats merged) | 2005 | 2042 | 2025 |
+| decisions scored (all, double, take) | 2114, 250, 62 | 2196, 254, 95 | 2148, 248, 76 |
+| rollout seed | 3301 | 3201 | 3401 |
+
+A decision is counted each time it was met, so the scored counts exceed
+the records. Every kept cube decision is scored as double or not, and as
+take or drop too where the sampler doubled, which is why takes are few.
+The settings common to all three, as the headers name them:
+
+    sample.ply 2           sample.play-candidates 8   sample.play-delta 0.16
+    sample.candidate-ply 0 sample.candidates 8        sample.delta 0.16
+    sample.cube-screen-ply 0                          sample.cube-delta 0.16
+    rollout.games 1296     rollout.stratified-rolls 2 rollout.vr on
+    rollout.checker-ply 0  rollout.cube-ply 0         rollout.truncate off
+    rollout.start-cube-turns 0
+
+Each rollout ran on a Xeon 8488C at 16 lanes (AVX-512), built by gcc
+11.4.0 with `-ffp-contract=fast`; `docs/rollouts.md` defines every field.
 
 `bench-ref` is the one to judge by: its net is of another line than cube0
 and the runs that start from it. `bench-cube0` and `bench-c3m` come from
