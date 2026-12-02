@@ -4332,7 +4332,7 @@ static void test_bearoff_search(void) {
         search_use_bearoff(s, b);
         GameState t = STATE([6] = 2, [3] = 1, [1] = 1, [19] = -2, [23] = -2);
         t.can_double = rules_has_cube(rules);
-        float exact;
+        float exact = NAN;
         CHECK(bearoff_value(b, &t, &exact));
         for (int ply = 0; ply <= 2; ply++)
             CHECK(search_value(s, &t, ply) == exact);
@@ -4450,7 +4450,7 @@ static void test_bearoff_training(void) {
         g.state.turn = P1;
         g.state.can_double = false;
         GameState before = g.state;
-        float exact, v0 = net_value(n, &before);
+        float exact = NAN, v0 = net_value(n, &before);
         CHECK(bearoff_value(b, &before, &exact));
         trainer_ply(t, &g, &r);
         CHECK(t->updates == 1 && fabs(t->td_sq - (exact - v0) * (exact - v0))

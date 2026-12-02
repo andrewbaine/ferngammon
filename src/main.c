@@ -952,7 +952,8 @@ static const char *config_types(const Config *c) {
 }
 
 static const char *read_config(Session *s, const char *dir) {
-    static char path[2048], msg[2304];
+    /* msg holds the path and a bearoff database's error of up to 1200. */
+    static char path[2048], msg[2048 + 1200 + 8];
     snprintf(path, sizeof path, "%s/config.json", dir);
     FILE *f = fopen(path, "r");
     if (f == NULL) {

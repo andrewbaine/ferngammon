@@ -15,7 +15,10 @@ int main(int argc, char **argv) {
     long n = 0;
     int c;
     while ((c = getchar()) != EOF)
-        printf("%s%d,", n++ % 16 == 0 ? "\n    " : "", c);
+        /* As a signed char's value, since plain char is signed on x86: a
+         * byte of UTF-8 past 127 would otherwise overflow it. */
+        printf("%s%d,", n++ % 16 == 0 ? "\n    " : "",
+               c > 127 ? c - 256 : c);
     if (ferror(stdin))
         return 1;
     printf("\n    0};\nenum { %s_LEN = %ld };\n", argv[1], n);
