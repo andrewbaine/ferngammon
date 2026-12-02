@@ -25,7 +25,26 @@ FPFLAGS ?= -ffp-contract=fast -DFERN_FP_CONTRACT_FAST
 TOPS    := $(CURDIR) $(shell pwd -L)
 COMPILE  = $(CCACHE) $(CC) $(CPPFLAGS) $(CFLAGS) $(FPFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
 
-LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/noise.c src/lockstep.c src/config.c src/gui.c
+LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/noise.c src/lockstep.c src/config.c src/gui.c src/gpu.c
+
+# The GPU, by CUDA: make CUDA=1 compiles src/gpu.cu with nvcc and links
+# cuBLAS and the CUDA runtime. Without it src/gpu_none.c stands in, and
+# gpu_new says the build has no CUDA. CUDA_HOME is the toolkit and
+# CUDA_ARCH the devices to build for (sm_89 is the L4 and L40S, sm_86 the
+# A10G, sm_90 the H100).
+CUDA      ?=
+CUDA_HOME ?= /usr/local/cuda
+NVCC      ?= $(CUDA_HOME)/bin/nvcc
+CUDA_ARCH ?= -gencode arch=compute_86,code=sm_86 \
+             -gencode arch=compute_89,code=sm_89 \
+             -gencode arch=compute_90,code=sm_90
+ifneq ($(CUDA),)
+GPU_OBJ   = build/$(1)/src/gpu.cu.o
+GPU_LIBS := -L$(CUDA_HOME)/lib64 -lcublas -lcudart -lstdc++
+else
+GPU_OBJ   = build/$(1)/src/gpu_none.o
+GPU_LIBS :=
+endif
 REF  := test/reference.c
 
 # Line editing and history at the prompt, by libedit, when it is installed:
@@ -44,14 +63,14 @@ FERN_DEFS := $(if $(LIBEDIT),-DFERN_LIBEDIT)
 # for the sanitizers.
 objs = $(patsubst %.c,build/$(1)/%.o,$(2))
 
-FERN_OBJ    := $(call objs,obj,src/main.c $(LIB))
-TEST_OBJ    := $(call objs,obj,test/test.c $(REF) $(LIB))
-SUCC_OBJ    := $(call objs,obj,test/successors.c $(LIB))
-PROBE_OBJ   := $(call objs,obj,test/bearoff_probe.c $(LIB))
-ASAN_OBJ    := $(call objs,asan,test/test.c $(REF) $(LIB))
-TSAN_OBJ    := $(call objs,tsan,test/test.c $(REF) $(LIB))
-ASAN_FERN   := $(call objs,asan,src/main.c $(LIB))
-TSAN_FERN   := $(call objs,tsan,src/main.c $(LIB))
+FERN_OBJ    := $(call objs,obj,src/main.c $(LIB)) $(call GPU_OBJ,obj)
+TEST_OBJ    := $(call objs,obj,test/test.c $(REF) $(LIB)) $(call GPU_OBJ,obj)
+SUCC_OBJ    := $(call objs,obj,test/successors.c $(LIB)) $(call GPU_OBJ,obj)
+PROBE_OBJ   := $(call objs,obj,test/bearoff_probe.c $(LIB)) $(call GPU_OBJ,obj)
+ASAN_OBJ    := $(call objs,asan,test/test.c $(REF) $(LIB)) $(call GPU_OBJ,asan)
+TSAN_OBJ    := $(call objs,tsan,test/test.c $(REF) $(LIB)) $(call GPU_OBJ,tsan)
+ASAN_FERN   := $(call objs,asan,src/main.c $(LIB)) $(call GPU_OBJ,asan)
+TSAN_FERN   := $(call objs,tsan,src/main.c $(LIB)) $(call GPU_OBJ,tsan)
 
 ASAN_FLAGS := -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
 TSAN_FLAGS := -O1 -fsanitize=thread
@@ -59,34 +78,34 @@ TSAN_FLAGS := -O1 -fsanitize=thread
 all: build/fern
 
 build/fern: $(FERN_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(FERN_LIBS) $(LIBM)
+	$(CC) $(CFLAGS) -o $@ $^ $(FERN_LIBS) $(GPU_LIBS) $(LIBM)
 
 build/test: $(TEST_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
+	$(CC) $(CFLAGS) -o $@ $^ $(GPU_LIBS) $(LIBM)
 
 build/test-successors: $(SUCC_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
+	$(CC) $(CFLAGS) -o $@ $^ $(GPU_LIBS) $(LIBM)
 
 # How a bearoff database behaves in use (test/bearoff_probe.c): a tool for
 # measuring, not a test, so make test does not build it.
 build/bearoff-probe: $(PROBE_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LIBM)
+	$(CC) $(CFLAGS) -o $@ $^ $(GPU_LIBS) $(LIBM)
 
 build/test-asan: $(ASAN_OBJ)
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^ $(LIBM)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^ $(GPU_LIBS) $(LIBM)
 
 build/test-tsan: $(TSAN_OBJ)
-	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(LIBM)
+	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(GPU_LIBS) $(LIBM)
 
 build/test-session: test/session.c
 	@mkdir -p build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Wpedantic $< -o $@
 
 build/fern-asan: $(ASAN_FERN)
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^ $(FERN_LIBS) $(LIBM)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -o $@ $^ $(FERN_LIBS) $(GPU_LIBS) $(LIBM)
 
 build/fern-tsan: $(TSAN_FERN)
-	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(FERN_LIBS) $(LIBM)
+	$(CC) $(CFLAGS) $(TSAN_FLAGS) -o $@ $^ $(FERN_LIBS) $(GPU_LIBS) $(LIBM)
 
 # Record the actual flags and target macros. Changing flags must rebuild
 # objects too, not just claim a new identity for stale objects. cmp keeps a
@@ -140,6 +159,13 @@ build/asan/%.o: %.c build/asan/flags
 build/tsan/%.o: %.c build/tsan/flags
 	@mkdir -p $(dir $@)
 	$(COMPILE) $(TSAN_FLAGS) $(if $(filter src/main.c,$<),$(FERN_DEFS)) -Ibuild/tsan -Ibuild -Isrc -Itest -c $< -o $@
+
+# The sanitizers do not see into the device, so every flavour's gpu.cu.o is
+# built the same; its host code is plain C++.
+build/%/src/gpu.cu.o: src/gpu.cu src/gpu_dev.h src/state.h
+	@mkdir -p $(dir $@)
+	$(NVCC) -O2 -std=c++17 $(CUDA_ARCH) -Isrc -Xcompiler -Wall,-Wextra \
+	    -c $< -o $@
 
 GOLDEN := test/data/successors-golden.10-games.jsonl.gz
 

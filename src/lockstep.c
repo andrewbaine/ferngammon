@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "bearoff.h"
+#include "gpu.h"
 #include "log.h"
 
 /* A slot's game and what this step has made for it. Its successors are
@@ -65,7 +66,31 @@ struct Lockstep {
     size_t values_cap;
     GameState *cube_states; /* two a slot */
     float *cube_values;
+    Gpu *gpu;       /* NULL to evaluate on the trainer's pool */
+    bool stale;     /* the weights moved since they were copied to gpu */
 };
+
+void lockstep_use_gpu(Lockstep *l, Gpu *g) {
+    l->gpu = g;
+    l->stale = true;
+}
+
+/* A batch on the GPU, with the weights copied over first if they moved. */
+static void gpu_eval(Lockstep *l, const GameState *states, int n,
+                     float *values) {
+    if (l->stale)
+        gpu_upload(l->gpu, l->t->net);
+    l->stale = false;
+    gpu_values(l->gpu, states, n, values);
+}
+
+/* trainer_update, noting that the weights may have moved. */
+static float update(Lockstep *l, const GameState *s, float target,
+                    bool root) {
+    l->stale = true;
+    return root ? trainer_update_root(l->t, s, target)
+                : trainer_update(l->t, s, target);
+}
 
 uint64_t lockstep_slot_seed(uint64_t seed, int slot) {
     return seed ^ ((uint64_t)slot * 0x9E3779B97F4A7C15ULL);
@@ -237,7 +262,9 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         l->cube_states[ncube + 1] = state_double(&s->g.state);
         ncube += 2;
     }
-    if (ncube > 0)
+    if (ncube > 0 && l->gpu != NULL)
+        gpu_eval(l, l->cube_states, ncube, l->cube_values);
+    else if (ncube > 0)
         net_pool_eval(t->pool, l->cube_states, ncube, l->cube_values);
 
     /* 2. The cube's updates and actions, in slot order. */
@@ -251,7 +278,7 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         }
         float target;
         CubeAction action = cube_action(s->hold, 2 * s->owned, &target);
-        trainer_check_finite(t, trainer_update(t, &s->g.state, target));
+        trainer_check_finite(t, update(l, &s->g.state, target, false));
         (*plies)++;
         if (action == CUBE_DROPPED) {
             int points = game_drop(&s->g);
@@ -278,10 +305,15 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
     for (int i = 0; i < l->nslots && first == NULL; i++)
         if (l->slots[i].plays)
             first = &l->slots[i];
-    if (count > 0) {
+    if (count > 0 && l->gpu != NULL) {
+        /* The CPU makes every update's forward pass itself. */
+        first = NULL;
+        gpu_eval(l, states, (int)count, l->values);
+    } else if (count > 0) {
         trainer_eval_root(t, states, (int)count, l->values, &first->g.state);
-        bearoff_values(t->bearoff, states, (int)count, l->values);
     }
+    if (count > 0)
+        bearoff_values(t->bearoff, states, (int)count, l->values);
 
     /* 5. Each ply's update, then its play, in slot order. */
     const uint16_t *idx = l->idx.p;
@@ -293,8 +325,7 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         const uint16_t *sidx = idx + s->idx_at;
         float target = net_backup_index(s->roll_start, sidx, values,
                                         s->rolls, s->nrolls);
-        float delta = s == first ? trainer_update_root(t, &s->g.state, target)
-                                 : trainer_update(t, &s->g.state, target);
+        float delta = update(l, &s->g.state, target, s == first);
         trainer_check_finite(t, delta);
         if (s->cube_at == -1)
             (*plies)++;

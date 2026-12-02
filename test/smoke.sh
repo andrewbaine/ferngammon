@@ -289,6 +289,21 @@ test -f "$dir/slots/9.net"
 printf 'set slots 1\nset slots 65536\n' | $fern
 if printf 'set slots 0\n' | $fern 2> "$dir/errs1"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: slots is 1..65536 games$" "$dir/errs1"
+# The GPU: refused in a build without CUDA; trained on and recorded in one
+# with it, when there is a device.
+if printf 'set gpu x\n' | $fern 2> "$dir/errg1"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: gpu is on or off$" "$dir/errg1"
+if printf 'set gpu on\n' | $fern 2> "$dir/errg2"; then
+    if printf 'set hidden 32\nset slots 8\nset gpu on\nset episodes 3\nset threads 2\nset seed 3\nset checkpoints %s/gpu\ntrain\n' "$dir" | $fern > "$dir/gpu.out" 2> "$dir/gpu.err"; then
+        grep -q "8 slots on the gpu, 2 threads" "$dir/gpu.out"
+        grep -q '"gpu": "on"' "$dir/gpu/config.json"
+        test -f "$dir/gpu/3.net"
+    else
+        grep -q "gpu: no CUDA device" "$dir/gpu.err"
+    fi
+else
+    grep -q "^${ts}line 1: gpu: this fern was built without CUDA; make CUDA=1$" "$dir/errg2"
+fi
 printf 'set hidden 16\nset slots 4\nbench 1 9\n' | $fern > "$dir/slots3.out"
 grep -q "^${ts}cubeless, bellman backup, 4 slots, 1 threads: [0-9.]* us/ply" "$dir/slots3.out"
 if printf 'set optimizer rmsprop\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi

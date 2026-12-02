@@ -38,6 +38,7 @@
 #include "log.h"
 #include "rollout.h"
 #include "sample.h"
+#include "gpu.h"
 #include "lockstep.h"
 #include "noise.h"
 #include "score.h"
@@ -118,6 +119,8 @@ static const char HELP_NET[] =
     "set slots <S>                  games trained in lockstep, each a ply\n"
     "                               a step, every evaluation of a step in one\n"
     "                               batch (default 1)\n"
+    "set gpu on|off                 evaluate those batches on a GPU, in a\n"
+    "                               fern built with make CUDA=1 (default off)\n"
     "load weights <file>            weights to start from, or to play; a run\n"
     "                               may start from a net of simpler rules, in\n"
     "                               the order dmp, cubeless, cubeful, jacoby\n"
@@ -234,6 +237,7 @@ typedef struct {
     char checkpoints[1024];
     long checkpoint_every;
     int slots; /* games trained in lockstep */
+    bool gpu;  /* their batches evaluated on a GPU */
     Net *net;
     uint64_t games; /* that trained net */
     char from[1024];    /* the checkpoint a new run started from, if any */
@@ -461,6 +465,20 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     t->backup = s->backup;
     t->clamp = s->clamp;
     Lockstep *l = lockstep_new(t, rules, s->slots, 1);
+    Gpu *gpu = NULL;
+    if (s->gpu) {
+        static char why[320];
+        char e[256];
+        gpu = gpu_new(net, e, sizeof e);
+        if (gpu == NULL) {
+            snprintf(why, sizeof why, "gpu: %s", e);
+            lockstep_free(l);
+            trainer_free(t);
+            net_free(net);
+            return why;
+        }
+        lockstep_use_gpu(l, gpu);
+    }
     long done = 0, games = 0;
 
     double start = now();
@@ -468,15 +486,17 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
         lockstep_step(l, bench_game_ended, &games, &done);
     double secs = now() - start;
     lockstep_free(l);
+    gpu_free(gpu);
 
     if (stopping) {
         trainer_free(t);
         net_free(net);
         return "bench stopped by signal";
     }
-    log_line(stdout, "%s, %s backup, %d slots, %d threads: %.1f us/ply, "
+    log_line(stdout, "%s, %s backup, %d slots%s, %d threads: %.1f us/ply, "
              "%.0f plies/s, %ld games",
-             rules_name(rules), backup_name(s->backup), s->slots, threads,
+             rules_name(rules), backup_name(s->backup), s->slots,
+             s->gpu ? " on the gpu" : "", threads,
              secs * 1e6 / (double)done, (double)done / secs, games);
     trainer_free(t);
     net_free(net);
@@ -876,6 +896,9 @@ static const char *write_config(const Session *s) {
         ok = fputs(",\n  \"clamp\": \"on\"", f) >= 0;
     if (ok && s->slots != 1)
         ok = fprintf(f, ",\n  \"slots\": %d", s->slots) >= 0;
+    /* The GPU rounds otherwise, so a run says if it trained on one. */
+    if (ok && s->gpu)
+        ok = fputs(",\n  \"gpu\": \"on\"", f) >= 0;
     /* Only a run that trains with a database names one: it must have the
      * same one to resume. */
     if (ok && s->bearoff_training != BEAROFF_TRAINING_OFF)
@@ -929,7 +952,8 @@ static const char *config_types(const Config *c) {
         {"cube ply", CONFIG_NUMBER},
         {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER},
         {"bearoff", CONFIG_STRING}, {"bearoff hash", CONFIG_STRING},
-        {"bearoff training", CONFIG_STRING}, {"slots", CONFIG_NUMBER}
+        {"bearoff training", CONFIG_STRING}, {"slots", CONFIG_NUMBER},
+        {"gpu", CONFIG_STRING}
     };
     for (int i = 0; i < c->count; i++) {
         const ConfigField *f = &c->field[i];
@@ -1059,7 +1083,8 @@ static const char *read_config(Session *s, const char *dir) {
         {"momentum", "0.9"},         {"adam beta1", "0.9"},
         {"adam beta2", "0.999"},     {"adam epsilon", "1e-8"},
         {"weight-decay", "0"},       {"init", "0.1"},
-        {"clamp", "off"},            {"slots", "1"}};
+        {"clamp", "off"},            {"slots", "1"},
+        {"gpu", "off"}};
     for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
         const char *key = optional[i][0];
         const char *err = cmd_set(s, key,
@@ -1356,8 +1381,9 @@ static const char *train_run(Session *s, Rules rules) {
                  s->bearoff_path, s->bearoff->checkers, s->bearoff->points,
                  bearoff_training_name(s->bearoff_training));
     char slots[48] = "";
-    if (s->slots > 1)
-        snprintf(slots, sizeof slots, ", %d slots", s->slots);
+    if (s->slots > 1 || s->gpu)
+        snprintf(slots, sizeof slots, ", %d slots%s", s->slots,
+                 s->gpu ? " on the gpu" : "");
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
              "backup %s%s, %s%s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
@@ -1367,6 +1393,20 @@ static const char *train_run(Session *s, Rules rules) {
     /* A resumed run throws different dice from a fresh one of the same seed,
      * which is what is wanted: it is a continuation, not a replay. */
     Lockstep *l = lockstep_new(t, rules, s->slots, s->seed ^ s->games);
+    Gpu *gpu = NULL;
+    if (s->gpu) {
+        static char why[320];
+        char e[256];
+        gpu = gpu_new(s->net, e, sizeof e);
+        if (gpu == NULL) {
+            snprintf(why, sizeof why, "gpu: %s", e);
+            lockstep_free(l);
+            trainer_free(t);
+            return why;
+        }
+        log_line(stdout, "gpu: %s", gpu_name(gpu));
+        lockstep_use_gpu(l, gpu);
+    }
     TrainLoop loop = {.s = s, .t = t, .rules = rules, .start = now()};
     while (loop.err == NULL && !loop.done && !stopping) {
         s->net_hashed = false;
@@ -1374,6 +1414,7 @@ static const char *train_run(Session *s, Rules rules) {
             break;
     }
     lockstep_free(l);
+    gpu_free(gpu);
     err = loop.err;
     /* Stopped by a signal: save what was learned, as far as it got, even
      * in a first game not yet finished. */
@@ -1638,6 +1679,12 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (strlen(value) >= sizeof s->checkpoints)
             return "checkpoints path is too long";
         strcpy(s->checkpoints, value);
+    } else if (strcmp(key, "gpu") == 0) {
+        if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
+            return "gpu is on or off";
+        if (strcmp(value, "on") == 0 && !gpu_built())
+            return "gpu: this fern was built without CUDA; make CUDA=1";
+        s->gpu = strcmp(value, "on") == 0;
     } else if (strcmp(key, "slots") == 0) {
         if (!parse_long(value, 1, &n) || n > 1 << 16)
             return "slots is 1..65536 games";

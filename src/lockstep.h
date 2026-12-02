@@ -59,6 +59,15 @@ typedef bool LockstepEnd(void *ctx, const Game *g, int points, bool covered);
  * one a slot that decided or played, are added to *plies. */
 bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies);
 
+struct Gpu;
+
+/* Evaluates the step's batches on g instead of the trainer's pool, or on
+ * the pool again with g NULL. The weights are copied to g before each
+ * batch whose weights have changed since the last copy. The GPU's sums
+ * round otherwise than the CPU's, so a run on it is its own run: the same
+ * at any thread count, and on any one kind of device, but not the CPU's. */
+void lockstep_use_gpu(Lockstep *l, struct Gpu *g);
+
 /* The seed of slot i's dice: slot 0's is seed itself. */
 uint64_t lockstep_slot_seed(uint64_t seed, int slot);
 

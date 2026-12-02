@@ -1,0 +1,322 @@
+/* gpu.h on CUDA: the net's forward pass over a batch of states.
+ *
+ * A batch goes through in chunks of at most GPU_CHUNK positions:
+ *
+ *   1. input    one block a position encodes its state (tesauro, as
+ *               encode.c) and sums the rows of its nonzero features into
+ *               the first layer, in the CPU's order, then activates.
+ *   2. dense    each dense layer is one SGEMM of the chunk's activations by
+ *               the layer's weights, then a kernel adds the bias and
+ *               activates.
+ *   3. output   one warp a position takes the dot with the output weights,
+ *               adds the bias, and puts the result in place of V if the
+ *               state ends the game.
+ *
+ * cuBLAS runs in its default math mode, plain fp32 without tensor cores,
+ * and its results are the same on every run on one kind of device. */
+#include <cublas_v2.h>
+#include <cuda_runtime.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern "C" {
+#include "gpu_dev.h"
+}
+
+/* As encode.h and net.h, which this C++ cannot include. */
+enum {
+    TESAURO_FEATURES = 196,
+    TESAURO_BAR = 192,
+    TESAURO_OFF = 194,
+    GATHER_MAX = 24 + 4 + 1
+};
+enum { ACT_RELU, ACT_SIGMOID, ACT_TANH };
+
+enum {
+    GPU_CHUNK = 1 << 16, /* positions a pass */
+    INPUT_THREADS = 128,
+    OUTPUT_WARPS = 8,
+    DENSE_THREADS = 256
+};
+
+struct GpuDev {
+    GpuLayout l;
+    int wins;     /* a GPU_WINS_ */
+    float *blob;  /* the weights, laid out as the Net's */
+    GameState *states;
+    float *act[2]; /* ping-pong activations, GPU_CHUNK by the widest */
+    float *values;
+    cublasHandle_t blas;
+    char name[256];
+};
+
+/* A device that fails mid-run cannot be worked around. */
+static void die(const char *what, const char *why) {
+    fprintf(stderr, "gpu: %s: %s\n", what, why);
+    abort();
+}
+
+#define CUDA(call)                                                        \
+    do {                                                                  \
+        cudaError_t e_ = (call);                                          \
+        if (e_ != cudaSuccess)                                            \
+            die(#call, cudaGetErrorString(e_));                           \
+    } while (0)
+
+#define BLAS(call)                                                        \
+    do {                                                                  \
+        cublasStatus_t s_ = (call);                                       \
+        if (s_ != CUBLAS_STATUS_SUCCESS)                                  \
+            die(#call, cublasGetStatusString(s_));                        \
+    } while (0)
+
+extern "C" bool gpu_dev_built(void) {
+    return true;
+}
+
+/* ---- the device's view of a state ---- */
+
+__device__ static int checkers_of(const int8_t *c) {
+    int n = 0;
+    for (int i = 1; i <= BAR; i++)
+        if (c[i] > 0)
+            n += c[i];
+    return n;
+}
+
+/* The opponent's checkers on the board: state_checkers of state_next. */
+__device__ static int opp_checkers_of(const int8_t *c) {
+    int n = 0;
+    for (int i = 0; i < BAR; i++)
+        if (c[i] < 0)
+            n -= c[i];
+    return n;
+}
+
+__device__ static int cube_input_of(const GameState *s) {
+    int position = s->cube == CUBE_CENTERED ? 0 : s->cube == s->turn ? 1 : 2;
+    return 2 * position + s->can_double;
+}
+
+/* state_win_value, then rules_points. */
+__device__ static int points_of(const GameState *s, int wins) {
+    const int8_t *c = s->checkers;
+    for (int i = OPP_BAR; i < BAR; i++)
+        if (c[i] < 0)
+            return 0;
+    int win = 1;
+    if (checkers_of(c) == CHECKERS) {
+        win = 2;
+        for (int i = BAR - HOME; i <= BAR; i++)
+            if (c[i] > 0)
+                win = 3;
+    }
+    bool single = wins == GPU_WINS_SINGLE ||
+                  (wins == GPU_WINS_SINGLE_CENTERED &&
+                   s->cube == CUBE_CENTERED);
+    return single ? 1 : win;
+}
+
+/* tesauro_encode, then the cube's row as encode.c and net.c's gather. */
+__device__ static int encode(const GameState *s, int *idx, float *val) {
+    const int8_t *c = s->checkers;
+    int n = 0;
+#define EMIT(i, v)                                                        \
+    do {                                                                  \
+        float v_ = (v);                                                   \
+        if (v_ != 0.0f) {                                                 \
+            idx[n] = (i);                                                 \
+            val[n++] = v_;                                                \
+        }                                                                 \
+    } while (0)
+    for (int p = 1; p <= 24; p++) {
+        int k = c[p], base = (p - 1) * 8;
+        if (k > 0)
+            EMIT(k <= 3 ? base + k - 1 : base + 3,
+                 k <= 3 ? 1.0f : (float)(k - 3));
+        else if (k < 0)
+            EMIT(k >= -3 ? base + 3 - k : base + 7,
+                 k >= -3 ? -1.0f : (float)(k + 3));
+    }
+    EMIT(TESAURO_BAR, (float)c[BAR] * 0.5f);
+    EMIT(TESAURO_BAR + 1, (float)c[OPP_BAR] * 0.5f);
+    EMIT(TESAURO_OFF, (float)(CHECKERS - checkers_of(c)) / 15.0f);
+    EMIT(TESAURO_OFF + 1, -(float)(CHECKERS - opp_checkers_of(c)) / 15.0f);
+#undef EMIT
+    idx[n] = TESAURO_FEATURES + cube_input_of(s);
+    val[n++] = 1.0f;
+    return n;
+}
+
+__device__ static float activate(float v, int act) {
+    switch (act) {
+    case ACT_RELU:
+        return v > 0.0f ? v : 0.0f;
+    case ACT_SIGMOID:
+        return 1.0f / (1.0f + expf(-v));
+    default:
+        return tanhf(v);
+    }
+}
+
+/* ---- the kernels ---- */
+
+/* One block a position: its first layer, from its state. */
+__global__ static void input_layer(const GameState *states, int count,
+                                   const float *table, const float *bias,
+                                   int width, int act, float *out) {
+    __shared__ int idx[GATHER_MAX];
+    __shared__ float val[GATHER_MAX];
+    __shared__ int n;
+    int p = blockIdx.x;
+    if (p >= count)
+        return;
+    if (threadIdx.x == 0)
+        n = encode(&states[p], idx, val);
+    __syncthreads();
+    for (int o = threadIdx.x; o < width; o += blockDim.x) {
+        float a = bias[o];
+        for (int j = 0; j < n; j++)
+            a += val[j] * table[(size_t)idx[j] * width + o];
+        out[(size_t)p * width + o] = activate(a, act);
+    }
+}
+
+/* out += bias, then the activation, over count rows of width. */
+__global__ static void bias_activate(float *out, int count, int width,
+                                     const float *bias, int act) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (size_t)count * width)
+        return;
+    out[i] = activate(out[i] + bias[i % width], act);
+}
+
+/* One warp a position: the output, or the result if the game is over. */
+__global__ static void output_layer(const GameState *states, int count,
+                                    const float *in, int width,
+                                    const float *w, const float *bias,
+                                    int wins, float *values) {
+    int p = blockIdx.x * OUTPUT_WARPS + threadIdx.x / 32;
+    int lane = threadIdx.x % 32;
+    if (p >= count)
+        return;
+    float sum = 0;
+    for (int o = lane; o < width; o += 32)
+        sum += in[(size_t)p * width + o] * w[o];
+    for (int d = 16; d > 0; d /= 2)
+        sum += __shfl_down_sync(0xffffffffu, sum, d);
+    if (lane == 0) {
+        /* The player on turn here is the one who just lost. */
+        int points = points_of(&states[p], wins);
+        values[p] = points > 0 ? (float)-points : *bias + sum;
+    }
+}
+
+/* ---- the host side ---- */
+
+extern "C" GpuDev *gpu_dev_new(const GpuLayout *l, char *err, size_t size) {
+    int devices = 0;
+    cudaError_t e = cudaGetDeviceCount(&devices);
+    if (e != cudaSuccess || devices == 0) {
+        snprintf(err, size, "no CUDA device: %s",
+                 e != cudaSuccess ? cudaGetErrorString(e) : "none found");
+        return NULL;
+    }
+    GpuDev *d = (GpuDev *)calloc(1, sizeof *d);
+    if (d == NULL) {
+        snprintf(err, size, "out of memory");
+        return NULL;
+    }
+    cudaDeviceProp prop;
+    CUDA(cudaGetDeviceProperties(&prop, 0));
+    snprintf(d->name, sizeof d->name, "%s", prop.name);
+    d->l = *l;
+    int widest = 0;
+    for (int k = 0; k < l->layers; k++)
+        if (l->width[k] > widest)
+            widest = l->width[k];
+    size_t act = (size_t)GPU_CHUNK * (size_t)widest * sizeof(float);
+    if (cudaMalloc(&d->blob, l->nfloats * sizeof(float)) != cudaSuccess ||
+        cudaMalloc(&d->states, GPU_CHUNK * sizeof(GameState)) !=
+            cudaSuccess ||
+        cudaMalloc(&d->act[0], act) != cudaSuccess ||
+        cudaMalloc(&d->act[1], act) != cudaSuccess ||
+        cudaMalloc(&d->values, GPU_CHUNK * sizeof(float)) != cudaSuccess) {
+        snprintf(err, size, "not enough device memory on %s", d->name);
+        gpu_dev_free(d);
+        return NULL;
+    }
+    BLAS(cublasCreate(&d->blas));
+    BLAS(cublasSetMathMode(d->blas, CUBLAS_DEFAULT_MATH));
+    return d;
+}
+
+extern "C" void gpu_dev_free(GpuDev *d) {
+    if (d == NULL)
+        return;
+    if (d->blas != NULL)
+        cublasDestroy(d->blas);
+    cudaFree(d->blob);
+    cudaFree(d->states);
+    cudaFree(d->act[0]);
+    cudaFree(d->act[1]);
+    cudaFree(d->values);
+    free(d);
+}
+
+extern "C" void gpu_dev_upload(GpuDev *d, const float *blob, int wins) {
+    d->wins = wins;
+    CUDA(cudaMemcpy(d->blob, blob, d->l.nfloats * sizeof(float),
+                    cudaMemcpyHostToDevice));
+}
+
+/* One chunk of at most GPU_CHUNK positions. */
+static void chunk(GpuDev *d, const GameState *states, int count,
+                  float *values) {
+    const GpuLayout *l = &d->l;
+    CUDA(cudaMemcpy(d->states, states, (size_t)count * sizeof(GameState),
+                    cudaMemcpyHostToDevice));
+    input_layer<<<count, INPUT_THREADS>>>(d->states, count,
+                                          d->blob + l->table,
+                                          d->blob + l->bias[0], l->width[0],
+                                          l->act[0], d->act[0]);
+    CUDA(cudaGetLastError());
+    int cur = 0;
+    for (int k = 1; k < l->layers; k++) {
+        int nin = l->width[k - 1], nout = l->width[k];
+        const float one = 1.0f, zero = 0.0f;
+        /* out (count by nout) = in (count by nin) W (nin by nout), all row
+         * major: as cuBLAS's column major, out' = W' in'. */
+        BLAS(cublasSgemm(d->blas, CUBLAS_OP_N, CUBLAS_OP_N, nout, count, nin,
+                         &one, d->blob + l->weight[k], nout, d->act[cur],
+                         nin, &zero, d->act[!cur], nout));
+        size_t total = (size_t)count * (size_t)nout;
+        int blocks = (int)((total + DENSE_THREADS - 1) / DENSE_THREADS);
+        bias_activate<<<blocks, DENSE_THREADS>>>(d->act[!cur], count, nout,
+                                                 d->blob + l->bias[k],
+                                                 l->act[k]);
+        CUDA(cudaGetLastError());
+        cur = !cur;
+    }
+    int blocks = (count + OUTPUT_WARPS - 1) / OUTPUT_WARPS;
+    output_layer<<<blocks, OUTPUT_WARPS * 32>>>(
+        d->states, count, d->act[cur], l->width[l->layers - 1],
+        d->blob + l->output, d->blob + l->bias_out, d->wins, d->values);
+    CUDA(cudaGetLastError());
+    CUDA(cudaMemcpy(values, d->values, (size_t)count * sizeof(float),
+                    cudaMemcpyDeviceToHost));
+}
+
+extern "C" void gpu_dev_values(GpuDev *d, const GameState *states, int count,
+                               float *values) {
+    for (int i = 0; i < count; i += GPU_CHUNK) {
+        int m = count - i < GPU_CHUNK ? count - i : GPU_CHUNK;
+        chunk(d, states + i, m, values + i);
+    }
+}
+
+extern "C" const char *gpu_dev_name(const GpuDev *d) {
+    return d->name;
+}

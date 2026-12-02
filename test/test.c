@@ -17,6 +17,7 @@
 #include "net.h"
 #include "noise.h"
 #include "lockstep.h"
+#include "gpu.h"
 #include "game.h"
 #include "match.h"
 #include "reference.h"
@@ -1487,6 +1488,93 @@ static void test_net_threads(void) {
     }
     test_net_threads_with(CUBEFUL, &NET_DEFAULT_SHAPE, &adam, 1000);
     test_net_threads_with(CUBEFUL, &big, &adam, 150);
+}
+
+/* The GPU's values against net_values, on every successor of positions
+ * from real games, for each rules and activation: equal to rounding, the
+ * results of finished games exactly, and the same on every run. Without
+ * CUDA, or without a device, gpu_new fails and the test says why. */
+static void test_gpu(void) {
+    char err[256];
+    NetShape relu = {3, {64, 48, 32}, {ACT_RELU, ACT_RELU, ACT_RELU},
+                     ENC_TESAURO};
+    Net *probe = net_new(1, CUBELESS, &relu);
+    Gpu *g = gpu_new(probe, err, sizeof err);
+    net_free(probe);
+    if (g == NULL) {
+        CHECK(!gpu_built() || strstr(err, "device") != NULL);
+        printf("test_gpu: skipped, %s\n", err);
+        return;
+    }
+    printf("test_gpu: %s\n", gpu_name(g));
+    gpu_free(g);
+
+    NetShape shapes[3] = {
+        relu,
+        {2, {32, 16}, {ACT_SIGMOID, ACT_TANH}, ENC_TESAURO},
+        {1, {48}, {ACT_TANH}, ENC_TESAURO}};
+    Rules rules[4] = {DMP, CUBELESS, CUBEFUL, JACOBY};
+    GameState *states = aligned_alloc(32, PLAYS_MAX * 64 * sizeof *states);
+    float *cpu = malloc(PLAYS_MAX * 64 * sizeof *cpu);
+    float *gpu = malloc(PLAYS_MAX * 64 * sizeof *gpu);
+    float *again = malloc(PLAYS_MAX * 64 * sizeof *again);
+    for (int k = 0; k < 4; k++) {
+        Net *n = net_new(11 + k, rules[k], &shapes[k % 3]);
+        g = gpu_new(n, err, sizeof err);
+        CHECK(g != NULL);
+        /* Successors of the positions of a few games, many ending one. */
+        int count = 0;
+        Rng r = rng_seed(20 + k);
+        for (int game = 0; game < 3; game++) {
+            Game gm;
+            game_new(&gm, &r, rules[k]);
+            while (count < PLAYS_MAX * 60) {
+                expand(&gm.state, e);
+                memcpy(states + count, e->states,
+                       (size_t)e->nstates * sizeof *states);
+                count += e->nstates;
+                int roll = roll_index(gm.dice[0], gm.dice[1]);
+                int pick = (int)rng_below(&r, (uint32_t)roll_plays(e, roll));
+                if (game_play(&gm, roll_state(e, roll, pick)) > 0)
+                    break;
+                gm.dice[0] = rng_die(&r);
+                gm.dice[1] = rng_die(&r);
+            }
+        }
+        net_values(n, states, count, cpu);
+        gpu_values(g, states, count, gpu);
+        gpu_values(g, states, count, again);
+        double worst = 0;
+        int ended = 0;
+        for (int i = 0; i < count; i++) {
+            int points = rules_points(rules[k], &states[i]);
+            if (points > 0) {
+                ended++;
+                CHECK(gpu[i] == cpu[i]);
+            }
+            double d = fabs((double)gpu[i] - cpu[i]);
+            if (d > worst)
+                worst = d;
+        }
+        CHECK(worst < 1e-4);
+        CHECK(ended > 0);
+        CHECK(memcmp(gpu, again, (size_t)count * sizeof *gpu) == 0);
+        printf("test_gpu: %s %d positions, %d ended, worst %.2g\n",
+               rules_name(rules[k]), count, ended, worst);
+
+        /* New weights are used once uploaded. */
+        *n->bias_out += 0.5f;
+        gpu_upload(g, n);
+        gpu_values(g, states, 1, gpu);
+        net_values(n, states, 1, cpu);
+        CHECK(fabs((double)gpu[0] - cpu[0]) < 1e-4);
+        gpu_free(g);
+        net_free(n);
+    }
+    free(states);
+    free(cpu);
+    free(gpu);
+    free(again);
 }
 
 /* Counts the games a lockstep ends, and stops at the last one wanted. */
@@ -4617,6 +4705,7 @@ int main(void) {
     test_net_backup();
     test_net_threads();
     test_lockstep();
+    test_gpu();
     test_cube();
     test_trainer_cube();
     test_trainer_cube_0ply();

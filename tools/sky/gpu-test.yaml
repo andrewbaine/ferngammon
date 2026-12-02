@@ -1,0 +1,47 @@
+# fern built with CUDA on a GPU VM: make test, which runs test_gpu's parity
+# checks on the device, then bench of 512,512,256,256 by each backup, on
+# the CPU and on the GPU at several slot counts. Run it as a cluster that
+# takes itself down:
+#
+#   sky launch -y -c fern-gpu-test --down -i 15 tools/sky/gpu-test.yaml
+#
+# It takes the first of these with capacity, in any region; --instance-type
+# picks one.
+name: fern-gpu-test
+
+resources:
+  infra: aws
+  use_spot: false
+  any_of:
+    - instance_type: g6.4xlarge
+    - instance_type: g5.4xlarge
+    - instance_type: g6e.4xlarge
+
+workdir: .
+
+envs:
+  HIDDEN: "512,512,256,256"
+  SLOTS: "1 64 256 1024 4096"
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential > /dev/null
+
+run: |
+  set -e
+  export PATH=/usr/local/cuda/bin:$PATH
+  cpus=$(nproc --all)
+  echo "== $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader), $cpus cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+  make CUDA=1 -j"$cpus" build/fern build/test 2>&1 | grep -E 'warning|error' || :
+  make CUDA=1 test 2>&1 | grep -E 'test_gpu|checks|passed|ok$'
+  for backup in sampled sextet bellman; do
+      printf 'set hidden %s\nset seed 1\nset backup %s\nset slots 64\nbench %s 4000\n' \
+          "$HIDDEN" "$backup" "$cpus" | ./build/fern | tail -1
+      for s in $SLOTS; do
+          printf 'set hidden %s\nset seed 1\nset backup %s\nset slots %s\nset gpu on\nbench %s %s\n' \
+              "$HIDDEN" "$backup" "$s" "$cpus" "$((s * 8 > 4000 ? s * 8 : 4000))" |
+              ./build/fern | tail -1
+      done
+  done
+  echo "== done"
