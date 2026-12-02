@@ -186,19 +186,43 @@ function die(g, x, y, v, side) {
                   fill: side === "x" ? "#222" : "#eee"}, g);
 }
 
-// The cube: in the middle of the bar when centred, else by its owner's tray.
-function cube(g, board) {
-  if (!board.game || board.cube === undefined) return;
-  const s = 46;
-  const y = board.owner === 1 ? BOTTOM - s / 2 - 4 - 15 * SLAB - 6
-          : board.owner === 0 ? TOP + s / 2 + 4 + 15 * SLAB + 6 : MID;
-  const x = board.owner === -1 ? barX + BAR / 2 : trayX + TRAY / 2;
-  el("rect", {x: x - s / 2, y: y - s / 2, width: s, height: s, rx: 6,
-              fill: "#f6f1e1", stroke: "#333", "stroke-width": 2}, g);
-  el("text", {x: x, y: y + 8, "text-anchor": "middle",
+// Where the cube sits and what it shows: in the middle of the bar when
+// centred, else by its owner's tray. Once doubled, it is turned to the new
+// value and lies in front of the player who must take or drop, in their
+// half of the board, between the points' tips.
+const CUBE = 46;
+function cubeAt(board) {
+  if (!board.game || board.cube === undefined) return null;
+  const s = CUBE;
+  if (board.phase === "doubled") {
+    const x = board.acting === 1;
+    return {x: x ? barX + BAR + 3 * POINT_W : FRAME + 3 * POINT_W,
+            y: MID + (x ? 1 : -1) * (s / 2 + 4), value: 2 * board.cube};
+  }
+  return {
+    x: board.owner === -1 ? barX + BAR / 2 : trayX + TRAY / 2,
+    y: board.owner === 1 ? BOTTOM - s / 2 - 4 - 15 * SLAB - 6
+     : board.owner === 0 ? TOP + s / 2 + 4 + 15 * SLAB + 6 : MID,
+    value: board.owner === -1 && board.cube === 1 ? 64 : board.cube
+  };
+}
+
+// The cube at {x, y}, turned by angle degrees, showing value.
+function drawCube(g, at, value, angle) {
+  const s = CUBE;
+  const c = el("g", {transform: `translate(${at.x},${at.y})` +
+                                 ` rotate(${angle || 0})`}, g);
+  el("rect", {x: -s / 2, y: -s / 2, width: s, height: s, rx: 6,
+              fill: "#f6f1e1", stroke: "#333", "stroke-width": 2}, c);
+  el("text", {x: 0, y: 8, "text-anchor": "middle",
               "font-family": "sans-serif", "font-size": 22,
-              "font-weight": "bold", fill: "#222"}, g).textContent =
-      board.owner === -1 && board.cube === 1 ? 64 : board.cube;
+              "font-weight": "bold", fill: "#222"}, c).textContent = value;
+  return c;
+}
+
+function cube(g, board) {
+  const at = cubeAt(board);
+  if (at) drawCube(g, at, at.value);
 }
 
 // The dice of the side on roll, in the right half for X, the left for O.
@@ -243,7 +267,7 @@ function render(board, skip) {
   layer.replaceChildren();
   drawLabels(layer, board);
   drawCheckers(layer, locations(board), skip || {});
-  cube(layer, board);
+  if (!(skip && skip.cube)) cube(layer, board);
   dice(layer, board);
   statusLine(board);
 }
@@ -282,14 +306,23 @@ function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
-// Shows board b, flying the checkers that moved from where they were.
+// Whether the cube moved or changed between boards a and b, so must fly.
+function cubeMoved(a, b) {
+  const p = cubeAt(a), q = cubeAt(b);
+  return p && q && (p.x !== q.x || p.y !== q.y || p.value !== q.value);
+}
+
+// Shows board b, flying the checkers that moved from where they were, and
+// the cube if it was offered or taken: it turns a quarter as it goes, and
+// shows its new value from halfway.
 async function moveTo(b) {
   const a = shown;
   shown = b;
   if (!a) return render(b);
   const ms = movers(a, b);
-  if (ms.length === 0) return render(b);
-  const skip = {x: {}, o: {}};
+  const flyCube = cubeMoved(a, b);
+  if (ms.length === 0 && !flyCube) return render(b);
+  const skip = {x: {}, o: {}, cube: flyCube};
   for (const m of ms)
     skip[m.side][m.to.loc] = (skip[m.side][m.to.loc] || 0) + 1;
   render(b, skip);
@@ -300,6 +333,8 @@ async function moveTo(b) {
     const e = checker(flying, m.side, {x: 0, y: 0});
     return {e, p, q};
   });
+  const cp = flyCube && cubeAt(a), cq = flyCube && cubeAt(b);
+  let cubeEl = null;
   await new Promise(done => {
     const t0 = performance.now();
     function step(now) {
@@ -309,6 +344,14 @@ async function moveTo(b) {
         const lift = Math.sin(Math.PI * k) * 40; // over the other checkers
         e.setAttribute("transform", `translate(${p.x + (q.x - p.x) * k},` +
                        `${p.y + (q.y - p.y) * k - lift})`);
+      }
+      if (cp) {
+        if (cubeEl) cubeEl.remove();
+        const turns = cp.value !== cq.value;
+        cubeEl = drawCube(flying, {x: cp.x + (cq.x - cp.x) * k,
+                                   y: cp.y + (cq.y - cp.y) * k},
+                          k < 0.5 ? cp.value : cq.value,
+                          turns ? 90 * k - (k < 0.5 ? 0 : 90) : 0);
       }
       if (t < 1) requestAnimationFrame(step); else done();
     }
