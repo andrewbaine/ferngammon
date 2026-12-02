@@ -280,11 +280,27 @@ void net_pool_free(NetPool *p);
  * change during the call, and the result does not depend on the thread count. */
 void net_pool_eval(NetPool *p, const GameState *states, int n, float *values);
 
+/* Runs fn(ctx, index, threads) on every thread of the pool, index 0 the
+ * caller's, and returns when all are done. What fn writes is visible to the
+ * caller afterwards. The weights must not change during the call. */
+typedef void NetPoolFn(void *ctx, int index, int threads);
+void net_pool_run(NetPool *p, NetPoolFn *fn, void *ctx);
+int net_pool_threads(const NetPool *p);
+
 /* The roll's best play, given the value of every state in e. */
 int net_best_play(const Expansion *e, const float *values, int roll);
 
 /* The right side of the Bellman equation above. */
 float net_backup(const Expansion *e, const float *values);
+
+/* net_best_play and net_backup_rolls for successors kept apart from their
+ * Expansion: roll_start and idx as its, and values one per state of it.
+ * With n 0 the backup is over all 21 rolls, as net_backup's. The sums are
+ * the same to the bit. */
+int net_best_play_index(const uint16_t *roll_start, const uint16_t *idx,
+                        const float *values, int roll);
+float net_backup_index(const uint16_t *roll_start, const uint16_t *idx,
+                       const float *values, const int *rolls, int n);
 
 /* How a ply's target for V(s) is estimated, by its rolls. All three are
  * unbiased estimates of net_backup's expectation; they differ in variance
@@ -414,6 +430,22 @@ void trainer_stats_reset(Trainer *t);
  * statistics: in place, or added to the batch, whose step is taken once it
  * is full. Returns delta, target minus V(s) before the update. */
 float trainer_update(Trainer *t, const GameState *s, float target);
+
+/* net_pool_eval on the trainer's pool, with the forward pass of root made
+ * alongside, for a trainer_update_root of root that follows with the
+ * weights unchanged: that update then skips its own forward pass, which
+ * one position at a time is several times slower than in a batch. */
+void trainer_eval_root(Trainer *t, const GameState *states, int n,
+                       float *values, const GameState *root);
+float trainer_update_root(Trainer *t, const GameState *root, float target);
+
+/* target as trainer_ply trains it: clamped (net_clamp_target) if t
+ * clamps, and counted in t->clamped if that moved it. */
+float trained_target(Trainer *t, float target);
+
+/* Stops the program with the last updates' figures if delta is not
+ * finite: a diverged net must not overwrite anything worth keeping. */
+void trainer_check_finite(const Trainer *t, float delta);
 
 /* Takes the step of a partial batch now, as before a checkpoint, so that
  * the weights saved have learned from every update so far. */

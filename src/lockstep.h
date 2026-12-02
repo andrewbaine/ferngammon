@@ -1,0 +1,65 @@
+/* TD self-play in lockstep: S games at once, in S slots, each a ply further
+ * every step. A game that ends starts again in its slot, so every step has
+ * S plies to evaluate together.
+ *
+ * A step, in order:
+ *
+ *   1. The cube. The positions of every slot whose player may double go
+ *      through one batch, and each decides at 0-ply as trainer_ply does.
+ *   2. In slot order, each cube update, toward the value of the action
+ *      taken. A drop ends that slot's game there, and it has no ply this
+ *      step.
+ *   3. The rolls. Each other slot draws its backup's rolls (the sextet's
+ *      faces, from its own dice) and is expanded, the slots shared among
+ *      the threads.
+ *   4. The successors of every slot go through the net together, the
+ *      positions shared evenly among the threads, and covered ones take a
+ *      bearoff database's exact values. So every ply's target is made on
+ *      the weights after the cube's updates.
+ *   5. In slot order, each ply: its update, then its best move by those
+ *      values, then its dice.
+ *
+ * A game ends by a win, a drop, or reaching a database that ends games.
+ * It is reported the moment it ends, before the next slot's update, and
+ * its slot starts a new game, which plays from the next step. So the
+ * caller can stop at an exact game: at its report the weights have learned
+ * from every update before it and from none after.
+ *
+ * Updates go through trainer_update, so the trainer's optimizer and batch
+ * are as with one game. Each is measured from V(s) on the weights as they
+ * are when it is made, toward a target made earlier in the step.
+ *
+ * Each slot throws its own dice, from the seed and its number: slot 0's are
+ * those of a single game of that seed. So the weights after any number of
+ * steps do not depend on the thread count, and one slot trains exactly as
+ * trainer_ply does, to the bit, the cube and a bearoff database included. */
+#ifndef FERN_LOCKSTEP_H
+#define FERN_LOCKSTEP_H
+
+#include <stdint.h>
+
+#include "net.h"
+
+typedef struct Lockstep Lockstep;
+
+/* S slots of games under rules, trained by t, each slot's dice from seed
+ * and its number. Every slot starts a game. */
+Lockstep *lockstep_new(Trainer *t, Rules rules, int slots, uint64_t seed);
+void lockstep_free(Lockstep *l);
+
+/* Called for each game that ends, in slot order, with the game as it ended,
+ * the points won, and whether it ended at the trainer's database
+ * (trainer_stops_at) rather than by a win or a drop. Returning false stops
+ * the step there, a hard stop: no later update is made and no later slot
+ * plays, and the lockstep is done with. The callback may save the weights
+ * and flush the trainer, but must not otherwise change them. */
+typedef bool LockstepEnd(void *ctx, const Game *g, int points, bool covered);
+
+/* Plays a step. Returns false if end stopped it, else true. Plies played,
+ * one a slot that decided or played, are added to *plies. */
+bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies);
+
+/* The seed of slot i's dice: slot 0's is seed itself. */
+uint64_t lockstep_slot_seed(uint64_t seed, int slot);
+
+#endif

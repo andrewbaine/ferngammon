@@ -69,7 +69,7 @@ one cubeful training job.
 
 - Run `make test` after every change. Also run `make asan` after changes to
   `expand.c`, `state.c` or `net.c`, and `make tsan` after changes to the thread
-  pool, `net_pool_eval` or `match_play`.
+  pool, `net_pool_eval`, `lockstep.c` or `match_play`.
 - The build must stay free of warnings under `-Wall -Wextra -Wpedantic`.
 - The code needs GCC or Clang because it uses vector extensions
   (`__attribute__((vector_size))`), not intrinsics. Do not add intrinsics or
@@ -109,6 +109,7 @@ one cubeful training job.
 | `src/rollout.*`    | Rollouts of a sample's decisions (`rollout`)          |
 | `src/score.*`      | An engine's loss on a benchmark (`score`)             |
 | `src/noise.*`      | How noisy a net's TD gradient is (`noise`)            |
+| `src/lockstep.*`   | Self-play of S games a ply at a time (`set slots`)    |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, the game)   |
@@ -162,7 +163,10 @@ one cubeful training job.
   intended and checked against gnubg.
 - **Training is deterministic for a given seed at any thread count.**
   `net_pool_eval` results must not depend on how the work is split across
-  threads. `test_net_threads` checks this.
+  threads. `test_net_threads` checks this, and `test_lockstep` checks it
+  for many slots, and that one slot trains exactly as `trainer_ply` does.
+- **A run stops at exactly its last game.** With `set slots`, the moment
+  the Nth game ends, no further update is made in any slot.
 - **The checkpoint float order does not depend on `NET_LANES`.** Files must
   stay portable between AVX2, AVX-512 and arm64 builds. Checkpoints are written
   to a temporary file and renamed into place. Keep that.

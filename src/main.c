@@ -38,6 +38,7 @@
 #include "log.h"
 #include "rollout.h"
 #include "sample.h"
+#include "lockstep.h"
 #include "noise.h"
 #include "score.h"
 #include "search.h"
@@ -114,6 +115,9 @@ static const char HELP_NET[] =
     "set seed <n>                   dice and initial weights (default: time)\n"
     "set checkpoints <dir>          a new directory for the run\n"
     "set checkpoint-every <games>   (default 10000)\n"
+    "set slots <S>                  games trained in lockstep, each a ply\n"
+    "                               a step, every evaluation of a step in one\n"
+    "                               batch (default 1)\n"
     "load weights <file>            weights to start from, or to play; a run\n"
     "                               may start from a net of simpler rules, in\n"
     "                               the order dmp, cubeless, cubeful, jacoby\n"
@@ -229,6 +233,7 @@ typedef struct {
     uint64_t seed;
     char checkpoints[1024];
     long checkpoint_every;
+    int slots; /* games trained in lockstep */
     Net *net;
     uint64_t games; /* that trained net */
     char from[1024];    /* the checkpoint a new run started from, if any */
@@ -426,6 +431,15 @@ static const char *cmd_moves(const char *id, int d1, int d2) {
     return NULL;
 }
 
+static bool bench_game_ended(void *ctx, const Game *g, int points,
+                             bool covered) {
+    (void)g;
+    (void)points;
+    (void)covered;
+    (*(long *)ctx)++;
+    return true;
+}
+
 static const char *cmd_bench(Session *s, int threads, long plies) {
     Rules rules;
     const char *err = rules_of(s, &rules);
@@ -442,33 +456,28 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     err = training_of(s, &shape, &training);
     if (err != NULL)
         return err;
-    Rng rng = rng_seed(1);
     Net *net = net_new_init(1, rules, &shape, &s->init);
     Trainer *t = trainer_new(net, threads, &training);
     t->backup = s->backup;
     t->clamp = s->clamp;
-    Game g;
-    long games = 0;
+    Lockstep *l = lockstep_new(t, rules, s->slots, 1);
+    long done = 0, games = 0;
 
-    game_new(&g, &rng, rules);
     double start = now();
-    for (long i = 0; i < plies && !stopping; i++) {
-        if (trainer_ply(t, &g, &rng) > 0) {
-            game_new(&g, &rng, rules);
-            games++;
-        }
-    }
+    while (done < plies && !stopping)
+        lockstep_step(l, bench_game_ended, &games, &done);
     double secs = now() - start;
+    lockstep_free(l);
 
     if (stopping) {
         trainer_free(t);
         net_free(net);
         return "bench stopped by signal";
     }
-    log_line(stdout, "%s, %s backup, %d threads: %.1f us/ply, %.0f plies/s, "
-             "%ld games",
-           rules_name(rules), backup_name(s->backup), threads, secs * 1e6 / (double)plies,
-           (double)plies / secs, games);
+    log_line(stdout, "%s, %s backup, %d slots, %d threads: %.1f us/ply, "
+             "%.0f plies/s, %ld games",
+             rules_name(rules), backup_name(s->backup), s->slots, threads,
+             secs * 1e6 / (double)done, (double)done / secs, games);
     trainer_free(t);
     net_free(net);
     return NULL;
@@ -865,6 +874,8 @@ static const char *write_config(const Session *s) {
     /* Written only when on, as runs from before it were off. */
     if (ok && s->clamp)
         ok = fputs(",\n  \"clamp\": \"on\"", f) >= 0;
+    if (ok && s->slots != 1)
+        ok = fprintf(f, ",\n  \"slots\": %d", s->slots) >= 0;
     /* Only a run that trains with a database names one: it must have the
      * same one to resume. */
     if (ok && s->bearoff_training != BEAROFF_TRAINING_OFF)
@@ -918,7 +929,7 @@ static const char *config_types(const Config *c) {
         {"cube ply", CONFIG_NUMBER},
         {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER},
         {"bearoff", CONFIG_STRING}, {"bearoff hash", CONFIG_STRING},
-        {"bearoff training", CONFIG_STRING}
+        {"bearoff training", CONFIG_STRING}, {"slots", CONFIG_NUMBER}
     };
     for (int i = 0; i < c->count; i++) {
         const ConfigField *f = &c->field[i];
@@ -1047,7 +1058,7 @@ static const char *read_config(Session *s, const char *dir) {
         {"momentum", "0.9"},         {"adam beta1", "0.9"},
         {"adam beta2", "0.999"},     {"adam epsilon", "1e-8"},
         {"weight-decay", "0"},       {"init", "0.1"},
-        {"clamp", "off"}};
+        {"clamp", "off"},            {"slots", "1"}};
     for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
         const char *key = optional[i][0];
         const char *err = cmd_set(s, key,
@@ -1232,6 +1243,80 @@ static const char *cmd_resume(Session *s, const char *dir) {
     return train_run(s, rules);
 }
 
+/* A training run's games as they end (lockstep.h), and its checkpoints. */
+typedef struct {
+    Session *s;
+    Trainer *t;
+    Rules rules;
+    long plies, drops, since, ended;
+    double start;
+    bool done;
+    const char *err;
+} TrainLoop;
+
+/* Logs the interval's figures and saves <games>.net and latest.net. The
+ * weights saved have learned from every update so far. */
+static const char *train_checkpoint(TrainLoop *loop) {
+    Session *s = loop->s;
+    Trainer *t = loop->t;
+    trainer_flush(t);
+    double secs = now() - loop->start;
+    double win_rate = 0, ppg = 0;
+    if (!stopping)
+        probe(s->net, s->bearoff, loop->rules, 200, &win_rate, &ppg);
+    /* td is the rms TD error and step how far each update moved V(s), as a
+     * fraction of td (net_update): over 1 overshoots. */
+    double n_up = t->updates > 0 ? (double)t->updates : 1;
+    long since = loop->since ? loop->since : 1;
+    char at_db[48] = "";
+    if (s->bearoff_training == BEAROFF_TRAINING_STOP)
+        snprintf(at_db, sizeof at_db, "  bearoff %5.1f%%",
+                 100.0 * (double)loop->ended / (double)since);
+    /* With clamp on, the share of targets the clamp moved. */
+    char clamped[48] = "";
+    if (s->clamp)
+        snprintf(clamped, sizeof clamped, "  clamped %.4f%%",
+                 100.0 * (double)t->clamped / n_up);
+    log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%%s  vs "
+             "random: win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f%s",
+             (unsigned long long)s->games, (double)loop->plies / secs,
+             100.0 * (double)loop->drops / (double)since, at_db,
+             100 * win_rate, ppg, sqrt(t->td_sq / n_up), t->step_sum / n_up,
+             t->step_max, clamped);
+    trainer_stats_reset(t);
+
+    char name[64];
+    snprintf(name, sizeof name, "%llu.net", (unsigned long long)s->games);
+    const char *err = save_checkpoint(s, name);
+    if (err == NULL)
+        err = save_checkpoint(s, "latest.net");
+    loop->since = loop->drops = loop->ended = loop->plies = 0;
+    loop->start = now();
+    return err;
+}
+
+/* A game has ended. The run stops at once at its last game: no other
+ * update is made, whatever the other slots were doing. */
+static bool train_game_ended(void *ctx, const Game *g, int points,
+                             bool covered) {
+    TrainLoop *loop = ctx;
+    Session *s = loop->s;
+    (void)points;
+    s->games++;
+    loop->since++;
+    loop->ended += covered;
+    loop->drops += !covered && state_win_value(&g->state) == 0;
+    bool last = s->games == (uint64_t)s->episodes;
+    /* A signal is checkpointed once the loop has stopped. */
+    if (stopping && !last)
+        return false;
+    if (loop->since < s->checkpoint_every && !last)
+        return true;
+    loop->err = train_checkpoint(loop);
+    loop->done = last;
+    return loop->err == NULL && !last;
+}
+
 static const char *train_run(Session *s, Rules rules) {
     const char *err = NULL;
     if (s->games >= (uint64_t)s->episodes) {
@@ -1240,8 +1325,6 @@ static const char *train_run(Session *s, Rules rules) {
         return NULL;
     }
 
-    /* A resumed run throws different dice from a fresh one of the same seed,
-     * which is what is wanted: it is a continuation, not a replay. */
     NetTraining training;
     err = training_of(s, &s->net->shape, &training);
     if (err != NULL)
@@ -1249,7 +1332,6 @@ static const char *train_run(Session *s, Rules rules) {
     char alpha[352], optimizer[160];
     format_alpha(s, ",", alpha, sizeof alpha);
     format_optimizer(&training, optimizer, sizeof optimizer);
-    Rng rng = rng_seed(s->seed ^ s->games);
     Trainer *t = trainer_new(s->net, s->threads, &training);
     t->backup = s->backup;
     t->clamp = s->clamp;
@@ -1265,10 +1347,6 @@ static const char *train_run(Session *s, Rules rules) {
         trainer_free(t);
         return err;
     }
-    Game g;
-    long plies = 0, drops = 0, since = 0, ended = 0;
-    double start = now();
-
     char shape[256];
     shape_format(&s->net->shape, shape, sizeof shape);
     char with[1200] = "";
@@ -1276,79 +1354,30 @@ static const char *train_run(Session *s, Rules rules) {
         snprintf(with, sizeof with, ", bearoff %s %d %d by %s",
                  s->bearoff_path, s->bearoff->checkers, s->bearoff->points,
                  bearoff_training_name(s->bearoff_training));
+    char slots[48] = "";
+    if (s->slots > 1)
+        snprintf(slots, sizeof slots, ", %d slots", s->slots);
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
-             "backup %s%s, %s, %d threads, seed %llu%s",
+             "backup %s%s, %s%s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
              alpha, backup_name(s->backup), s->clamp ? " clamped" : "",
-             optimizer, s->threads, (unsigned long long)s->seed, with);
+             optimizer, slots, s->threads, (unsigned long long)s->seed, with);
 
-    game_new(&g, &rng, rules);
-    while (s->games < (uint64_t)s->episodes && !stopping) {
-        int points = 0;
-        bool covered = false;
-        do {
-            /* Under stop a game ends where the database takes over. */
-            if (trainer_stops_at(t, &g.state)) {
-                covered = true;
-                break;
-            }
-            s->net_hashed = false;
-            points = trainer_ply(t, &g, &rng);
-            plies++;
-        } while (points == 0 && !stopping);
-        if (points > 0 || covered) {
-            s->games++;
-            since++;
-            ended += covered;
-            drops += !covered && state_win_value(&g.state) == 0;
-            game_new(&g, &rng, rules);
-        }
-
-        bool last = s->games == (uint64_t)s->episodes || stopping;
-        if (since < s->checkpoint_every && !last)
-            continue;
-
-        /* The weights saved have learned from every update so far. */
-        trainer_flush(t);
-        double secs = now() - start;
-        double win_rate = 0, ppg = 0;
-        if (!stopping)
-            probe(s->net, s->bearoff, rules, 200, &win_rate, &ppg);
-        /* td is the rms TD error and step how far each update moved V(s),
-         * as a fraction of td (net_update): over 1 overshoots. */
-        double n_up = t->updates > 0 ? (double)t->updates : 1;
-        char at_db[48] = "";
-        if (s->bearoff_training == BEAROFF_TRAINING_STOP)
-            snprintf(at_db, sizeof at_db, "  bearoff %5.1f%%",
-                     100.0 * (double)ended / (double)(since ? since : 1));
-        /* With clamp on, the share of targets the clamp moved. */
-        char clamped[48] = "";
-        if (s->clamp)
-            snprintf(clamped, sizeof clamped, "  clamped %.4f%%",
-                     100.0 * (double)t->clamped / n_up);
-        log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%%s  vs "
-                 "random: win %5.1f%% pts %+.3f  td %.4f  step %.3f max "
-                 "%.3f%s",
-                 (unsigned long long)s->games, (double)plies / secs,
-                 100.0 * (double)drops / (double)(since ? since : 1), at_db,
-                 100 * win_rate, ppg,
-                 sqrt(t->td_sq / n_up), t->step_sum / n_up, t->step_max,
-                 clamped);
-        trainer_stats_reset(t);
-
-        char name[64];
-        snprintf(name, sizeof name, "%llu.net", (unsigned long long)s->games);
-        err = save_checkpoint(s, name);
-        if (err == NULL)
-            err = save_checkpoint(s, "latest.net");
-        if (err != NULL)
+    /* A resumed run throws different dice from a fresh one of the same seed,
+     * which is what is wanted: it is a continuation, not a replay. */
+    Lockstep *l = lockstep_new(t, rules, s->slots, s->seed ^ s->games);
+    TrainLoop loop = {.s = s, .t = t, .rules = rules, .start = now()};
+    while (loop.err == NULL && !loop.done && !stopping) {
+        s->net_hashed = false;
+        if (!lockstep_step(l, train_game_ended, &loop, &loop.plies))
             break;
-        since = 0;
-        drops = 0;
-        ended = 0;
-        plies = 0;
-        start = now();
     }
+    lockstep_free(l);
+    err = loop.err;
+    /* Stopped by a signal: save what was learned, as far as it got, even
+     * in a first game not yet finished. */
+    if (err == NULL && stopping && !loop.done)
+        err = train_checkpoint(&loop);
     trainer_free(t);
     if (stopping && err == NULL)
         log_line(stdout, "stopped by signal at %llu games",
@@ -1608,6 +1637,10 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (strlen(value) >= sizeof s->checkpoints)
             return "checkpoints path is too long";
         strcpy(s->checkpoints, value);
+    } else if (strcmp(key, "slots") == 0) {
+        if (!parse_long(value, 1, &n) || n > 1 << 16)
+            return "slots is 1..65536 games";
+        s->slots = (int)n;
     } else if (strcmp(key, "checkpoint-every") == 0) {
         if (!parse_long(value, 1, &s->checkpoint_every))
             return "checkpoint-every is a positive number of games";
@@ -2572,6 +2605,7 @@ int main(int argc, char **argv) {
                  .threads = default_threads(),
                  .seed = (uint64_t)time(NULL),
                  .checkpoint_every = 10000,
+                 .slots = 1,
                  .sample_ply = 2,
                  .sample_play_candidates = 8,
                  .sample_play_delta = 0.16,

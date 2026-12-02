@@ -1196,6 +1196,8 @@ struct NetPool {
     const GameState *root; /* if not NULL, forward_keep into fwd too */
     NetForward *fwd;
     const RowsJob *rows;
+    NetPoolFn *user_fn; /* net_pool_run's */
+    void *user_ctx;
     bool stop;
 
     alignas(64) atomic_uint generation;
@@ -1326,6 +1328,20 @@ static void pool_eval_root(NetPool *p, const GameState *states, int n,
     pool_run(p, eval_slice);
 }
 
+static void user_slice(NetPool *p, int index) {
+    p->user_fn(p->user_ctx, index, p->threads);
+}
+
+void net_pool_run(NetPool *p, NetPoolFn *fn, void *ctx) {
+    p->user_fn = fn;
+    p->user_ctx = ctx;
+    pool_run(p, user_slice);
+}
+
+int net_pool_threads(const NetPool *p) {
+    return p->threads;
+}
+
 static void pool_update_rows(NetPool *p, const RowsJob *job) {
     if (p->threads == 1) {
         update_rows(job, 0, job->nin);
@@ -1337,15 +1353,16 @@ static void pool_update_rows(NetPool *p, const RowsJob *job) {
 
 /* ---- decisions ---- */
 
-/* The best value of a roll for the player moving, and where it was found. */
-static float best_of_roll(const Expansion *e, const float *values, int roll,
-                          int *best) {
-    int from = e->roll_start[roll], n = roll_plays(e, roll);
-    float top = -values[e->idx[from]];
+/* The best value of a roll for the player moving, and where it was found:
+ * roll_start and idx as an Expansion's, values one per state. */
+static float best_of_roll(const uint16_t *roll_start, const uint16_t *idx,
+                          const float *values, int roll, int *best) {
+    int from = roll_start[roll], n = roll_start[roll + 1] - from;
+    float top = -values[idx[from]];
 
     *best = 0;
     for (int i = 1; i < n; i++) {
-        float v = -values[e->idx[from + i]];
+        float v = -values[idx[from + i]];
         if (v > top) {
             top = v;
             *best = i;
@@ -1354,23 +1371,38 @@ static float best_of_roll(const Expansion *e, const float *values, int roll,
     return top;
 }
 
-int net_best_play(const Expansion *e, const float *values, int roll) {
+int net_best_play_index(const uint16_t *roll_start, const uint16_t *idx,
+                        const float *values, int roll) {
     int best;
-    best_of_roll(e, values, roll, &best);
+    best_of_roll(roll_start, idx, values, roll, &best);
     return best;
 }
 
-float net_backup(const Expansion *e, const float *values) {
+float net_backup_index(const uint16_t *roll_start, const uint16_t *idx,
+                       const float *values, const int *rolls, int n) {
     float sum = 0;
-
+    int best;
+    if (n > 0) {
+        for (int i = 0; i < n; i++)
+            sum += best_of_roll(roll_start, idx, values, rolls[i], &best);
+        return sum / (float)n;
+    }
     for (int hi = 1; hi <= 6; hi++) {
         for (int lo = 1; lo <= hi; lo++) {
-            int best;
-            float top = best_of_roll(e, values, roll_index(hi, lo), &best);
+            float top = best_of_roll(roll_start, idx, values,
+                                     roll_index(hi, lo), &best);
             sum += hi == lo ? top : 2 * top;
         }
     }
     return sum / 36;
+}
+
+int net_best_play(const Expansion *e, const float *values, int roll) {
+    return net_best_play_index(e->roll_start, e->idx, values, roll);
+}
+
+float net_backup(const Expansion *e, const float *values) {
+    return net_backup_index(e->roll_start, e->idx, values, NULL, 0);
 }
 
 static const char *const BACKUP_NAMES[] = {"bellman", "sextet", "sampled"};
@@ -1396,12 +1428,7 @@ void net_sextet_rolls(const int faces[6], int rolls[6]) {
 
 float net_backup_rolls(const Expansion *e, const float *values,
                        const int *rolls, int n) {
-    float sum = 0;
-    for (int i = 0; i < n; i++) {
-        int best;
-        sum += best_of_roll(e, values, rolls[i], &best);
-    }
-    return sum / (float)n;
+    return net_backup_index(e->roll_start, e->idx, values, rolls, n);
 }
 
 float net_target_bound(Rules rules) {
@@ -1679,6 +1706,15 @@ float trainer_update(Trainer *t, const GameState *s, float target) {
     return update(t, s, target, false);
 }
 
+void trainer_eval_root(Trainer *t, const GameState *states, int n,
+                       float *values, const GameState *root) {
+    pool_eval_root(t->pool, states, n, values, root, t->fwd);
+}
+
+float trainer_update_root(Trainer *t, const GameState *root, float target) {
+    return update(t, root, target, true);
+}
+
 void trainer_free(Trainer *t) {
     net_pool_free(t->pool);
     expansion_free(t->e);
@@ -1721,7 +1757,7 @@ bool trainer_stops_at(const Trainer *t, const GameState *s) {
 
 /* A diverged net keeps running and still beats a random mover, so stop
  * before it can overwrite anything worth keeping. */
-static void check_finite(const Trainer *t, float delta) {
+void trainer_check_finite(const Trainer *t, float delta) {
     if (isfinite(delta))
         return;
     char recent[TRAINER_RECENT * 32] = "";
@@ -1740,9 +1776,7 @@ static void check_finite(const Trainer *t, float delta) {
     abort();
 }
 
-/* The target as trained: clamped if the trainer clamps, and counted if
- * that moved it. */
-static float trained_target(Trainer *t, float target) {
+float trained_target(Trainer *t, float target) {
     if (!t->clamp)
         return target;
     float c = net_clamp_target(t->net->rules, target);
@@ -1758,7 +1792,8 @@ static int decide_cube(Trainer *t, Game *g) {
     float hold, owned, target;
     net_cube_0ply(t->net, t->bearoff, &g->state, &hold, &owned);
     CubeAction action = cube_action(hold, 2 * owned, &target);
-    check_finite(t, update(t, &g->state, trained_target(t, target), false));
+    trainer_check_finite(t, update(t, &g->state, trained_target(t, target),
+                                   false));
     if (action == CUBE_DROPPED)
         return game_drop(g);
     if (action == CUBE_TAKEN)
@@ -1813,7 +1848,8 @@ int trainer_ply(Trainer *t, Game *g, Rng *r) {
     bearoff_values(t->bearoff, states, e->nstates, values);
     float target = nrolls == 0 ? net_backup(e, values)
                                : net_backup_rolls(e, values, rolls, nrolls);
-    check_finite(t, update(t, &g->state, trained_target(t, target), true));
+    trainer_check_finite(t, update(t, &g->state, trained_target(t, target),
+                                   true));
 
     int best = net_best_play(e, values, roll);
     int points = game_play(g, &states[roll_state_index(e, roll, best)]);

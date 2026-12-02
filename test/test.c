@@ -16,6 +16,7 @@
 #include "expand.h"
 #include "net.h"
 #include "noise.h"
+#include "lockstep.h"
 #include "game.h"
 #include "match.h"
 #include "reference.h"
@@ -1486,6 +1487,128 @@ static void test_net_threads(void) {
     }
     test_net_threads_with(CUBEFUL, &NET_DEFAULT_SHAPE, &adam, 1000);
     test_net_threads_with(CUBEFUL, &big, &adam, 150);
+}
+
+/* Counts the games a lockstep ends, and stops at the last one wanted. */
+typedef struct {
+    long games, wanted, covered;
+    uint64_t hash; /* of the weights as each game ended */
+    const Net *net;
+} LockstepCount;
+
+static bool lockstep_count(void *ctx, const Game *g, int points,
+                           bool covered) {
+    LockstepCount *c = ctx;
+    CHECK(covered ? points == 0 : points > 0 && g->winner >= 0);
+    c->games++;
+    c->covered += covered;
+    for (size_t i = 0; i < c->net->nfloats; i++) {
+        uint32_t bits;
+        memcpy(&bits, &c->net->blob[i], sizeof bits);
+        c->hash = (c->hash ^ bits) * 0x100000001b3ULL;
+    }
+    return c->games < c->wanted;
+}
+
+/* Trains a net on games of S slots until the wanted game ends. */
+static Net *lockstep_train(Rules rules, const NetShape *shape,
+                           const NetTraining *cfg, Backup backup, int slots,
+                           int threads, long games, const Bearoff *b,
+                           BearoffTraining how, LockstepCount *c) {
+    Net *n = net_new(4, rules, shape);
+    Trainer *t = trainer_new(n, threads, cfg);
+    t->backup = backup;
+    trainer_use_bearoff(t, b, how);
+    Lockstep *l = lockstep_new(t, rules, slots, 9);
+    *c = (LockstepCount){.wanted = games, .net = n};
+    long plies = 0;
+    while (lockstep_step(l, lockstep_count, c, &plies))
+        ;
+    CHECK(c->games == games);
+    trainer_flush(t);
+    lockstep_free(l);
+    trainer_free(t);
+    return n;
+}
+
+/* One slot trains as trainer_ply did, game after game from one Rng; many
+ * slots give the same weights at any thread count; and the lockstep stops
+ * at exactly the game asked for, whatever the other slots were doing. */
+static void test_lockstep(void) {
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    NetTraining sgd = net_training(0.01f), adam = net_training(0.001f);
+    adam.optimizer = OPT_ADAM;
+    adam.batch = 5;
+    char err[256];
+    Bearoff *db = bearoff_build(CUBEFUL, 6, 6, 2, err, sizeof err);
+    CHECK(db != NULL);
+    for (int k = 0; k < 6; k++) {
+        Rules rules = (Rules[]){CUBELESS, CUBEFUL, JACOBY, DMP, CUBEFUL,
+                                CUBEFUL}[k];
+        Backup backup = (Backup[]){BACKUP_BELLMAN, BACKUP_SEXTET,
+                                   BACKUP_SAMPLED, BACKUP_SEXTET,
+                                   BACKUP_SAMPLED, BACKUP_BELLMAN}[k];
+        const NetTraining *cfg = k == 1 ? &adam : &sgd;
+        const Bearoff *b = k >= 4 ? db : NULL;
+        BearoffTraining how = k == 4 ? BEAROFF_TRAINING_BACKUP
+                              : k == 5 ? BEAROFF_TRAINING_STOP
+                                       : BEAROFF_TRAINING_OFF;
+        long games = k == 5 ? 40 : 6;
+
+        /* trainer_ply, as train ran before the lockstep. */
+        Net *want = net_new(4, rules, &shape);
+        Trainer *t = trainer_new(want, 2, cfg);
+        t->backup = backup;
+        trainer_use_bearoff(t, b, how);
+        Rng r = rng_seed(9);
+        Game g;
+        game_new(&g, &r, rules);
+        for (long done = 0; done < games;) {
+            bool covered = trainer_stops_at(t, &g.state);
+            if (covered || trainer_ply(t, &g, &r) > 0) {
+                done++;
+                game_new(&g, &r, rules);
+            }
+        }
+        trainer_flush(t);
+        trainer_free(t);
+
+        LockstepCount c;
+        Net *one = lockstep_train(rules, &shape, cfg, backup, 1, 3, games, b,
+                                  how, &c);
+        CHECK(net_equal(want, one));
+        if (k == 5)
+            CHECK(c.covered > 0);
+        net_free(want);
+        net_free(one);
+
+        /* Many slots: the same at 1, 2 and 5 threads, game by game. */
+        LockstepCount c1, c2, c5;
+        Net *a = lockstep_train(rules, &shape, cfg, backup, 7, 1, 11, b, how,
+                                &c1);
+        Net *m = lockstep_train(rules, &shape, cfg, backup, 7, 2, 11, b, how,
+                                &c2);
+        Net *z = lockstep_train(rules, &shape, cfg, backup, 7, 5, 11, b, how,
+                                &c5);
+        CHECK(net_equal(a, m) && net_equal(a, z));
+        CHECK(c1.hash == c2.hash && c1.hash == c5.hash);
+        net_free(a);
+        net_free(m);
+        net_free(z);
+    }
+    bearoff_free(db);
+
+    /* A hard stop: stopped at game N, the weights are those as game N
+     * ended, a prefix of any longer run's. */
+    LockstepCount c3, c4;
+    Net *n3 = lockstep_train(CUBEFUL, &shape, &sgd, BACKUP_SAMPLED, 16, 2, 3,
+                             NULL, BEAROFF_TRAINING_OFF, &c3);
+    Net *n4 = lockstep_train(CUBEFUL, &shape, &sgd, BACKUP_SAMPLED, 16, 2, 4,
+                             NULL, BEAROFF_TRAINING_OFF, &c4);
+    CHECK(c3.games == 3 && c4.games == 4);
+    CHECK(!net_equal(n3, n4));
+    net_free(n3);
+    net_free(n4);
 }
 
 static bool always(const Game *g, void *ctx) {
@@ -4493,6 +4616,7 @@ int main(void) {
     test_clamp_target();
     test_net_backup();
     test_net_threads();
+    test_lockstep();
     test_cube();
     test_trainer_cube();
     test_trainer_cube_0ply();

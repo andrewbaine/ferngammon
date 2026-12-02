@@ -191,6 +191,7 @@ the net values them, and take the best. The cube is no exception.
 | `src/rollout.*` | Rollouts of a sample's decisions (`rollout`)        |
 | `src/score.*`   | An engine's loss on a benchmark (`score`)           |
 | `src/noise.*`   | How noisy a net's TD gradient is (`noise`)          |
+| `src/lockstep.*` | Self-play of many games a ply at a time (`slots`)  |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 
@@ -341,6 +342,34 @@ c7i.2xlarge (4 cores, 8 hyperthreads) the hyperthreads now help: 8 threads
 train 512,512,256,256 at 840 plies/s and 4 at 750. An AMD Genoa (`c7a`, 32
 cores, no hyperthreads) is slower per core but scales further, to 2,060 on
 32 threads.
+
+### Games in lockstep
+
+`set slots <S>` trains S games at once, in S slots that each move a ply
+every step (`src/lockstep.*`). A game that ends starts again in its slot,
+so every step has S plies. Their cube decisions go through the net as one
+batch, their expansions are shared among the threads by slot, and all
+their successors go through the net as one batch, which is what a GPU, or
+a CPU on a net too big for its cache, wants. The updates then go through
+the trainer one slot after another, so `set optimizer` and `set batch` work
+as with one game, and a batch of S updates holds plies of S different games
+rather than consecutive plies of one.
+
+The cube's updates are made first, then every ply's successors are
+evaluated on the weights after them, then each slot's update, move and
+dice in slot order. A run stops at exactly its last game: the moment it
+ends, before any other slot's update, whatever the others were doing. The
+same goes for checkpoints, so `<games>.net` has learned from the plies up
+to the end of that game and from none after.
+
+Each slot throws its own dice from the seed and its number, slot 0's
+being the seed's. So a run is the same at any thread count, and one slot,
+the default, trains exactly as before. `config.json` records `"slots"`
+when it is not 1. On this laptop (8 threads), 512,512,256,256 by sampled
+gains about 20% from 64 slots, and by Bellman about 15%: on a CPU the
+gain is the batching of the updates' forward passes and of small batches,
+since a Bellman ply's batch was already large. The GPU is what slots are
+for (`docs/batching-plan.md`).
 
 The update is TD(0) with no eligibility trace. By default the target is
 the expectation over all 21 rolls, so there is little dice noise for a

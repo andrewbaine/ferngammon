@@ -272,6 +272,25 @@ cp "$dir/adam/latest.net" "$dir/noopt/"
 $fern --exec resume "$dir/noopt" > "$dir/noopt.out"
 grep -q "training to 3 games from 2, alpha 0.001, backup bellman, sgd, " "$dir/noopt.out"
 printf 'set optimizer momentum\nset momentum 0.5\nset batch 4\nset init xavier\nset init 0.05\nset optimizer sgd\n' | $fern
+# Slots: games in lockstep. The run stops at exactly its last game, writes
+# slots to config.json only when not 1, logs them, and resume reads them back.
+grep -vq '"slots"' "$dir/tes2/config.json"
+printf 'set encoding tesauro\nset hidden 16\nset slots 5\nset backup sampled\nset episodes 7\nset checkpoint-every 3\nset threads 2\nset seed 3\nset checkpoints %s/slots\ntrain\n' "$dir" |
+    $fern > "$dir/slots.out"
+grep -q "training to 7 games from 0, alpha 0.003, backup sampled, sgd, 5 slots, 2 threads, seed 3" "$dir/slots.out"
+grep -q '"slots": 5' "$dir/slots/config.json"
+for g in 3 6 7; do test -f "$dir/slots/$g.net"; done
+test "$(ls "$dir/slots" | grep -c '^[0-9]*\.net$')" -eq 3
+grep -q "^${ts}games        7 " "$dir/slots.out"
+sed -i.bak 's/"episodes": 7,/"episodes": 9,/' "$dir/slots/config.json"
+$fern --exec resume "$dir/slots" > "$dir/slots2.out"
+grep -q "training to 9 games from 7, .* 5 slots, " "$dir/slots2.out"
+test -f "$dir/slots/9.net"
+printf 'set slots 1\nset slots 65536\n' | $fern
+if printf 'set slots 0\n' | $fern 2> "$dir/errs1"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: slots is 1..65536 games$" "$dir/errs1"
+printf 'set hidden 16\nset slots 4\nbench 1 9\n' | $fern > "$dir/slots3.out"
+grep -q "^${ts}cubeless, bellman backup, 4 slots, 1 threads: [0-9.]* us/ply" "$dir/slots3.out"
 if printf 'set optimizer rmsprop\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: optimizer is sgd, momentum or adam$" "$dir/err30"
 if printf 'set batch 0\n' | $fern 2> "$dir/err31"; then echo "expected an error"; exit 1; fi
@@ -563,7 +582,7 @@ grep -q "^${ts}cubeless, seed 3, 10 games in " "$dir/self"
 grep -q "^${ts}cubeful, seed 3, 10 games in " "$dir/self"
 grep -q "^dropped  *[0-9.]*%$" "$dir/self"
 grep -q "^plies/game  *[0-9.]*$" "$dir/self"
-grep -q "^${ts}cubeful, .*1 threads: [0-9.]* us/ply" "$dir/self"
+grep -q "^${ts}cubeful, .*1 slots, 1 threads: [0-9.]* us/ply" "$dir/self"
 if printf 'selfplay 0\n' | $fern 2> "$dir/err30"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: selfplay <games>" "$dir/err30"
 if printf 'bench 0\n' | $fern 2> "$dir/err31"; then echo "expected an error"; exit 1; fi
