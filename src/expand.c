@@ -512,6 +512,10 @@ static const char *parse_moves(Parse *q, const char *text) {
         int src = parse_point(&p);
         if (src < 1)
             return "a move starts at a point, 1 to 24, or the bar";
+        /* A home point on its own bears a checker off, as in "2 3" for
+         * 2/off 3/off: nowhere else could it go. */
+        if (*p != '/' && src <= 6)
+            chain[nchain++] = (ParsedMove){(int8_t)src, 0, false};
         while (*p == '/') {
             p++;
             int dst = parse_point(&p);

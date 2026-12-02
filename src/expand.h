@@ -83,7 +83,8 @@ void play_format(const Expansion *e, const GameState *parent, int roll, int i,
 
 /* The inverse of play_format: the play of a roll that text names. It takes
  * moves such as "13/8", chains such as "24/18/13" or just "24/13", "bar" or
- * "b" for the bar, "off" or "0" for bearing off, counts such as "8/5(2)", and
+ * "b" for the bar, "off" or "0" for bearing off, a home point on its own
+ * such as "2" for 2/off, counts such as "8/5(2)", and
  * commas or spaces between moves. The order of the moves does not matter, and
  * hits need no "*": a play is found by the position it reaches. Where a move
  * could be made with or without a hit, the plain reading wins, unless only

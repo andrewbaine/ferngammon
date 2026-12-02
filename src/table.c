@@ -1185,7 +1185,9 @@ const char *table_command(Table *t, char **words, int n) {
         return m == 0 ? cmd_roll(t) : "usage: roll";
     if (strcmp(cmd, "move") == 0)
         return cmd_move(t, rest, m);
-    if (strchr(cmd, '/') != NULL) /* a play on its own, as in 13/7 8/5 */
+    /* A play on its own, as in 13/7 8/5, or 2 3 for bearing off. */
+    if (strchr(cmd, '/') != NULL ||
+        (cmd[0] >= '1' && cmd[0] <= '6' && (cmd[1] == '\0' || cmd[1] == '(')))
         return cmd_move(t, words, n);
     if (strcmp(cmd, "double") == 0)
         return m == 0 ? cmd_double(t) : "usage: double";

@@ -179,6 +179,14 @@ printf 'set seed 1\nnew game\nset board d7cNAAAAwP8PQA\nset turn 1\nroll\n' | $f
 grep -q "^\`.*' is now on roll.$" "$dir/game4"
 grep -q " cannot move.$" "$dir/game4"
 grep -q "^fern moves " "$dir/game4"
+# In the bearoff a home point on its own bears off: 3 2 is 3/off 2/off.
+# A bare 7 is no play, and 3 3 is no play of 3-2.
+printf 'set seed 1\nset player 0 human\nnew game\nset board /38AAAD+vwEAAA\nset turn 1\nset dice 3 2\n3 3\n3 2\n' |
+    $fern > "$dir/bearoff-play"
+grep -q "^Illegal or unparsable move.$" "$dir/bearoff-play"
+grep -q "Position ID: /l8AAMD/HwAAAA$" "$dir/bearoff-play"
+if printf 'set seed 1\nnew game\n7\n' | $fern > /dev/null 2> "$dir/err-bare7"; then echo "expected 7 refused"; exit 1; fi
+grep -q "^${ts}line 3: unknown command; try help$" "$dir/err-bare7"
 # Against a loaded net, O plays the net's choice. A net of the run above's
 # rules: refused under other rules, and with its own, O's first play is the
 # net's best one.

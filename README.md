@@ -87,9 +87,10 @@ The cube with gammons off is not a game.
 
 The game is played at the prompt as in gnubg, under the session's rules, with
 gnubg's commands and gnubg's words: `new game` (or `new session`, which also
-clears the score), `roll`, `move 13/8 6/5` or just `13/8 6/5`, `double`,
-`take`, `drop`, `play` to make the computer move, `end game` to let it play
-out the game, and `hint`. You are X, gnubg's player 1, at the bottom; fern is
+clears the score), `roll`, `move 13/8 6/5` or just `13/8 6/5` (and in
+the bearoff `3 2` for `3/off 2/off`), `double`, `take`, `drop`, `play` to
+make the computer move, `end game` to let it play out the game, and
+`hint`. You are X, gnubg's player 1, at the bottom; fern is
 O, player 0, playing the loaded net, which must have been trained under the
 session's rules. With no net loaded, O picks a legal play at random, never
 doubles and always takes, and `hint` is refused. `set player` makes either

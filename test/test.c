@@ -592,6 +592,20 @@ static void test_play_parse(void) {
     EXPECT_PARSE(home, 4, 2, "6/2/o", "6/2 2/off");
     EXPECT_PARSE(home, 4, 2, "6/o", "6/2 2/off");
 
+    /* A home point on its own bears off: 2 for 2/off. */
+    GameState low = STATE([3] = 2, [2] = 2, [24] = -1);
+    EXPECT_PARSE(low, 3, 2, "2 3", "3/off 2/off");
+    EXPECT_PARSE(low, 3, 2, "3,2", "3/off 2/off");
+    EXPECT_PARSE(low, 3, 2, "3/o 2", "3/off 2/off");
+    EXPECT_PARSE(low, 2, 2, "2(2) 3/1(2)", "3/1 3/1 2/off 2/off");
+    EXPECT_PARSE(home, 6, 6, "6(2) 5(2)", "6/off 6/off 5/off 5/off");
+    EXPECT_PARSE(home, 4, 2, "6", "6/2 2/off");
+    EXPECT_PARSE(low, 3, 2, "3 3", "error: that cannot be played with 3-2");
+    EXPECT_PARSE(start, 3, 1, "6 8",
+                 "error: a move is written from/to, as in 13/8");
+    EXPECT_PARSE(start, 3, 1, "6 5",
+                 "error: that cannot be played with 3-1");
+
     /* Counts are 1 to 4, closed, and only after a move. */
     EXPECT_PARSE(start, 3, 3, "8/5(1) 8/5 6/3(2)", "8/5 8/5 6/3 6/3");
     EXPECT_PARSE(start, 3, 3, "8/5(5)", "error: a count is written (2), (3) or (4)");
