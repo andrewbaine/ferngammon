@@ -366,8 +366,8 @@ gradient is never cut off. NaN passes the clamp, so a diverged run still
 stops. The default is off, as before; `config.json` has `"clamp": "on"`
 only when it is on, and each checkpoint's line then ends with the share
 of targets it moved. In 2000 games of self-play cube0, the best cubeful
-net, valued 0.03% of the positions it met past 3, all where the result
-was already certain, so for a net like it the clamp changes little.
+net ("Nets"), valued 0.03% of the positions it met past 3, all where the
+result was already certain, so for a net like it the clamp changes little.
 
 ### Optimizers and the rest
 
@@ -461,6 +461,81 @@ adds a layer after the hidden layer given, as wide, with identity weights,
 zero biases and relu; that is exact only after a relu layer, so it refuses
 any other. The grown net keeps its game count, and its run records the
 checkpoint it came from as `from`.
+
+## Benchmarks
+
+A net is measured by `score` on a rollout benchmark (`docs/rollouts.md`):
+a file of hard decisions, each with every candidate's equity rolled out.
+The score is the loss: the equity the net gives up per decision against
+the rollout's best choice, in points per unit of the cube, at `set score
+ply 0` unless said otherwise, and averaged over the benchmark's decisions
+weighted by how often sampling met them. 0 is perfect. It is a loss on
+hard decisions only, the ones where the choices were close, so it is far
+larger than a loss per move over whole games, and it is not gnubg's error
+rate. A score belongs to its benchmark: compare nets on the same one.
+
+A benchmark is sampled and rolled out by one net, so it grades other nets
+by that net's judgement and favours nets that play like it. A net is best
+judged on a benchmark from another line of training. The ones in use are
+cubeful, each sampled at 2-ply from self-play and rolled out by the same
+net with 1296 games a decision, untruncated, with variance reduction:
+
+| benchmark | made by | decisions | games |
+| --------- | ------- | --------- | ----- |
+| `bench-ref`   | `reference/cubeful256-5500000.net`, money256's cubeful stage | 2114 | 65 |
+| `bench-cube0` | cube0 at 9.28M games, the best cubeful net below | 2196 | 73 |
+| `bench-c3m`   | cube0 at 3M games | 2148 | 67 |
+
+`bench-ref` is the one to judge by: its net is of another line than cube0
+and the runs that start from it. `bench-cube0` and `bench-c3m` come from
+cube0's own run, so a net of that line can gain on them by agreeing with
+its own rollouts. Each is in `s3://fern-runs/rollouts/<run>/`, with
+`<run>` `ref256-cubeful`, `cube0c-cubeful` and `cube0c3m-cubeful`, as
+`bench.bm` and `bench.bm.games`, beside the sample, the net and the
+shards. Copy one down with its `.games` file, which gives the standard
+errors over whole games:
+
+    aws s3 cp s3://fern-runs/rollouts/ref256-cubeful/bench.bm ../runs/bench-ref/cubeful.bm
+    aws s3 cp s3://fern-runs/rollouts/ref256-cubeful/bench.bm.games ../runs/bench-ref/cubeful.bm.games
+
+A single net's loss has a standard error of about 0.0007 to 0.0010 on
+these; two nets compared by `score <bench> <a> <b>` have a paired error of
+about 0.0003. Checkpoints of one run 25k games apart can differ by more
+than that, so compare runs over several checkpoints (`tools/sky/
+score-hours.sh -k`). There is no benchmark of fernbm 2 yet for dmp,
+cubeless or money (jacoby): the `bench256` ones are fernbm 1, whose cube
+was decided at 1-ply, and are refused.
+
+## Nets
+
+The best net of each rules, with its loss at 0-ply on the benchmarks
+above, all decisions (the doubles alone in brackets):
+
+| rules | net | bench-ref | bench-cube0 | bench-c3m |
+| ----- | --- | --------- | ----------- | --------- |
+| cubeful | cube0, `s3://fern-runs/cube0c/cube0-s1/run/9279906.net` | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
+| cubeful | `reference/cubeful256-5500000.net`, for comparison | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
+| money | `s3://fern-runs/money256/c2/money/5500000.net` | - | - | - |
+
+- **cubeful: cube0.** 256,256 relu, tesauro, 9.28M games: money256's
+  cubeless net trained cubeful for 8 hours with the cube at 0-ply
+  (`jobs/sky/cube0.sh`). Its doubles lose a sixth of what the reference
+  net's do on `bench-ref`. Six more hours of training, by sextet or
+  Bellman at alpha 0.001 or 0.0005, did not improve it on `bench-ref`
+  (`jobs/sky/finish256.sh`), though it gained about 0.0006 on the other
+  two, which its own line made: at 256,256 it has stopped improving.
+- **money: the only one.** 256,256 relu, tesauro, 5.5M games under the
+  jacoby rules, the last stage of money256's curriculum
+  (`jobs/sky/money256.sh`). It was trained before the cube was decided at
+  0-ply, so it learned the cube at 1-ply, and such nets double badly at
+  0-ply ("The cube"). It cannot be scored: the cubeful benchmarks refuse a
+  jacoby net, and there is no money benchmark yet. Treat it as a stopgap.
+
+The other `reference/` nets in the bucket are money256's earlier stages,
+`dmp256-5600000.net` and `cubeless256-5600000.net`; cube0 and the
+reference cubeful net both started from the cubeless one. The 128-wide
+ones, `dmp128`, `cubeless128` and `tpd128`, and money128's nets, are of a
+retired encoding and do not load.
 
 ## Bearoff databases
 
