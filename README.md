@@ -590,6 +590,26 @@ above, all decisions (the doubles alone in brackets):
   0-ply ("The cube"). It cannot be scored: the cubeful benchmarks refuse a
   jacoby net, and there is no money benchmark yet. Treat it as a stopgap.
 
+**Against gnubg.** gnubg 1.07, scored the same way on the same decisions
+(`tools/gnubg/`, `docs/rollouts.md`), all decisions (the doubles alone
+in brackets):
+
+| gnubg | bench-ref | bench-cube0 | bench-c3m |
+| ----- | --------- | ----------- | --------- |
+| 0-ply | 0.0088 (0.0051) | 0.0087 (0.0075) | 0.0077 (0.0084) |
+| 1-ply | 0.0064 (0.0033) | 0.0059 (0.0057) | 0.0059 (0.0080) |
+| 2-ply | 0.0048 (0.0020) | 0.0038 (0.0026) | 0.0035 (0.0023) |
+
+At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
+cube0's net (the benchmark's own) is -0.0007 +/- 0.0007 over all
+decisions: level on moves (-0.0000 +/- 0.0007), and ahead on doubles
+(-0.0031 +/- 0.0025) and takes (-0.0068 +/- 0.0048). On `bench-ref`
+gnubg is ahead of the reference net by -0.0031 +/- 0.0008, nearly all of
+it doubles. The benchmarks are fern's own self-play rolled out by fern,
+so the comparison leans fern's way. On the fernbm 1 `bench256` files,
+which `score` refuses but whose moves still stand, gnubg at 2-ply loses
+0.0015 on cubeless and 0.0021 on dmp.
+
 The other `reference/` nets in the bucket are money256's earlier stages,
 `dmp256-5600000.net` and `cubeless256-5600000.net`; cube0 and the
 reference cubeful net both started from the cubeless one. The 128-wide

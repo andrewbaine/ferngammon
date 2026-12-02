@@ -121,6 +121,7 @@ one cubeful training job.
 | `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job        |
 | `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
+| `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 

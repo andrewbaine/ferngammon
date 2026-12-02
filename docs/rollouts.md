@@ -954,6 +954,39 @@ The loss is per decision, in the rules' units per unit of the cube, so a
 cube decision's loss counts like a move's. gnubg's error rates and
 performance ratings are scaled differently; this is plain equity.
 
+### Scoring gnubg
+
+`tools/gnubg/` scores gnubg on a benchmark, as `score` scores a net, so
+that a net's loss has an outside engine's beside it. It needs docker and
+the `andrewbaine/gnubg` image, and python3 on the host; nothing in the
+build depends on it.
+
+    tools/gnubg/run.sh ../runs/bench-ref/cubeful.bm 0 /tmp/gnubg-0.txt
+    tools/gnubg/score.py ../runs/bench-ref/cubeful.bm /tmp/gnubg-0.txt
+
+`run.sh <bench> <plies> <out>` has gnubg choose on every decision at that
+depth, in shards side by side (`-j`, default one a processor), through
+gnubg's own python (`choose.py`). gnubg plays under the benchmark's rules:
+cubeful is a money session, cubeful, without the Jacoby rule or beavers;
+cubeless the same without the cube; dmp a 1-point match; jacoby a money
+session with the Jacoby rule. The cube is given at 1 wherever the record
+says it lies, since a record does not hold its level and gnubg's money
+equities per unit of the cube do not depend on it.
+
+`score.py <bench> <choices>` scores the choices as `src/score.c` does,
+misses and weights included, with errors over games from `<bench>.games`.
+Given a net's `score <bench> <details>` file as well, it gives gnubg's
+loss less the net's, paired decision by decision. Fed a net's own choices
+it gives exactly what `score` gives.
+
+Two things favour the net. The benchmark was rolled out by a fern net, so
+where gnubg disagrees with it, gnubg is graded by fern's play. And a play
+of gnubg's that is not among a record's candidates is charged the
+record's worst loss, an understatement: 3 to 5% of gnubg's plays are
+misses, against none for the net that made the benchmark. gnubg's 0-ply
+is also more than one net: it has its own for races and crashed
+positions, and exact bearoff databases.
+
 ## Commands and settings
 
 | command                            | does                                   |
