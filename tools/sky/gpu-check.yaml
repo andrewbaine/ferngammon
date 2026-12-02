@@ -1,0 +1,50 @@
+# Checks that a GPU VM can build and run fern's future CUDA backend: the
+# driver, nvcc, a kernel, and fern's own tests on the VM's CPU. Run it as
+# a cluster that takes itself down:
+#
+#   sky launch -y -c fern-gpu-check --down -i 15 tools/sky/gpu-check.yaml
+#   sky down -y fern-gpu-check     # if it is still up
+#
+# It takes the first of an L4 or an A10G with 4 vCPUs that has capacity,
+# in any region: on 2026-12-02 us-east-2 had no g6.xlarge in any zone.
+# --gpus or --instance-type picks another VM, such as g6.4xlarge.
+name: fern-gpu-check
+
+resources:
+  infra: aws
+  use_spot: false
+  any_of:
+    - instance_type: g6.xlarge
+    - instance_type: g5.xlarge
+
+workdir: .
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential > /dev/null
+  # SkyPilot's GPU image has the driver; the toolkit's nvcc may be missing.
+  if ! command -v nvcc > /dev/null && [ ! -x /usr/local/cuda/bin/nvcc ]; then
+      . /etc/os-release
+      repo=ubuntu$(echo "$VERSION_ID" | tr -d .)
+      wget -q https://developer.download.nvidia.com/compute/cuda/repos/$repo/x86_64/cuda-keyring_1.1-1_all.deb
+      sudo dpkg -i cuda-keyring_1.1-1_all.deb
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq cuda-toolkit > /dev/null
+  fi
+
+run: |
+  set -e
+  export PATH=/usr/local/cuda/bin:$PATH
+  echo "== os";      . /etc/os-release && echo "$PRETTY_NAME, $(uname -r)"
+  echo "== cpu";     nproc; grep -m1 'model name' /proc/cpuinfo
+  echo "== driver";  nvidia-smi
+  echo "== nvcc";    nvcc --version | tail -2
+  echo "== kernel"
+  nvcc -O2 -o /tmp/gpu-check tools/sky/gpu-check.cu
+  /tmp/gpu-check
+  echo "== fern"
+  make -j"$(nproc)" > /dev/null
+  make test 2>&1 | grep -E 'checks|passed|ok$'
+  printf 'set hidden 512,512,256,256\nset seed 1\nset backup bellman\nbench %s 2000\n' "$(nproc)" | ./build/fern
+  echo "== done"
