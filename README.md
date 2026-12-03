@@ -192,6 +192,7 @@ the net values them, and take the best. The cube is no exception.
 | `src/score.*`   | An engine's loss on a benchmark (`score`)           |
 | `src/noise.*`   | How noisy a net's TD gradient is (`noise`)          |
 | `src/lockstep.*` | Self-play of many games a ply at a time (`slots`)  |
+| `src/gpu.*`     | The net's values and learner on a GPU (`make CUDA=1`) |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
 
@@ -370,6 +371,41 @@ gains about 20% from 64 slots, and by Bellman about 15%: on a CPU the
 gain is the batching of the updates' forward passes and of small batches,
 since a Bellman ply's batch was already large. The GPU is what slots are
 for (`docs/batching-plan.md`).
+
+### The GPU
+
+`make CUDA=1` builds fern with CUDA (`src/gpu.cu`, cuBLAS), for NVIDIA
+devices from the A10G (sm_86) through the H100 (sm_90). The default build
+has no CUDA in it, and refuses `set gpu` with a message saying so.
+
+`set gpu on` evaluates a lockstep's batches on the GPU: the states go up,
+32 bytes each, are encoded there, and go through the layers as matrix
+products, and one value each comes back. The CPU still expands every
+position and makes every update, one after another as before. The GPU's
+sums round otherwise than the CPU's, to about 1e-7, so a run on it is its
+own run, and `config.json` says `"gpu"`.
+
+`set gpu learn` moves the learner there too. The GPU holds the weights,
+and the updates of a step are kept in slot order; each time `set batch` of
+them are in, it takes one optimizer step from their mean gradient, as the
+trainer does with a batch, then copies the weights back only for a
+checkpoint. This changes what training does: with S slots and a batch of
+B, every target of a step was made on the weights as the step began, up
+to S / B - 1 steps behind. `test_gpu` checks the GPU's values, and its
+steps for each optimizer, against the CPU's.
+
+Measured on a g6.4xlarge (an NVIDIA L4 and 16 vCPUs), 512,512,256,256,
+4096 slots, adam, batch 1024, in plies a second:
+
+| backup  | CPU, 64 slots | `gpu on` | `gpu learn` |
+| ------- | ------------: | -------: | ----------: |
+| sampled | 2,600 to 9,300 | 6,200  | 215,000     |
+| sextet  | 2,800 to 4,500 | 6,100  | —           |
+| bellman | 1,300 to 1,600 | 5,200  | 23,300      |
+
+With `gpu on` the CPU's updates, about 150 µs a ply, are the limit; with
+`learn`, under Bellman, the GPU's evaluation is, at about 75 ns a
+position. `bench` logs where each step's time went.
 
 The update is TD(0) with no eligibility trace. By default the target is
 the expectation over all 21 rolls, so there is little dice noise for a

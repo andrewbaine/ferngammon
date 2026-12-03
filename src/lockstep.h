@@ -83,8 +83,10 @@ void lockstep_use_gpu(Lockstep *l, struct Gpu *g);
  * another through the trainer. They are kept, in slot order, and each
  * time the trainer's batch of them is full, g takes one step from their
  * mean gradient at the weights as they stand, as the trainer does with a
- * batch. Their targets were made on the weights at the time, up to a
- * batch behind. The trainer's statistics count every update. */
+ * batch. Every target of a step is made on the weights as the step began,
+ * so with S slots and a batch of B, a target is up to S / B - 1 of the
+ * GPU's steps behind the weights it trains. The trainer's statistics
+ * count every update. */
 void lockstep_use_gpu_learner(Lockstep *l, struct Gpu *g);
 
 /* With a GPU learner, steps a partial batch and copies the weights back

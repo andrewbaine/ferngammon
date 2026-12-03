@@ -110,6 +110,7 @@ one cubeful training job.
 | `src/score.*`      | An engine's loss on a benchmark (`score`)             |
 | `src/noise.*`      | How noisy a net's TD gradient is (`noise`)            |
 | `src/lockstep.*`   | Self-play of S games a ply at a time (`set slots`)    |
+| `src/gpu.*`        | Values and learner on a GPU, under `make CUDA=1`      |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |
 | `src/main.c`       | Command reader (`set`, `train`, `resume`, the game)   |
@@ -165,6 +166,9 @@ one cubeful training job.
   `net_pool_eval` results must not depend on how the work is split across
   threads. `test_net_threads` checks this, and `test_lockstep` checks it
   for many slots, and that one slot trains exactly as `trainer_ply` does.
+- **A run on the GPU is deterministic per device model**, not equal to
+  the CPU's: `set gpu` records it in `config.json`, and `test_gpu` checks
+  the GPU against the CPU to rounding.
 - **A run stops at exactly its last game.** With `set slots`, the moment
   the Nth game ends, no further update is made in any slot.
 - **The checkpoint float order does not depend on `NET_LANES`.** Files must
@@ -200,7 +204,12 @@ one cubeful training job.
   declarative, with no jargon padding.
 - Large scratch structures (such as `Expansion`, over 1 MB) live on the heap
   and get reused. Do not put them on the stack.
-- Keep the project dependency-free: only libc and pthreads. libedit (its own
+- Keep the project dependency-free: only libc and pthreads, and CUDA
+  (the runtime and cuBLAS) only in a build with `make CUDA=1`, behind
+  `src/gpu_dev.h`. The default build must not need it; `src/gpu_none.c`
+  stands in. `src/gpu.cu` is C++ and includes nothing of fern's but
+  `gpu_dev.h` and `state.h`. Run `make CUDA=1 test` on a GPU VM
+  (`tools/sky/gpu-test.yaml`) after changing it. libedit (its own
   `histedit.h` API, not the readline one) is optional: the Makefile probes for
   it, and the code must build and work without it (`make LIBEDIT=`) behind
   `#ifdef FERN_LIBEDIT`.
