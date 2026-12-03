@@ -540,6 +540,7 @@ The cubeful benchmarks:
 | | `bench-ref` | `bench-cube0` | `bench-c3m` |
 | --- | --- | --- | --- |
 | net | `reference/cubeful256-5500000.net` | `cube0c/cube0-s1/run/9279906.net` | `cube0c/cube0-s1/run/3000000.net` |
+| net written (UTC) | 2026-11-17 03:45 | 2026-11-19 05:10 | 2026-11-19 00:01 |
 | net hash | `23d1c0a9ea59cb7b` | `613cf5c9167d4164` | `c9743fac89b82a11` |
 | line of training | money256 run c2, cubeful stage; cube at 1-ply | cube0c run cube0-s1; cube at 0-ply | cube0c run cube0-s1; cube at 0-ply |
 | rules | cubeful | cubeful | cubeful |
@@ -558,6 +559,7 @@ The money benchmarks:
 | | `bench-money` | `bench-mc0` |
 | --- | --- | --- |
 | net | `money256/c2/money/5500000.net` | `money0/mc0-s2/run/8310217.net` |
+| net written (UTC) | 2026-11-17 13:02 | 2026-12-03 01:05 |
 | net hash | `736b2b32bfaf878b` | `e7437766970d12b0` |
 | line of training | money256 run c2, money stage; cube at 1-ply | money0 run mc0-s2: `cube0c/cube0-s1/run/9279906.net` trained on under jacoby; cube at 0-ply |
 | rules | jacoby | jacoby |
@@ -591,7 +593,10 @@ or runs there: `money0/mold-s2` is the run in `s3://fern-runs/money0/
 mold-s2/`, and its checkpoint at 14,057,347 games is `money0/mold-s2/run/
 14057347.net`. money256's stages keep their checkpoints without `run/`,
 as `money256/c2/money/5500000.net`. `reference/cubeful256-5500000.net` is
-a copy of `money256/c2/cubeful/5500000.net`, byte for byte.
+a copy of `money256/c2/cubeful/5500000.net`, byte for byte. A net's
+written time is when training saved it, from the timestamped line its
+run's `train.log` has for that checkpoint; a copy has its source's time,
+since copying resets the date S3 shows.
 
 For cubeful, `bench-ref` is the one to judge by: its net is of the
 money256 line, and `cube0c/cube0-s1` and every run started from it are
@@ -622,16 +627,16 @@ The best net of each rules on 2026-12-03, with its loss at 0-ply on the
 benchmarks of its rules above, all decisions (the doubles alone in
 brackets). Each is named by its key, as in "Benchmarks":
 
-| cubeful | bench-ref | bench-cube0 | bench-c3m |
-| ------- | --------- | ----------- | --------- |
-| `cube0c/cube0-s1/run/9279906.net`, the best | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
-| `reference/cubeful256-5500000.net`, its start's line, for comparison | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
+| cubeful | written (UTC) | bench-ref | bench-cube0 | bench-c3m |
+| ------- | ------------- | --------- | ----------- | --------- |
+| `cube0c/cube0-s1/run/9279906.net`, the best | 2026-11-19 05:10 | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
+| `reference/cubeful256-5500000.net`, its start's line, for comparison | 2026-11-17 03:45 | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
 
-| money | bench-money | bench-mc0 |
-| ----- | ----------- | --------- |
-| `money0/mold-s2/run/14057347.net`, the best | 0.0110 (0.0042) | 0.0081 (0.0071) |
-| `money0/mold-s1/run/14098947.net`, its twin of another seed | 0.0114 (0.0056) | 0.0077 (0.0040) |
-| `money256/c2/money/5500000.net`, the start of both, for comparison | 0.0142 (0.0306) | 0.0116 (0.0382) |
+| money | written (UTC) | bench-money | bench-mc0 |
+| ----- | ------------- | ----------- | --------- |
+| `money0/mold-s2/run/14057347.net`, the best | 2026-12-03 01:07 | 0.0110 (0.0042) | 0.0081 (0.0071) |
+| `money0/mold-s1/run/14098947.net`, its twin of another seed | 2026-12-03 01:06 | 0.0114 (0.0056) | 0.0077 (0.0040) |
+| `money256/c2/money/5500000.net`, the start of both, for comparison | 2026-11-17 13:02 | 0.0142 (0.0306) | 0.0116 (0.0382) |
 
 - **cubeful: `cube0c/cube0-s1/run/9279906.net`.** 256,256 relu, tesauro:
   `reference/cubeless256-5600000.net` trained cubeful for 8 hours with
