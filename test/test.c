@@ -1654,13 +1654,25 @@ static bool lockstep_count(void *ctx, const Game *g, int points,
 }
 
 /* Trains a net on games of S slots until the wanted game ends. */
+static bool lockstep_clamp; /* the next lockstep_train clamps */
+
+/* The net every lockstep test starts from. To clamp, it values every
+ * position at 5 to start with, past any bound, as test_clamp_target's. */
+static Net *lockstep_net(Rules rules, const NetShape *shape) {
+    Net *n = net_new(4, rules, shape);
+    if (lockstep_clamp)
+        *n->bias_out = 5;
+    return n;
+}
+
 static Net *lockstep_train(Rules rules, const NetShape *shape,
                            const NetTraining *cfg, Backup backup, int slots,
                            int threads, long games, const Bearoff *b,
                            BearoffTraining how, LockstepCount *c) {
-    Net *n = net_new(4, rules, shape);
+    Net *n = lockstep_net(rules, shape);
     Trainer *t = trainer_new(n, threads, cfg);
     t->backup = backup;
+    t->clamp = lockstep_clamp;
     trainer_use_bearoff(t, b, how);
     Lockstep *l = lockstep_new(t, rules, slots, 9);
     *c = (LockstepCount){.wanted = games, .net = n};
@@ -1685,13 +1697,15 @@ static void test_lockstep(void) {
     char err[256];
     Bearoff *db = bearoff_build(CUBEFUL, 6, 6, 2, err, sizeof err);
     CHECK(db != NULL);
-    for (int k = 0; k < 6; k++) {
+    for (int k = 0; k < 7; k++) {
         Rules rules = (Rules[]){CUBELESS, CUBEFUL, JACOBY, DMP, CUBEFUL,
-                                CUBEFUL}[k];
+                                CUBEFUL, JACOBY}[k];
         Backup backup = (Backup[]){BACKUP_BELLMAN, BACKUP_SEXTET,
                                    BACKUP_SAMPLED, BACKUP_SEXTET,
-                                   BACKUP_SAMPLED, BACKUP_BELLMAN}[k];
+                                   BACKUP_SAMPLED, BACKUP_BELLMAN,
+                                   BACKUP_SAMPLED}[k];
         const NetTraining *cfg = k == 1 ? &adam : &sgd;
+        lockstep_clamp = k == 6; /* the last clamps its targets */
         const Bearoff *b = k >= 4 ? db : NULL;
         BearoffTraining how = k == 4 ? BEAROFF_TRAINING_BACKUP
                               : k == 5 ? BEAROFF_TRAINING_STOP
@@ -1699,9 +1713,10 @@ static void test_lockstep(void) {
         long games = k == 5 ? 40 : 6;
 
         /* trainer_ply, as train ran before the lockstep. */
-        Net *want = net_new(4, rules, &shape);
+        Net *want = lockstep_net(rules, &shape);
         Trainer *t = trainer_new(want, 2, cfg);
         t->backup = backup;
+        t->clamp = lockstep_clamp;
         trainer_use_bearoff(t, b, how);
         Rng r = rng_seed(9);
         Game g;
@@ -1714,7 +1729,10 @@ static void test_lockstep(void) {
             }
         }
         trainer_flush(t);
+        long clamped = t->clamped;
         trainer_free(t);
+        if (k == 6)
+            CHECK(clamped > 0);
 
         LockstepCount c;
         Net *one = lockstep_train(rules, &shape, cfg, backup, 1, 3, games, b,
@@ -1739,6 +1757,7 @@ static void test_lockstep(void) {
         net_free(m);
         net_free(z);
     }
+    lockstep_clamp = false;
     bearoff_free(db);
 
     /* A hard stop: stopped at game N, the weights are those as game N

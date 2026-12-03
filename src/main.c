@@ -100,6 +100,10 @@ static const char HELP_NET[] =
     "set clamp on|off               clamp each TD target to what the rules\n"
     "                               can be worth, 3 or 1 under dmp (default\n"
     "                               off)\n"
+    ;
+
+/* The training settings, its own literal for the same reason. */
+static const char HELP_TRAIN[] =
     "set optimizer <name>           sgd (default), momentum or adam\n"
     "set batch <n>                  updates averaged into each step (default 1)\n"
     "set momentum <m>               the momentum optimizer's (default 0.9)\n"
@@ -2397,6 +2401,7 @@ static const char *run(Session *s, char *line) {
     if (strcmp(cmd, "help") == 0) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
+        fputs(HELP_TRAIN, stdout);
         fputs(HELP_BENCH, stdout);
         fputs(HELP_BEAROFF, stdout);
         return NULL;
@@ -2726,6 +2731,7 @@ int main(int argc, char **argv) {
     if (argc > 1 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
+        fputs(HELP_TRAIN, stdout);
         fputs(HELP_BENCH, stdout);
         fputs(HELP_BEAROFF, stdout);
         goto done;

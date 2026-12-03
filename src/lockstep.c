@@ -366,7 +366,8 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         }
         float target;
         CubeAction action = cube_action(s->hold, 2 * s->owned, &target);
-        trainer_check_finite(t, update(l, &s->g.state, target, false));
+        trainer_check_finite(t, update(l, &s->g.state,
+                                       trained_target(t, target), false));
         (*plies)++;
         if (action == CUBE_DROPPED) {
             int points = game_drop(&s->g);
@@ -419,7 +420,8 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         const uint16_t *sidx = idx + s->idx_at;
         float target = net_backup_index(s->roll_start, sidx, values,
                                         s->rolls, s->nrolls);
-        float delta = update(l, &s->g.state, target, s == first);
+        float delta = update(l, &s->g.state, trained_target(t, target),
+                             s == first);
         trainer_check_finite(t, delta);
         if (s->cube_at == -1)
             (*plies)++;
