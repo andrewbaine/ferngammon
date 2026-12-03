@@ -37,4 +37,9 @@ void gpu_values(Gpu *g, const GameState *states, int count, float *values);
 /* The device's name, as "NVIDIA L4". */
 const char *gpu_name(const Gpu *g);
 
+#include "gpu_dev.h"
+
+/* Where the device's time has gone (gpu_dev.h). */
+GpuTimes gpu_times(const Gpu *g);
+
 #endif

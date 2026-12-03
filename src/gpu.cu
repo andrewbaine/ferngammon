@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 extern "C" {
 #include "gpu_dev.h"
@@ -49,8 +50,15 @@ struct GpuDev {
     float *act[2]; /* ping-pong activations, GPU_CHUNK by the widest */
     float *values;
     cublasHandle_t blas;
+    GpuTimes times;
     char name[256];
 };
+
+static double now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
 
 /* A device that fails mid-run cannot be worked around. */
 static void die(const char *what, const char *why) {
@@ -267,17 +275,25 @@ extern "C" void gpu_dev_free(GpuDev *d) {
 }
 
 extern "C" void gpu_dev_upload(GpuDev *d, const float *blob, int wins) {
+    double start = now();
     d->wins = wins;
     CUDA(cudaMemcpy(d->blob, blob, d->l.nfloats * sizeof(float),
                     cudaMemcpyHostToDevice));
+    d->times.upload += now() - start;
+}
+
+extern "C" GpuTimes gpu_dev_times(const GpuDev *d) {
+    return d->times;
 }
 
 /* One chunk of at most GPU_CHUNK positions. */
 static void chunk(GpuDev *d, const GameState *states, int count,
                   float *values) {
     const GpuLayout *l = &d->l;
+    double t0 = now();
     CUDA(cudaMemcpy(d->states, states, (size_t)count * sizeof(GameState),
                     cudaMemcpyHostToDevice));
+    double t1 = now();
     input_layer<<<count, INPUT_THREADS>>>(d->states, count,
                                           d->blob + l->table,
                                           d->blob + l->bias[0], l->width[0],
@@ -305,8 +321,16 @@ static void chunk(GpuDev *d, const GameState *states, int count,
         d->states, count, d->act[cur], l->width[l->layers - 1],
         d->blob + l->output, d->blob + l->bias_out, d->wins, d->values);
     CUDA(cudaGetLastError());
+    CUDA(cudaDeviceSynchronize());
+    double t2 = now();
     CUDA(cudaMemcpy(values, d->values, (size_t)count * sizeof(float),
                     cudaMemcpyDeviceToHost));
+    double t3 = now();
+    d->times.to_device += t1 - t0;
+    d->times.kernels += t2 - t1;
+    d->times.to_host += t3 - t2;
+    d->times.batches++;
+    d->times.positions += count;
 }
 
 extern "C" void gpu_dev_values(GpuDev *d, const GameState *states, int count,

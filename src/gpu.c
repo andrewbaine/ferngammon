@@ -67,3 +67,7 @@ void gpu_values(Gpu *g, const GameState *states, int count, float *values) {
 const char *gpu_name(const Gpu *g) {
     return gpu_dev_name(g->dev);
 }
+
+GpuTimes gpu_times(const Gpu *g) {
+    return gpu_dev_times(g->dev);
+}

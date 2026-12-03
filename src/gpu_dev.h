@@ -34,4 +34,13 @@ void gpu_dev_values(GpuDev *d, const GameState *states, int count,
                     float *values);
 const char *gpu_dev_name(const GpuDev *d);
 
+/* Seconds spent since the device was made: copying weights up, states up,
+ * running the kernels, and values back; and the batches and positions. */
+typedef struct {
+    double upload, to_device, kernels, to_host;
+    long batches, positions;
+} GpuTimes;
+
+GpuTimes gpu_dev_times(const GpuDev *d);
+
 #endif

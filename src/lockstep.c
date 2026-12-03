@@ -1,7 +1,10 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "lockstep.h"
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "bearoff.h"
 #include "gpu.h"
@@ -66,9 +69,20 @@ struct Lockstep {
     size_t values_cap;
     GameState *cube_states; /* two a slot */
     float *cube_values;
+    LockstepTimes times;
     Gpu *gpu;       /* NULL to evaluate on the trainer's pool */
     bool stale;     /* the weights moved since they were copied to gpu */
 };
+
+static double now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
+LockstepTimes lockstep_times(const Lockstep *l) {
+    return l->times;
+}
 
 void lockstep_use_gpu(Lockstep *l, Gpu *g) {
     l->gpu = g;
@@ -242,6 +256,10 @@ static bool ended(Lockstep *l, Slot *s, int points, bool covered,
 bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
     Trainer *t = l->t;
     bool cube = rules_has_cube(l->rules);
+    LockstepTimes *tm = &l->times;
+    double clock = now(), lap;
+#define LAP(field) (lap = now(), tm->field += lap - clock, clock = lap)
+    tm->steps++;
 
     /* 1. The cube, every slot's that may double in one batch. */
     int ncube = 0;
@@ -266,6 +284,7 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         gpu_eval(l, l->cube_states, ncube, l->cube_values);
     else if (ncube > 0)
         net_pool_eval(t->pool, l->cube_states, ncube, l->cube_values);
+    LAP(cube_eval);
 
     /* 2. The cube's updates and actions, in slot order. */
     for (int i = 0; cube && i < l->nslots; i++) {
@@ -291,13 +310,18 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         }
     }
 
+    LAP(cube_update);
+
     /* 3 and 4. The rolls, expanded across the threads, then every
      * successor through the net, on the weights after the cube's updates. */
     if (l->nslots == 1)
         expand_slice(l, 0, 1); /* not worth waking the pool for */
     else
         net_pool_run(t->pool, expand_slice, l);
+    LAP(expand);
     size_t count = gather_slots(l);
+    tm->states += (long)count;
+    LAP(gather);
     GameState *states = l->states.p;
     /* The first slot to update does so with the weights the batch was made
      * on, so its forward pass is made with the batch. */
@@ -314,6 +338,7 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
     }
     if (count > 0)
         bearoff_values(t->bearoff, states, (int)count, l->values);
+    LAP(eval);
 
     /* 5. Each ply's update, then its play, in slot order. */
     const uint16_t *idx = l->idx.p;
@@ -344,5 +369,7 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
             !ended(l, s, 0, true, end, ctx))
             return false;
     }
+    LAP(update);
+#undef LAP
     return true;
 }

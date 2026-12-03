@@ -59,6 +59,16 @@ typedef bool LockstepEnd(void *ctx, const Game *g, int points, bool covered);
  * one a slot that decided or played, are added to *plies. */
 bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies);
 
+/* Where a lockstep's time has gone since it was made, in seconds: the
+ * cube's evaluation and updates, the expansions, gathering them into one
+ * batch, evaluating it, and the plies' updates and plays. */
+typedef struct {
+    double cube_eval, cube_update, expand, gather, eval, update;
+    long steps, states; /* steps taken, successors evaluated */
+} LockstepTimes;
+
+LockstepTimes lockstep_times(const Lockstep *l);
+
 struct Gpu;
 
 /* Evaluates the step's batches on g instead of the trainer's pool, or on

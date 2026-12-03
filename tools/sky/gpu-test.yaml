@@ -21,7 +21,7 @@ workdir: .
 
 envs:
   HIDDEN: "512,512,256,256"
-  SLOTS: "1 64 256 1024 4096"
+  SLOTS: "256 1024 4096"
 
 setup: |
   set -e
@@ -37,11 +37,11 @@ run: |
   make CUDA=1 test 2>&1 | grep -E 'test_gpu|checks|passed|ok$'
   for backup in sampled sextet bellman; do
       printf 'set hidden %s\nset seed 1\nset backup %s\nset slots 64\nbench %s 4000\n' \
-          "$HIDDEN" "$backup" "$cpus" | ./build/fern | tail -1
+          "$HIDDEN" "$backup" "$cpus" | ./build/fern | tail -2
       for s in $SLOTS; do
           printf 'set hidden %s\nset seed 1\nset backup %s\nset slots %s\nset gpu on\nbench %s %s\n' \
               "$HIDDEN" "$backup" "$s" "$cpus" "$((s * 8 > 4000 ? s * 8 : 4000))" |
-              ./build/fern | tail -1
+              ./build/fern | tail -3
       done
   done
   echo "== done"

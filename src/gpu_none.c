@@ -37,3 +37,8 @@ const char *gpu_dev_name(const GpuDev *d) {
     (void)d;
     return "none";
 }
+
+GpuTimes gpu_dev_times(const GpuDev *d) {
+    (void)d;
+    return (GpuTimes){0};
+}

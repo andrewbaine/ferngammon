@@ -485,6 +485,8 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     while (done < plies && !stopping)
         lockstep_step(l, bench_game_ended, &games, &done);
     double secs = now() - start;
+    LockstepTimes tm = lockstep_times(l);
+    GpuTimes gt = gpu != NULL ? gpu_times(gpu) : (GpuTimes){0};
     lockstep_free(l);
     gpu_free(gpu);
 
@@ -498,6 +500,20 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
              rules_name(rules), backup_name(s->backup), s->slots,
              s->gpu ? " on the gpu" : "", threads,
              secs * 1e6 / (double)done, (double)done / secs, games);
+    /* Where the time went, in microseconds a ply. */
+    double per = 1e6 / (double)(done > 0 ? done : 1);
+    log_line(stdout, "bench: us/ply cube eval %.1f update %.1f, expand %.1f, "
+             "gather %.1f, eval %.1f, update %.1f; %.0f states/step",
+             tm.cube_eval * per, tm.cube_update * per, tm.expand * per,
+             tm.gather * per, tm.eval * per, tm.update * per,
+             (double)tm.states / (double)(tm.steps > 0 ? tm.steps : 1));
+    if (s->gpu)
+        log_line(stdout, "bench: gpu us/ply weights %.1f, states %.1f, "
+                 "kernels %.1f, values %.1f; %ld batches, %.0f ns/position "
+                 "in kernels",
+                 gt.upload * per, gt.to_device * per, gt.kernels * per,
+                 gt.to_host * per, gt.batches,
+                 gt.kernels * 1e9 / (double)(gt.positions ? gt.positions : 1));
     trainer_free(t);
     net_free(net);
     return NULL;
