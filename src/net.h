@@ -443,6 +443,10 @@ float trainer_update_root(Trainer *t, const GameState *root, float target);
  * clamps, and counted in t->clamped if that moved it. */
 float trained_target(Trainer *t, float target);
 
+/* Counts an update made elsewhere, as by a GPU, in the trainer's figures:
+ * its delta and its step, as trainer_update keeps them. */
+void trainer_note(Trainer *t, float delta, float step);
+
 /* Stops the program with the last updates' figures if delta is not
  * finite: a diverged net must not overwrite anything worth keeping. */
 void trainer_check_finite(const Trainer *t, float delta);

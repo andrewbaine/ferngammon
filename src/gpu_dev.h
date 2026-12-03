@@ -17,7 +17,7 @@ enum { GPU_WINS_COUNT, GPU_WINS_SINGLE, GPU_WINS_SINGLE_CENTERED };
 /* A net as the device needs it: its shape, and where each part lies in its
  * blob, in floats. act is an Activation. */
 typedef struct {
-    int layers;
+    int layers, rows; /* hidden layers; input rows, the cube's included */
     int width[GPU_MAX_LAYERS];
     int act[GPU_MAX_LAYERS];
     size_t nfloats, table, bias[GPU_MAX_LAYERS], weight[GPU_MAX_LAYERS],
@@ -34,11 +34,39 @@ void gpu_dev_values(GpuDev *d, const GameState *states, int count,
                     float *values);
 const char *gpu_dev_name(const GpuDev *d);
 
+/* The learner (gpu.h): an optimizer step from a batch's mean gradient, as
+ * net.h's trainer_step takes one. optimizer is an Optimizer; end[k] is
+ * where weight layer k's floats end in the blob and rate[k] its rate, for
+ * k up to layers, the output being layer layers. */
+typedef struct {
+    int optimizer, batch;
+    float rate[GPU_MAX_LAYERS + 1];
+    size_t end[GPU_MAX_LAYERS + 1];
+    float momentum, beta1, beta2, epsilon, weight_decay;
+} GpuLearn;
+
+/* Readies the device to learn, with moments at zero. False with err set if
+ * it has not the memory. */
+bool gpu_dev_learn_setup(GpuDev *d, const GpuLearn *cfg, char *err,
+                         size_t size);
+
+/* One step from n states and their targets, n at most cfg->batch: the
+ * gradient of each at the weights as they are, averaged, then the
+ * optimizer's step. fix1 and fix2 are Adam's corrections for this step.
+ * before gets each V(s) before the step and after each after it. The
+ * states must not end the game. */
+void gpu_dev_learn_step(GpuDev *d, const GameState *states,
+                        const float *targets, int n, float fix1, float fix2,
+                        float *before, float *after);
+
+/* Copies the device's weights into blob. */
+void gpu_dev_download(GpuDev *d, float *blob);
+
 /* Seconds spent since the device was made: copying weights up, states up,
  * running the kernels, and values back; and the batches and positions. */
 typedef struct {
-    double upload, to_device, kernels, to_host;
-    long batches, positions;
+    double upload, to_device, kernels, to_host, learn;
+    long batches, positions, steps;
 } GpuTimes;
 
 GpuTimes gpu_dev_times(const GpuDev *d);

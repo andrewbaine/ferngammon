@@ -42,4 +42,21 @@ const char *gpu_name(const Gpu *g);
 /* Where the device's time has gone (gpu_dev.h). */
 GpuTimes gpu_times(const Gpu *g);
 
+/* The learner. From gpu_learn on, the device's weights are the net's: it
+ * takes the optimizer's steps itself, as net.h's trainer takes them with
+ * a batch, the gradients of a batch at the weights of its start averaged
+ * into one step, and gpu_upload must not be called again. gpu_download
+ * copies them back, as before a checkpoint. False with err set if the
+ * device has not the memory for batches of cfg->batch. */
+bool gpu_learn(Gpu *g, const Net *n, const NetTraining *cfg, char *err,
+               size_t size);
+
+/* One step from n updates, n at most the batch: states and their targets.
+ * before gets each V(s) before the step and after each after it, from
+ * which the trainer's statistics are made. */
+void gpu_learn_step(Gpu *g, const GameState *states, const float *targets,
+                    int n, float *before, float *after);
+
+void gpu_download(Gpu *g, Net *n);
+
 #endif

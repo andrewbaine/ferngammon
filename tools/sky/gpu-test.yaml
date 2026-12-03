@@ -5,17 +5,20 @@
 #
 #   sky launch -y -c fern-gpu-test --down -i 15 tools/sky/gpu-test.yaml
 #
-# It takes the first of these with capacity, in any region; --instance-type
-# picks one.
+# It takes the first of these with capacity in us-east-1 or us-east-2, on
+# demand or spot; us-west-2 has no default VPC for SkyPilot to use.
+# --instance-type picks one.
 name: fern-gpu-test
 
 resources:
-  infra: aws
-  use_spot: false
   any_of:
-    - instance_type: g6.4xlarge
-    - instance_type: g5.4xlarge
-    - instance_type: g6e.4xlarge
+    - {infra: aws/us-east-1, instance_type: g6.4xlarge, use_spot: false}
+    - {infra: aws/us-east-2, instance_type: g6.4xlarge, use_spot: false}
+    - {infra: aws/us-east-1, instance_type: g6.4xlarge, use_spot: true}
+    - {infra: aws/us-east-2, instance_type: g6.4xlarge, use_spot: true}
+    - {infra: aws/us-east-1, instance_type: g5.4xlarge, use_spot: true}
+    - {infra: aws/us-east-2, instance_type: g5.4xlarge, use_spot: true}
+    - {infra: aws/us-east-1, instance_type: g6e.4xlarge, use_spot: true}
 
 workdir: .
 
@@ -42,6 +45,13 @@ run: |
           printf 'set hidden %s\nset seed 1\nset backup %s\nset slots %s\nset gpu on\nbench %s %s\n' \
               "$HIDDEN" "$backup" "$s" "$cpus" "$((s * 8 > 4000 ? s * 8 : 4000))" |
               ./build/fern | tail -3
+      done
+  done
+  echo "== the learner on the gpu, adam, by batch"
+  for backup in sampled bellman; do
+      for b in 256 1024 4096; do
+          printf 'set hidden %s\nset seed 1\nset backup %s\nset slots 4096\nset gpu learn\nset optimizer adam\nset batch %s\nset alpha 0.0001\nbench %s 40000\n' \
+              "$HIDDEN" "$backup" "$b" "$cpus" | ./build/fern | tail -3
       done
   done
   echo "== done"

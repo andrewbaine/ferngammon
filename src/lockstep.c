@@ -72,6 +72,10 @@ struct Lockstep {
     LockstepTimes times;
     Gpu *gpu;       /* NULL to evaluate on the trainer's pool */
     bool stale;     /* the weights moved since they were copied to gpu */
+    bool learn;     /* gpu holds the weights and learns */
+    int pending, batch;
+    GameState *pend_states;
+    float *pend_targets, *before, *after;
 };
 
 static double now(void) {
@@ -89,7 +93,25 @@ void lockstep_use_gpu(Lockstep *l, Gpu *g) {
     l->stale = true;
 }
 
-/* A batch on the GPU, with the weights copied over first if they moved. */
+void lockstep_use_gpu_learner(Lockstep *l, Gpu *g) {
+    lockstep_use_gpu(l, g);
+    l->learn = true;
+    l->stale = false;
+    l->batch = l->t->cfg.batch;
+    size_t b = (size_t)l->batch;
+    l->pend_states = aligned_alloc(32, b * sizeof(GameState));
+    l->pend_targets = malloc(b * sizeof(float));
+    l->before = malloc(b * sizeof(float));
+    l->after = malloc(b * sizeof(float));
+    if (l->pend_states == NULL || l->pend_targets == NULL ||
+        l->before == NULL || l->after == NULL) {
+        log_line(stderr, "out of memory");
+        abort();
+    }
+}
+
+/* A batch on the GPU, with the weights copied over first if they moved:
+ * never, when it holds them. */
 static void gpu_eval(Lockstep *l, const GameState *states, int n,
                      float *values) {
     if (l->stale)
@@ -98,9 +120,52 @@ static void gpu_eval(Lockstep *l, const GameState *states, int n,
     gpu_values(l->gpu, states, n, values);
 }
 
-/* trainer_update, noting that the weights may have moved. */
+/* The GPU's step from the pending updates, and their statistics as the
+ * trainer keeps them: each delta, and the batch's step, how far the V(s)
+ * moved toward their targets over their errors squared. */
+static void learn_step(Lockstep *l) {
+    int n = l->pending;
+    if (n == 0)
+        return;
+    gpu_learn_step(l->gpu, l->pend_states, l->pend_targets, n, l->before,
+                   l->after);
+    double toward = 0, sq = 0;
+    for (int i = 0; i < n; i++) {
+        double d = (double)l->pend_targets[i] - l->before[i];
+        toward += ((double)l->after[i] - l->before[i]) * d;
+        sq += d * d;
+    }
+    float step = sq > 0 ? (float)(toward / sq) : 0;
+    for (int i = 0; i < n; i++) {
+        float delta = l->pend_targets[i] - l->before[i];
+        trainer_note(l->t, delta, step);
+        trainer_check_finite(l->t, delta);
+        trainer_check_finite(l->t, l->after[i]);
+    }
+    l->pending = 0;
+}
+
+void lockstep_sync(Lockstep *l) {
+    if (!l->learn) {
+        trainer_flush(l->t);
+        return;
+    }
+    learn_step(l);
+    gpu_download(l->gpu, l->t->net);
+}
+
+/* An update of s toward target: through the trainer, noting that the
+ * weights may have moved, or kept for the GPU's next step. Returns delta
+ * for the trainer, 0 for the GPU, whose deltas are checked as it steps. */
 static float update(Lockstep *l, const GameState *s, float target,
                     bool root) {
+    if (l->learn) {
+        l->pend_states[l->pending] = *s;
+        l->pend_targets[l->pending] = target;
+        if (++l->pending == l->batch)
+            learn_step(l);
+        return 0;
+    }
     l->stale = true;
     return root ? trainer_update_root(l->t, s, target)
                 : trainer_update(l->t, s, target);
@@ -154,6 +219,10 @@ void lockstep_free(Lockstep *l) {
     free(l->values);
     free(l->cube_states);
     free(l->cube_values);
+    free(l->pend_states);
+    free(l->pend_targets);
+    free(l->before);
+    free(l->after);
     free(l);
 }
 

@@ -1706,6 +1706,10 @@ float trainer_update(Trainer *t, const GameState *s, float target) {
     return update(t, s, target, false);
 }
 
+void trainer_note(Trainer *t, float delta, float step) {
+    trainer_record(t, delta, step);
+}
+
 void trainer_eval_root(Trainer *t, const GameState *states, int n,
                        float *values, const GameState *root) {
     pool_eval_root(t->pool, states, n, values, root, t->fwd);

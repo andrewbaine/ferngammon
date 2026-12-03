@@ -50,6 +50,15 @@ struct GpuDev {
     float *act[2]; /* ping-pong activations, GPU_CHUNK by the widest */
     float *values;
     cublasHandle_t blas;
+    /* The learner's, once gpu_dev_learn_setup has run. */
+    bool learning;
+    GpuLearn cfg;
+    float *grad, *m1, *m2;     /* laid out as blob */
+    GameState *lstates;        /* the batch */
+    float *targets, *v, *err;  /* its targets, V(s), and (T - V) / n */
+    float *x;                  /* its dense inputs, batch by rows */
+    float *lact[GPU_MAX_LAYERS], *ld[GPU_MAX_LAYERS]; /* by layer */
+    float *ones;               /* batch ones, for column sums */
     GpuTimes times;
     char name[256];
 };
@@ -222,6 +231,116 @@ __global__ static void output_layer(const GameState *states, int count,
     }
 }
 
+
+/* ---- the learner's kernels ---- */
+
+/* The slope of the activation, from its output, as net.c's slope. */
+__device__ static float slope_of(float h, int act) {
+    switch (act) {
+    case ACT_RELU:
+        return h > 0.0f ? 1.0f : 0.0f;
+    case ACT_SIGMOID:
+        return h * (1.0f - h);
+    default:
+        return 1.0f - h * h;
+    }
+}
+
+/* One block a position: its inputs as a dense row of rows floats. */
+__global__ static void dense_inputs(const GameState *states, int count,
+                                    int rows, float *x) {
+    __shared__ int idx[GATHER_MAX];
+    __shared__ float val[GATHER_MAX];
+    __shared__ int n;
+    int p = blockIdx.x;
+    if (p >= count)
+        return;
+    float *row = x + (size_t)p * rows;
+    for (int i = threadIdx.x; i < rows; i += blockDim.x)
+        row[i] = 0.0f;
+    if (threadIdx.x == 0)
+        n = encode(&states[p], idx, val);
+    __syncthreads();
+    for (int j = threadIdx.x; j < n; j += blockDim.x)
+        row[idx[j]] = val[j];
+}
+
+/* err[p] = (target[p] - v[p]) * scale. */
+__global__ static void td_errors(const float *targets, const float *v,
+                                 int count, float scale, float *err) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p < count)
+        err[p] = (targets[p] - v[p]) * scale;
+}
+
+/* The error reaching the last layer's sums: err[p] w[o] slope(h[p][o]). */
+__global__ static void last_errors(const float *err, const float *w,
+                                   const float *h, int count, int width,
+                                   int act, float *d) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (size_t)count * width)
+        return;
+    int p = (int)(i / width), o = (int)(i % width);
+    d[i] = err[p] * w[o] * slope_of(h[i], act);
+}
+
+/* d *= slope(h), elementwise. */
+__global__ static void times_slope(float *d, const float *h, size_t n,
+                                   int act) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
+        d[i] *= slope_of(h[i], act);
+}
+
+/* *out = the sum of v, in a fixed order: one block. */
+__global__ static void sum_of(const float *v, int n, float *out) {
+    __shared__ float part[256];
+    float a = 0;
+    for (int i = threadIdx.x; i < n; i += blockDim.x)
+        a += v[i];
+    part[threadIdx.x] = a;
+    __syncthreads();
+    for (int s = blockDim.x / 2; s > 0; s /= 2) {
+        if (threadIdx.x < s)
+            part[threadIdx.x] += part[threadIdx.x + s];
+        __syncthreads();
+    }
+    if (threadIdx.x == 0)
+        *out = part[0];
+}
+
+__device__ static float flush_small(float x) {
+    return fabsf(x) < 1e-30f ? 0.0f : x;
+}
+
+/* One layer's share of the optimizer's step, as net.c's trainer_step, from
+ * a gradient that is already the batch's mean. */
+__global__ static void optimize(float *w, const float *g, float *m, float *v,
+                                size_t from, size_t to, int optimizer,
+                                float rate, float decay, float momentum,
+                                float beta1, float beta2, float epsilon,
+                                float fix1, float fix2) {
+    size_t i = from + (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= to)
+        return;
+    float gi = g[i];
+    switch (optimizer) {
+    case 0: /* sgd */
+        w[i] = w[i] * decay + rate * gi;
+        break;
+    case 1: /* momentum */
+        m[i] = flush_small(momentum * m[i] + gi);
+        w[i] = w[i] * decay + rate * m[i];
+        break;
+    default: /* adam */
+        m[i] = flush_small(beta1 * m[i] + (1 - beta1) * gi);
+        v[i] = flush_small(beta2 * v[i] + (1 - beta2) * gi * gi);
+        w[i] = w[i] * decay +
+               rate * (m[i] / fix1) / (sqrtf(v[i] / fix2) + epsilon);
+        break;
+    }
+}
+
 /* ---- the host side ---- */
 
 extern "C" GpuDev *gpu_dev_new(const GpuLayout *l, char *err, size_t size) {
@@ -271,6 +390,19 @@ extern "C" void gpu_dev_free(GpuDev *d) {
     cudaFree(d->act[0]);
     cudaFree(d->act[1]);
     cudaFree(d->values);
+    cudaFree(d->grad);
+    cudaFree(d->m1);
+    cudaFree(d->m2);
+    cudaFree(d->lstates);
+    cudaFree(d->targets);
+    cudaFree(d->v);
+    cudaFree(d->err);
+    cudaFree(d->x);
+    cudaFree(d->ones);
+    for (int k = 0; k < GPU_MAX_LAYERS; k++) {
+        cudaFree(d->lact[k]);
+        cudaFree(d->ld[k]);
+    }
     free(d);
 }
 
@@ -343,4 +475,157 @@ extern "C" void gpu_dev_values(GpuDev *d, const GameState *states, int count,
 
 extern "C" const char *gpu_dev_name(const GpuDev *d) {
     return d->name;
+}
+
+/* ---- the learner ---- */
+
+static bool alloc_zero(float **p, size_t floats) {
+    if (cudaMalloc(p, floats * sizeof(float)) != cudaSuccess)
+        return false;
+    return cudaMemset(*p, 0, floats * sizeof(float)) == cudaSuccess;
+}
+
+extern "C" bool gpu_dev_learn_setup(GpuDev *d, const GpuLearn *cfg,
+                                    char *err, size_t size) {
+    const GpuLayout *l = &d->l;
+    size_t b = (size_t)cfg->batch;
+    d->cfg = *cfg;
+    bool ok = alloc_zero(&d->grad, l->nfloats) &&
+              (cfg->optimizer == 0 || alloc_zero(&d->m1, l->nfloats)) &&
+              (cfg->optimizer != 2 || alloc_zero(&d->m2, l->nfloats)) &&
+              cudaMalloc(&d->lstates, b * sizeof(GameState)) ==
+                  cudaSuccess &&
+              alloc_zero(&d->targets, b) && alloc_zero(&d->v, b) &&
+              alloc_zero(&d->err, b) &&
+              alloc_zero(&d->x, b * (size_t)l->rows) &&
+              alloc_zero(&d->ones, b);
+    for (int k = 0; ok && k < l->layers; k++)
+        ok = alloc_zero(&d->lact[k], b * (size_t)l->width[k]) &&
+             alloc_zero(&d->ld[k], b * (size_t)l->width[k]);
+    if (!ok) {
+        snprintf(err, size, "not enough device memory on %s to learn in "
+                 "batches of %d", d->name, cfg->batch);
+        return false;
+    }
+    float *ones = (float *)malloc(b * sizeof(float));
+    for (size_t i = 0; i < b; i++)
+        ones[i] = 1.0f;
+    CUDA(cudaMemcpy(d->ones, ones, b * sizeof(float),
+                    cudaMemcpyHostToDevice));
+    free(ones);
+    d->learning = true;
+    return true;
+}
+
+/* The learner's forward pass of its n states: every layer's outputs kept,
+ * and V(s) into v. */
+static void learn_forward(GpuDev *d, int n) {
+    const GpuLayout *l = &d->l;
+    const float one = 1.0f, zero = 0.0f;
+    int threads = 256;
+    dense_inputs<<<n, 64>>>(d->lstates, n, l->rows, d->x);
+    /* act0 (n by w0) = x (n by rows) table (rows by w0), as above. */
+    BLAS(cublasSgemm(d->blas, CUBLAS_OP_N, CUBLAS_OP_N, l->width[0], n,
+                     l->rows, &one, d->blob + l->table, l->width[0], d->x,
+                     l->rows, &zero, d->lact[0], l->width[0]));
+    for (int k = 0; k < l->layers; k++) {
+        if (k > 0)
+            BLAS(cublasSgemm(d->blas, CUBLAS_OP_N, CUBLAS_OP_N, l->width[k],
+                             n, l->width[k - 1], &one,
+                             d->blob + l->weight[k], l->width[k],
+                             d->lact[k - 1], l->width[k - 1], &zero,
+                             d->lact[k], l->width[k]));
+        size_t total = (size_t)n * (size_t)l->width[k];
+        bias_activate<<<(unsigned)((total + threads - 1) / threads),
+                        threads>>>(d->lact[k], n, l->width[k],
+                                   d->blob + l->bias[k], l->act[k]);
+    }
+    int last = l->layers - 1;
+    output_layer<<<(n + OUTPUT_WARPS - 1) / OUTPUT_WARPS, OUTPUT_WARPS * 32>>>(
+        d->lstates, n, d->lact[last], l->width[last], d->blob + l->output,
+        d->blob + l->bias_out, d->wins, d->v);
+    CUDA(cudaGetLastError());
+}
+
+extern "C" void gpu_dev_learn_step(GpuDev *d, const GameState *states,
+                                   const float *targets, int n, float fix1,
+                                   float fix2, float *before, float *after) {
+    const GpuLayout *l = &d->l;
+    const GpuLearn *c = &d->cfg;
+    const float one = 1.0f, zero = 0.0f;
+    int threads = 256, last = l->layers - 1;
+    double start = now();
+    CUDA(cudaMemcpy(d->lstates, states, (size_t)n * sizeof(GameState),
+                    cudaMemcpyHostToDevice));
+    CUDA(cudaMemcpy(d->targets, targets, (size_t)n * sizeof(float),
+                    cudaMemcpyHostToDevice));
+    learn_forward(d, n);
+    CUDA(cudaMemcpy(before, d->v, (size_t)n * sizeof(float),
+                    cudaMemcpyDeviceToHost));
+
+    /* The mean gradient of delta * V: delta / n reaching the output. */
+    td_errors<<<(n + threads - 1) / threads, threads>>>(
+        d->targets, d->v, n, 1.0f / (float)n, d->err);
+    /* The output's weights and bias. h is n by w, row major: column major
+     * it is H' (w by n), and the gradient is H' err. */
+    int w = l->width[last];
+    BLAS(cublasSgemv(d->blas, CUBLAS_OP_N, w, n, &one, d->lact[last], w,
+                     d->err, 1, &zero, d->grad + l->output, 1));
+    sum_of<<<1, 256>>>(d->err, n, d->grad + l->bias_out);
+    size_t total = (size_t)n * (size_t)w;
+    last_errors<<<(unsigned)((total + threads - 1) / threads), threads>>>(
+        d->err, d->blob + l->output, d->lact[last], n, w, l->act[last],
+        d->ld[last]);
+
+    /* Each dense layer, back to the first: its weights' gradient in' d
+     * (nin by nout, as the blob), its bias's the column sums of d, and the
+     * error reaching its inputs d W', times the slope there. */
+    for (int k = last; k >= 1; k--) {
+        int nin = l->width[k - 1], nout = l->width[k];
+        BLAS(cublasSgemm(d->blas, CUBLAS_OP_N, CUBLAS_OP_T, nout, nin, n,
+                         &one, d->ld[k], nout, d->lact[k - 1], nin, &zero,
+                         d->grad + l->weight[k], nout));
+        BLAS(cublasSgemv(d->blas, CUBLAS_OP_N, nout, n, &one, d->ld[k],
+                         nout, d->ones, 1, &zero, d->grad + l->bias[k], 1));
+        BLAS(cublasSgemm(d->blas, CUBLAS_OP_T, CUBLAS_OP_N, nin, n, nout,
+                         &one, d->blob + l->weight[k], nout, d->ld[k], nout,
+                         &zero, d->ld[k - 1], nin));
+        size_t m = (size_t)n * (size_t)nin;
+        times_slope<<<(unsigned)((m + threads - 1) / threads), threads>>>(
+            d->ld[k - 1], d->lact[k - 1], m, l->act[k - 1]);
+    }
+    /* The input layer: its rows' gradient x' d, rows by w0, and its bias's
+     * the column sums of d. */
+    int w0 = l->width[0];
+    BLAS(cublasSgemm(d->blas, CUBLAS_OP_N, CUBLAS_OP_T, w0, l->rows, n, &one,
+                     d->ld[0], w0, d->x, l->rows, &zero, d->grad + l->table,
+                     w0));
+    BLAS(cublasSgemv(d->blas, CUBLAS_OP_N, w0, n, &one, d->ld[0], w0,
+                     d->ones, 1, &zero, d->grad + l->bias[0], 1));
+
+    /* The optimizer, a layer at a time at its rate. */
+    size_t from = 0;
+    for (int k = 0; k <= l->layers; k++) {
+        size_t to = c->end[k];
+        float rate = c->rate[k], decay = 1.0f - rate * c->weight_decay;
+        unsigned blocks = (unsigned)((to - from + threads - 1) / threads);
+        optimize<<<blocks, threads>>>(d->blob, d->grad, d->m1, d->m2, from,
+                                      to, c->optimizer, rate, decay,
+                                      c->momentum, c->beta1, c->beta2,
+                                      c->epsilon, fix1, fix2);
+        from = to;
+    }
+    CUDA(cudaGetLastError());
+
+    /* V(s) after the step, for the trainer's measure of it. */
+    learn_forward(d, n);
+    CUDA(cudaMemcpy(after, d->v, (size_t)n * sizeof(float),
+                    cudaMemcpyDeviceToHost));
+    d->times.learn += now() - start;
+    d->times.steps++;
+}
+
+extern "C" void gpu_dev_download(GpuDev *d, float *blob) {
+    CUDA(cudaMemcpy(blob, d->blob, d->l.nfloats * sizeof(float),
+                    cudaMemcpyDeviceToHost));
 }

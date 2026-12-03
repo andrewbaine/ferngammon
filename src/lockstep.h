@@ -78,6 +78,21 @@ struct Gpu;
  * at any thread count, and on any one kind of device, but not the CPU's. */
 void lockstep_use_gpu(Lockstep *l, struct Gpu *g);
 
+/* As lockstep_use_gpu, and g learns too: gpu_learn must have readied it
+ * with the trainer's settings. Updates are no longer made one after
+ * another through the trainer. They are kept, in slot order, and each
+ * time the trainer's batch of them is full, g takes one step from their
+ * mean gradient at the weights as they stand, as the trainer does with a
+ * batch. Their targets were made on the weights at the time, up to a
+ * batch behind. The trainer's statistics count every update. */
+void lockstep_use_gpu_learner(Lockstep *l, struct Gpu *g);
+
+/* With a GPU learner, steps a partial batch and copies the weights back
+ * into the trainer's net, so that it has learned from every update so
+ * far: before a checkpoint, and at a game's end that stops the run.
+ * Otherwise only flushes the trainer. */
+void lockstep_sync(Lockstep *l);
+
 /* The seed of slot i's dice: slot 0's is seed itself. */
 uint64_t lockstep_slot_seed(uint64_t seed, int slot);
 

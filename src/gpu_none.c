@@ -42,3 +42,29 @@ GpuTimes gpu_dev_times(const GpuDev *d) {
     (void)d;
     return (GpuTimes){0};
 }
+
+bool gpu_dev_learn_setup(GpuDev *d, const GpuLearn *cfg, char *err,
+                         size_t size) {
+    (void)d;
+    (void)cfg;
+    snprintf(err, size, "this fern was built without CUDA; make CUDA=1");
+    return false;
+}
+
+void gpu_dev_learn_step(GpuDev *d, const GameState *states,
+                        const float *targets, int n, float fix1, float fix2,
+                        float *before, float *after) {
+    (void)d;
+    (void)states;
+    (void)targets;
+    (void)n;
+    (void)fix1;
+    (void)fix2;
+    (void)before;
+    (void)after;
+}
+
+void gpu_dev_download(GpuDev *d, float *blob) {
+    (void)d;
+    (void)blob;
+}

@@ -119,7 +119,9 @@ static const char HELP_NET[] =
     "set slots <S>                  games trained in lockstep, each a ply\n"
     "                               a step, every evaluation of a step in one\n"
     "                               batch (default 1)\n"
-    "set gpu on|off                 evaluate those batches on a GPU, in a\n"
+    "set gpu off|on|learn           evaluate those batches on a GPU, and with\n"
+    "                               learn take the optimizer's steps there\n"
+    "                               too, a batch's mean gradient a step; in a\n"
     "                               fern built with make CUDA=1 (default off)\n"
     "load weights <file>            weights to start from, or to play; a run\n"
     "                               may start from a net of simpler rules, in\n"
@@ -237,7 +239,7 @@ typedef struct {
     char checkpoints[1024];
     long checkpoint_every;
     int slots; /* games trained in lockstep */
-    bool gpu;  /* their batches evaluated on a GPU */
+    int gpu;   /* a GpuUse: their batches on a GPU, and learning there */
     Net *net;
     uint64_t games; /* that trained net */
     char from[1024];    /* the checkpoint a new run started from, if any */
@@ -258,6 +260,10 @@ typedef struct {
     bool bearoff_requirement; /* a dependent net needs its database */
     BearoffTraining bearoff_training;
 } Session;
+
+/* set gpu: off, the batches evaluated on it, or that and the learner. */
+enum GpuUse { GPU_OFF, GPU_ON, GPU_LEARN };
+static const char *const GPU_USES[] = {"off", "on", "learn"};
 
 static StopFlag stopping;
 
@@ -435,6 +441,33 @@ static const char *cmd_moves(const char *id, int d1, int d2) {
     return NULL;
 }
 
+/* The session's GPU for a lockstep of t's on net, or NULL with *err set:
+ * nothing if set gpu is off. */
+static Gpu *gpu_for(const Session *s, Lockstep *l, const Net *net,
+                    const NetTraining *training, const char **err) {
+    static char why[320];
+    char e[256];
+    *err = NULL;
+    if (s->gpu == GPU_OFF)
+        return NULL;
+    Gpu *gpu = gpu_new(net, e, sizeof e);
+    if (gpu != NULL && s->gpu == GPU_LEARN &&
+        !gpu_learn(gpu, net, training, e, sizeof e)) {
+        gpu_free(gpu);
+        gpu = NULL;
+    }
+    if (gpu == NULL) {
+        snprintf(why, sizeof why, "gpu: %s", e);
+        *err = why;
+        return NULL;
+    }
+    if (s->gpu == GPU_LEARN)
+        lockstep_use_gpu_learner(l, gpu);
+    else
+        lockstep_use_gpu(l, gpu);
+    return gpu;
+}
+
 static bool bench_game_ended(void *ctx, const Game *g, int points,
                              bool covered) {
     (void)g;
@@ -465,19 +498,12 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     t->backup = s->backup;
     t->clamp = s->clamp;
     Lockstep *l = lockstep_new(t, rules, s->slots, 1);
-    Gpu *gpu = NULL;
-    if (s->gpu) {
-        static char why[320];
-        char e[256];
-        gpu = gpu_new(net, e, sizeof e);
-        if (gpu == NULL) {
-            snprintf(why, sizeof why, "gpu: %s", e);
-            lockstep_free(l);
-            trainer_free(t);
-            net_free(net);
-            return why;
-        }
-        lockstep_use_gpu(l, gpu);
+    Gpu *gpu = gpu_for(s, l, net, &training, &err);
+    if (err != NULL) {
+        lockstep_free(l);
+        trainer_free(t);
+        net_free(net);
+        return err;
     }
     long done = 0, games = 0;
 
@@ -498,7 +524,9 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     log_line(stdout, "%s, %s backup, %d slots%s, %d threads: %.1f us/ply, "
              "%.0f plies/s, %ld games",
              rules_name(rules), backup_name(s->backup), s->slots,
-             s->gpu ? " on the gpu" : "", threads,
+             s->gpu == GPU_LEARN ? " learning on the gpu"
+             : s->gpu == GPU_ON  ? " on the gpu"
+                                 : "", threads,
              secs * 1e6 / (double)done, (double)done / secs, games);
     /* Where the time went, in microseconds a ply. */
     double per = 1e6 / (double)(done > 0 ? done : 1);
@@ -507,12 +535,12 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
              tm.cube_eval * per, tm.cube_update * per, tm.expand * per,
              tm.gather * per, tm.eval * per, tm.update * per,
              (double)tm.states / (double)(tm.steps > 0 ? tm.steps : 1));
-    if (s->gpu)
+    if (s->gpu != GPU_OFF)
         log_line(stdout, "bench: gpu us/ply weights %.1f, states %.1f, "
-                 "kernels %.1f, values %.1f; %ld batches, %.0f ns/position "
-                 "in kernels",
+                 "kernels %.1f, values %.1f, learn %.1f; %ld batches, "
+                 "%ld steps, %.0f ns/position in kernels",
                  gt.upload * per, gt.to_device * per, gt.kernels * per,
-                 gt.to_host * per, gt.batches,
+                 gt.to_host * per, gt.learn * per, gt.batches, gt.steps,
                  gt.kernels * 1e9 / (double)(gt.positions ? gt.positions : 1));
     trainer_free(t);
     net_free(net);
@@ -913,8 +941,8 @@ static const char *write_config(const Session *s) {
     if (ok && s->slots != 1)
         ok = fprintf(f, ",\n  \"slots\": %d", s->slots) >= 0;
     /* The GPU rounds otherwise, so a run says if it trained on one. */
-    if (ok && s->gpu)
-        ok = fputs(",\n  \"gpu\": \"on\"", f) >= 0;
+    if (ok && s->gpu != GPU_OFF)
+        ok = fprintf(f, ",\n  \"gpu\": \"%s\"", GPU_USES[s->gpu]) >= 0;
     /* Only a run that trains with a database names one: it must have the
      * same one to resume. */
     if (ok && s->bearoff_training != BEAROFF_TRAINING_OFF)
@@ -1289,6 +1317,7 @@ static const char *cmd_resume(Session *s, const char *dir) {
 typedef struct {
     Session *s;
     Trainer *t;
+    Lockstep *l;
     Rules rules;
     long plies, drops, since, ended;
     double start;
@@ -1301,7 +1330,7 @@ typedef struct {
 static const char *train_checkpoint(TrainLoop *loop) {
     Session *s = loop->s;
     Trainer *t = loop->t;
-    trainer_flush(t);
+    lockstep_sync(loop->l);
     double secs = now() - loop->start;
     double win_rate = 0, ppg = 0;
     if (!stopping)
@@ -1397,9 +1426,11 @@ static const char *train_run(Session *s, Rules rules) {
                  s->bearoff_path, s->bearoff->checkers, s->bearoff->points,
                  bearoff_training_name(s->bearoff_training));
     char slots[48] = "";
-    if (s->slots > 1 || s->gpu)
+    if (s->slots > 1 || s->gpu != GPU_OFF)
         snprintf(slots, sizeof slots, ", %d slots%s", s->slots,
-                 s->gpu ? " on the gpu" : "");
+                 s->gpu == GPU_LEARN ? " learning on the gpu"
+                 : s->gpu == GPU_ON  ? " on the gpu"
+                                     : "");
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
              "backup %s%s, %s%s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
@@ -1409,33 +1440,28 @@ static const char *train_run(Session *s, Rules rules) {
     /* A resumed run throws different dice from a fresh one of the same seed,
      * which is what is wanted: it is a continuation, not a replay. */
     Lockstep *l = lockstep_new(t, rules, s->slots, s->seed ^ s->games);
-    Gpu *gpu = NULL;
-    if (s->gpu) {
-        static char why[320];
-        char e[256];
-        gpu = gpu_new(s->net, e, sizeof e);
-        if (gpu == NULL) {
-            snprintf(why, sizeof why, "gpu: %s", e);
-            lockstep_free(l);
-            trainer_free(t);
-            return why;
-        }
-        log_line(stdout, "gpu: %s", gpu_name(gpu));
-        lockstep_use_gpu(l, gpu);
+    Gpu *gpu = gpu_for(s, l, s->net, &training, &err);
+    if (err != NULL) {
+        lockstep_free(l);
+        trainer_free(t);
+        return err;
     }
-    TrainLoop loop = {.s = s, .t = t, .rules = rules, .start = now()};
+    if (gpu != NULL)
+        log_line(stdout, "gpu: %s", gpu_name(gpu));
+    TrainLoop loop = {.s = s, .t = t, .l = l, .rules = rules,
+                      .start = now()};
     while (loop.err == NULL && !loop.done && !stopping) {
         s->net_hashed = false;
         if (!lockstep_step(l, train_game_ended, &loop, &loop.plies))
             break;
     }
-    lockstep_free(l);
-    gpu_free(gpu);
     err = loop.err;
     /* Stopped by a signal: save what was learned, as far as it got, even
      * in a first game not yet finished. */
     if (err == NULL && stopping && !loop.done)
         err = train_checkpoint(&loop);
+    lockstep_free(l);
+    gpu_free(gpu);
     trainer_free(t);
     if (stopping && err == NULL)
         log_line(stdout, "stopped by signal at %llu games",
@@ -1696,11 +1722,15 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
             return "checkpoints path is too long";
         strcpy(s->checkpoints, value);
     } else if (strcmp(key, "gpu") == 0) {
-        if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
-            return "gpu is on or off";
-        if (strcmp(value, "on") == 0 && !gpu_built())
+        int use = -1;
+        for (int i = GPU_OFF; i <= GPU_LEARN; i++)
+            if (strcmp(value, GPU_USES[i]) == 0)
+                use = i;
+        if (use < 0)
+            return "gpu is off, on or learn";
+        if (use != GPU_OFF && !gpu_built())
             return "gpu: this fern was built without CUDA; make CUDA=1";
-        s->gpu = strcmp(value, "on") == 0;
+        s->gpu = use;
     } else if (strcmp(key, "slots") == 0) {
         if (!parse_long(value, 1, &n) || n > 1 << 16)
             return "slots is 1..65536 games";

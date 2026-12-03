@@ -1575,6 +1575,61 @@ static void test_gpu(void) {
     free(cpu);
     free(gpu);
     free(again);
+
+    /* The learner: one step on the GPU from a batch is the trainer's step
+     * from the same batch, for each optimizer, to rounding. */
+    NetShape lshape = {2, {48, 32}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    for (int o = 0; o < 3; o++) {
+        NetTraining cfg = net_training(0.01f);
+        cfg.optimizer = (Optimizer)o;
+        cfg.batch = 40;
+        cfg.weight_decay = 1e-3f;
+        cfg.alpha.rate[0] = 0.02f; /* the input layer at its own rate */
+        Net *a = net_new(30 + o, CUBEFUL, &lshape);
+        Net *b = net_new(30 + o, CUBEFUL, &lshape);
+        g = gpu_new(b, err, sizeof err);
+        CHECK(g != NULL && gpu_learn(g, b, &cfg, err, sizeof err));
+        Trainer *t = trainer_new(a, 1, &cfg);
+        GameState bs[40];
+        float targets[40], before[40], after[40];
+        Rng r = rng_seed(40 + o);
+        Game gm;
+        game_new(&gm, &r, CUBEFUL);
+        for (int i = 0; i < 40; i++) {
+            bs[i] = gm.state;
+            targets[i] = (float)rng_below(&r, 2001) / 1000.0f - 1.0f;
+            expand_roll(&gm.state, roll_index(gm.dice[0], gm.dice[1]), e);
+            int roll = roll_index(gm.dice[0], gm.dice[1]);
+            if (game_play(&gm, roll_state(e, roll, 0)) > 0)
+                game_new(&gm, &r, CUBEFUL);
+            gm.dice[0] = rng_die(&r);
+            gm.dice[1] = rng_die(&r);
+        }
+        /* Two steps, so that momentum and adam use their moments. */
+        for (int step = 0; step < 2; step++) {
+            for (int i = 0; i < 40; i++)
+                trainer_update(t, &bs[i], targets[i]);
+            gpu_learn_step(g, bs, targets, 40, before, after);
+        }
+        gpu_download(g, b);
+        double worst = 0, scale = 0;
+        for (size_t i = 0; i < a->nfloats; i++) {
+            double d = fabs((double)a->blob[i] - b->blob[i]);
+            if (d > worst)
+                worst = d;
+            if (fabs(a->blob[i]) > scale)
+                scale = fabs(a->blob[i]);
+        }
+        CHECK(worst < 1e-5 * (1 + scale));
+        for (int i = 0; i < 40; i++)
+            CHECK(fabs((double)after[i] - net_value(a, &bs[i])) < 1e-4);
+        printf("test_gpu: learner %s, worst weight %.2g\n",
+               optimizer_name(cfg.optimizer), worst);
+        trainer_free(t);
+        gpu_free(g);
+        net_free(a);
+        net_free(b);
+    }
 }
 
 /* Counts the games a lockstep ends, and stops at the last one wanted. */
