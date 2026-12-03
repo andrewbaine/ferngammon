@@ -29,3 +29,28 @@ RUNS="
 mc0-s1 801 sextet:28800
 mc0-s2 802 sextet:28800
 "
+#
+# Results, 2026-12-03 (score-hours.sh -k 5 -b mold money0
+# ../runs/bench-money/money.bm; s3://fern-runs/money0/result-bench-
+# money.txt). Every run took 8.00 training hours on one VM. Loss at score
+# ply 0 on the money benchmark, by kind, the last checkpoint of each run:
+#
+#   net               move    double  take    all
+#   money256 money    0.0125  0.0306  0.0085  0.0142
+#   mc0-s1            0.0120  0.0059  0.0110  0.0114
+#   mc0-s2            0.0126  0.0057  0.0068  0.0117
+#   mold-s1           0.0122  0.0056  0.0077  0.0114
+#   mold-s2           0.0121  0.0042  0.0026  0.0110
+#
+# mc0 less mold, mean of 5 checkpoints: +0.0002 and +0.0004, mean +0.0003.
+#
+# - Training at 0-ply fixed the cube from either start: doubles lose about
+#   0.005 against the old net's 0.031, and the whole loss falls from
+#   0.0142 to 0.0110 to 0.0117.
+# - The two starts end even. mold is a little ahead, but the benchmark is
+#   of its own line, which favours it, and the gap is about one se. mold
+#   was ahead from the first hour and mc0 closed most of the gap by 8 h.
+# - mold-s2 is the best money net. A second money benchmark from a net of
+#   another line (mc0) would settle which start is better.
+# - Takes are 66 decisions, too few to read: they swing from 0.0026 to
+#   0.0110 between seeds.
