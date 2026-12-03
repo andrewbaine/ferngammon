@@ -1,0 +1,47 @@
+# arm.yaml on a GPU VM: an L4 and 16 vCPUs, for an arm that trains with
+# set gpu on or learn (ARM_YAML in tools/sky/launch.sh). arm.sh builds
+# fern with CUDA where it finds nvidia-smi. Spot or on-demand in us-east-1
+# or us-east-2, whichever has one: on 2026-12-02 neither region had every
+# kind every time, and us-west-2 has no default VPC.
+
+name: fern-arm-gpu
+
+resources:
+  job_recovery:
+    strategy: EAGER_NEXT_REGION
+    max_restarts_on_errors: 2
+  any_of:
+    - {infra: aws/us-east-1, instance_type: g6.4xlarge}
+    - {infra: aws/us-east-2, instance_type: g6.4xlarge}
+
+workdir: .
+
+envs:
+  EXP: ""
+  RUN: ""
+  SEED: ""
+  PHASES: ""
+  HIDDEN: "256,256"
+  ALPHA: "0.003"
+  THREADS: "4"
+  ENCODING: "tesauro"
+  FROM: ""
+  FROM_RUN: ""
+  GROW: ""
+  EVERY: "10000"
+  TRAINING: ""
+  RULES: ""
+  BEAROFF: ""
+  BEAROFF_TRAINING: "off"
+  COMMIT: ""
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  # The workdir is synced without its build/; make builds fern afresh, in
+  # seconds. Scripts lose their executable bit in the sync: run them by sh.
+  sh tools/sky/arm.sh

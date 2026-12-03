@@ -36,6 +36,7 @@ envs:
   GROW: ""
   EVERY: "10000"
   HALVINGS: "3"
+  TRAINING: ""
   RULES: ""
   BEAROFF: ""
   BEAROFF_TRAINING: "off"

@@ -25,6 +25,10 @@
 #   EVERY      checkpoint-every, in games (default 10000)
 #   HALVINGS   how many times the run may halve its alpha after training
 #              diverges (default 3)
+#   TRAINING   optional: fern settings for a new run, separated by +, a
+#              space in one written =, as set=optimizer=adam+set=batch=1024:
+#              the optimizer, slots and gpu. A GPU VM builds fern with
+#              CUDA, so set gpu on or learn works there
 #   RULES      optional: dmp, cubeless, cubeful or jacoby; fern's default,
 #              cubeless, if empty
 #   BEAROFF    optional: a bearoff database in the bucket, as
@@ -67,6 +71,7 @@ BEAROFF_TRAINING=${BEAROFF_TRAINING:-off}
 HALVINGS=${HALVINGS:-3}
 FROM_RUN=${FROM_RUN:-}
 GROW=${GROW:-}
+TRAINING=${TRAINING:-}
 REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-run}/$RUN
 R=$D/run
@@ -153,7 +158,9 @@ set_backup() {
 # plies of a big net. Checkpoints do not depend on the lanes.
 lanes=8
 grep -q avx512f /proc/cpuinfo 2>/dev/null && lanes=16
-make -j"$CPUS" build/fern CFLAGS="-std=c11 -O2 -g -march=native -pthread -Wall -Wextra -Wpedantic -DNET_LANES=$lanes" > /dev/null
+cuda=
+command -v nvidia-smi > /dev/null 2>&1 && cuda=1
+PATH=/usr/local/cuda/bin:$PATH make -j"$CPUS" build/fern CUDA="$cuda" CFLAGS="-std=c11 -O2 -g -march=native -pthread -Wall -Wextra -Wpedantic -DNET_LANES=$lanes" > /dev/null
 "$FERN" --exec moves 4HPwATDgc/ABMA 3 1 | grep -q '^8/5 6/5$' ||
     { say "fern does not work here"; exit 1; }
 
@@ -191,7 +198,7 @@ if [ -n "$FROM_RUN" ]; then
 fi
 [ -f "$D/commit" ] || echo "${COMMIT:-unknown}" > "$D/commit"
 [ -f "$D/timeline.tsv" ] || printf 'elapsed\tgames\tbackup\n' > "$D/timeline.tsv"
-echo "$(stamp) $(uname -m), $CPUS cpus, $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2)" >> "$D/machines"
+echo "$(stamp) $(uname -m), $CPUS cpus, $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2)${cuda:+, $(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1)}" >> "$D/machines"
 
 # A run with no config.json never wrote its first checkpoint: start over.
 # config.json with every rate of its alpha halved, a number or a list.
@@ -266,6 +273,7 @@ while :; do
             echo "set seed $SEED"
             [ -z "$GROW" ] || echo "$GROW" | tr '+=' '\n '
             echo "set alpha $ALPHA"
+            [ -z "$TRAINING" ] || echo "$TRAINING" | tr '+=' '\n '
             echo "set backup $backup"
             echo "set episodes 1000000000"
             echo "set checkpoint-every $EVERY"
