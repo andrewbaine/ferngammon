@@ -3,7 +3,7 @@
 # finish256 found cube0 (256,256, cubeful, 9.28M games) no better on
 # bench-ref after 6 more hours by sextet or Bellman at either rate, and
 # grow256 found widening the one growth that helped. Both arms go on from
-# cube0's last net, s3://fern-runs/cube0c/cube0-s1/run/9279906.net,
+# s3://fern-runs/cube0c/cube0-s1/run/9279906.net,
 # cubeful, sextet at alpha 0.001, 8 threads on their own on-demand
 # c7i.2xlarge, for 8 training hours:
 #

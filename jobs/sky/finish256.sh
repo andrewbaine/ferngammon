@@ -4,8 +4,8 @@
 # too high (a lower alpha would help), or 256,256 has no more room (neither
 # helps, and the next step is a bigger net).
 #
-# Every arm goes on from cube0's last net, s3://fern-runs/cube0c/cube0-s1/
-# run/9279906.net (256,256 relu tesauro, cubeful, 9.28M games), cubeful, 8
+# Every arm goes on from s3://fern-runs/cube0c/cube0-s1/run/9279906.net,
+# cube0's checkpoint at 8 hours (256,256 relu tesauro, cubeful), cubeful, 8
 # threads on its own on-demand c7i.2xlarge, for 6 training hours:
 #
 #   ctl   sextet  at 0.001: cube0 as it was, the control
