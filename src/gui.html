@@ -16,6 +16,8 @@
   #out { flex: 1; overflow-y: auto; padding: 8px 10px 0; white-space: pre-wrap;
          word-break: break-word; }
   #out .cmd { color: #8fd18f; }
+  #out .tutor { color: #ffd166; font-weight: bold; }
+  #status.tutor { color: #ffd166; }
   #line { display: flex; padding: 4px 10px 8px; }
   #prompt { white-space: pre; color: #8fd18f; }
   #input { flex: 1; background: transparent; border: 0; outline: 0;
@@ -252,7 +254,9 @@ function statusLine(board) {
   } else if (board.score) {
     what = "no game";
   }
-  document.getElementById("status").textContent =
+  const status = document.getElementById("status");
+  status.className = told ? "tutor" : "";
+  status.textContent = told ||
       parts.join("      ") + (what ? "      — " + what : "");
 }
 
@@ -369,14 +373,23 @@ const promptEl = document.getElementById("prompt");
 const typed = [];
 let place = 0;
 
+// The tutor's last word, shown over the board until the next command.
+let told = "";
+
 function print(text, cls) {
   if (!text) return;
   // The terminal's colours mean nothing here.
   text = text.replace(/\x1b\[[0-9;]*m/g, "");
-  const span = document.createElement("span");
-  if (cls) span.className = cls;
-  span.textContent = text;
-  out.appendChild(span);
+  // The tutor's lines stand out, and the last one goes over the board.
+  const lines = text.split(/(?<=\n)/);
+  for (const line of lines) {
+    const tutor = !cls && line.startsWith("Tutor");
+    if (tutor) told = line.trim();
+    const span = document.createElement("span");
+    if (cls || tutor) span.className = cls || "tutor";
+    span.textContent = line;
+    out.appendChild(span);
+  }
   out.scrollTop = out.scrollHeight;
 }
 
@@ -385,6 +398,7 @@ function print(text, cls) {
 let queue = Promise.resolve();
 
 async function run(line) {
+  told = "";
   print(promptEl.textContent + line + "\n", "cmd");
   let r;
   try {

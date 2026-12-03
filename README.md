@@ -107,6 +107,20 @@ before the roll it gives the cube decision. Both are at 0-ply, the net's
 values of the positions each choice leads to, and labelled so as gnubg
 labels the same thing.
 
+`set tutor <threshold>` tells you, the moment you choose, of every choice
+that loses that much equity or more by the loaded net: your play, double
+or no double, take or drop. It says what the choice lost and what was
+best, as in `Tutor (blunder): 13/9 8/7 loses 0.124; the best play was
+13/9 24/23.`, and the game goes on. The threshold is a loss, from 0.001
+to 3, or a level: `blunder` 0.08, `bad` 0.04 or `doubtful` 0.02, each
+half the one above. A told choice is named by the worst level it reaches.
+`set tutor off` (the default) stops it, and `show tutor` says how it is
+set. Losses are the net's at 0-ply, the same as `hint` shows, so the
+tutor is only as good as the net: without one fitting the game's rules it
+says nothing. gnubg's tutor warns before a play and asks to confirm it;
+fern's tells after, and does not stop the game. In the browser (`gui`)
+the tutor's line also goes over the board until the next command.
+
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
 `bearoff build <C> <P> <file>` solves a bearoff database under the

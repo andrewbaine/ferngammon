@@ -4,7 +4,8 @@
  * tells and draws it. The computer is the loaded net, or without one a random
  * mover that never doubles and always takes. gnubg's player 0 is O, at the
  * top, and player 1 is X; by default the computer is O and X is at the
- * keyboard. */
+ * keyboard. With set tutor, a human's choice that loses as much as a
+ * threshold by the net is told as soon as it is made. */
 #ifndef FERN_TABLE_H
 #define FERN_TABLE_H
 
@@ -53,7 +54,7 @@ void table_new_game(Table *t, Rules rules, bool session);
 
 /* Runs a command of the game, given as words: roll, move or a bare play,
  * double, take, drop and their synonyms, play, hint, end game, and the
- * table's set and show subcommands. Returns NULL, a message for a command
+ * table's set and show subcommands, set tutor and show tutor among them. Returns NULL, a message for a command
  * refused, or TABLE_UNKNOWN for anything else. */
 const char *table_command(Table *t, char **words, int n);
 

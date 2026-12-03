@@ -48,6 +48,7 @@ struct Table {
     Expansion *e;
     TableBoard board;  /* boards go here instead of out, when set */
     void *board_ctx;
+    double tutor;      /* tell of a human's choice losing this much; <0 off */
     char msg[160];     /* a refusal that needs a name in it */
 };
 
@@ -374,17 +375,24 @@ static void offer(Table *t) {
     draw(t);
 }
 
-static void take(Table *t) {
+static void tutor_take(Table *t, bool takes);
+
+/* The side not on roll takes; a human's take is told to the tutor. */
+static void take(Table *t, bool human) {
     say(t, "%s accepts the cube at %d.", t->name[!t->g.state.turn],
         2 << t->g.state.cube_turns);
+    if (human)
+        tutor_take(t, true);
     game_double(&t->g);
     t->phase = ON_ROLL;
 }
 
-static void drop(Table *t) {
+static void drop(Table *t, bool human) {
     int points = 1 << t->g.state.cube_turns;
     say(t, "%s refuses the cube and gives up %d point%s.",
         t->name[!t->g.state.turn], points, plural(points));
+    if (human)
+        tutor_take(t, false);
     game_drop(&t->g);
     finish(t, 1);
 }
@@ -442,9 +450,9 @@ static void advance(Table *t) {
                 return;
             Player p = computer_player(t);
             if (p.take == NULL || p.take(&t->g, p.ctx))
-                take(t);
+                take(t, false);
             else
-                drop(t);
+                drop(t, false);
             continue;
         }
 
@@ -489,6 +497,7 @@ Table *table_new(FILE *out, bool colour, const StopFlag *stop,
     if (strcmp(t->name[P1], t->name[P2]) == 0)
         snprintf(t->name[P1], sizeof t->name[P1], "you");
     t->human[P1] = true;
+    t->tutor = -1;
     t->e = expansion_new();
     table_seed(t, 0);
     return t;
@@ -633,6 +642,128 @@ static int find_player(const Table *t, const char *word) {
     return -1;
 }
 
+/* Each play's equity for the side on roll, by the net at 0-ply: t->e must
+ * hold the roll's plays. The caller frees it. */
+static float *play_equities(const Table *t, int roll) {
+    int n = roll_plays(t->e, roll);
+    float *eq = malloc((size_t)n * sizeof *eq);
+    if (eq == NULL)
+        abort();
+    for (int i = 0; i < n; i++) {
+        float v;
+        net_values_exact(t->net, t->np->bearoff, roll_state(t->e, roll, i),
+                         1, &v);
+        eq[i] = -v;
+    }
+    return eq;
+}
+
+/* ---- the tutor ---- */
+
+/* The named levels of set tutor: a blunder is the usual 0.08, and each
+ * level below is half the one above. */
+static const struct {
+    const char *name;
+    double loss;
+} TUTOR_LEVEL[] = {{"blunder", 0.08}, {"bad", 0.04}, {"doubtful", 0.02}};
+
+/* Losses are compared as they are written, to the thousandth, so that a
+ * loss shown as 0.080 is told at a threshold of 0.08. */
+static long thousandths(double x) {
+    return (long)(x * 1000 + (x < 0 ? -0.5 : 0.5));
+}
+
+/* Tells of a human's choice that lost at least the tutor's threshold: what
+ * it was, what it lost, and what was best. The net must fit the rules. */
+static void tutor_tell(const Table *t, double loss, const char *mine,
+                       const char *what, const char *best) {
+    long lost = thousandths(loss);
+    if (t->tutor < 0 || lost <= 0 || lost < thousandths(t->tutor))
+        return;
+    const char *level = NULL;
+    for (size_t i = 0; i < sizeof TUTOR_LEVEL / sizeof *TUTOR_LEVEL; i++)
+        if (level == NULL && lost >= thousandths(TUTOR_LEVEL[i].loss))
+            level = TUTOR_LEVEL[i].name;
+    const char *on = t->colour ? "\033[1;33m" : "", *off = plain(t);
+    if (level != NULL)
+        say(t, "%sTutor (%s): %s loses %.3f; the best %s was %s.%s", on,
+            level, mine, (double)lost / 1000, what, best, off);
+    else
+        say(t, "%sTutor: %s loses %.3f; the best %s was %s.%s", on, mine,
+            (double)lost / 1000, what, best, off);
+}
+
+/* The tutor's threshold, and why it is silent if it is. */
+static void show_tutor(const Table *t) {
+    if (t->tutor < 0) {
+        say(t, "The tutor is off.");
+        return;
+    }
+    const char *name = NULL;
+    for (size_t i = 0; i < sizeof TUTOR_LEVEL / sizeof *TUTOR_LEVEL; i++)
+        if (thousandths(t->tutor) == thousandths(TUTOR_LEVEL[i].loss))
+            name = TUTOR_LEVEL[i].name;
+    if (name != NULL)
+        say(t, "The tutor tells of every choice of yours that loses %.3f "
+            "or more (%s).", t->tutor, name);
+    else
+        say(t, "The tutor tells of every choice of yours that loses %.3f "
+            "or more.", t->tutor);
+    if (t->np == NULL)
+        say(t, "It needs a net to judge by (see `load weights').");
+}
+
+static bool tutoring(const Table *t) {
+    return t->tutor >= 0 && net_fits(t);
+}
+
+/* The side on roll's play i of the roll in t->e, against the best. */
+static void tutor_move(Table *t, int roll, int i) {
+    if (!tutoring(t) || roll_plays(t->e, roll) < 2)
+        return;
+    float *eq = play_equities(t, roll);
+    int best = 0;
+    for (int k = 1; k < roll_plays(t->e, roll); k++)
+        if (eq[k] > eq[best])
+            best = k;
+    char mine[64], top[64];
+    play_format(t->e, &t->g.state, roll, i, mine, sizeof mine);
+    play_format(t->e, &t->g.state, roll, best, top, sizeof top);
+    tutor_tell(t, (double)eq[best] - eq[i], mine, "play", top);
+    free(eq);
+}
+
+/* The side on roll doubles, or rolls without doubling. A double is worth
+ * what the opponent's right answer leaves, as score values it. */
+static void tutor_double(Table *t, bool doubles) {
+    if (!tutoring(t))
+        return;
+    const GameState *s = &t->g.state;
+    float hold, owned;
+    net_cube_equities(t->np, s, &hold, &owned);
+    double offered = 2 * owned < 1 ? 2 * owned : 1;
+    bool re = s->cube != CUBE_CENTERED;
+    const char *nd = re ? "no redouble" : "no double";
+    const char *dbl = re ? "redouble" : "double";
+    if (doubles)
+        tutor_tell(t, hold - offered, dbl, "action", nd);
+    else
+        tutor_tell(t, offered - hold, nd, "action", dbl);
+}
+
+/* The side not on roll takes or drops the double of the side on roll. */
+static void tutor_take(Table *t, bool takes) {
+    if (!tutoring(t))
+        return;
+    float hold, owned;
+    net_cube_equities(t->np, &t->g.state, &hold, &owned);
+    double take = -2.0 * owned, drop = -1;
+    if (takes)
+        tutor_tell(t, drop - take, "take", "action", "drop");
+    else
+        tutor_tell(t, take - drop, "drop", "action", "take");
+}
+
 /* ---- commands ---- */
 
 static const char *cmd_roll(Table *t) {
@@ -648,6 +779,8 @@ static const char *cmd_roll(Table *t) {
         return COMPUTER_TURN;
     if (t->phase == ROLLED)
         return "You have already rolled the dice.";
+    if (rules_has_cube(t->g.rules) && t->g.state.can_double)
+        tutor_double(t, false);
     throw_dice(t);
     advance(t);
     return NULL;
@@ -693,6 +826,7 @@ static const char *cmd_move(Table *t, char **words, int n) {
         if (i < 0)
             return "Illegal or unparsable move.";
     }
+    tutor_move(t, roll, i);
     play(t, i);
     advance(t);
     return NULL;
@@ -715,6 +849,7 @@ static const char *cmd_double(Table *t) {
         return "The cube is already at its highest supported value ; you "
                "can't double any more.";
     offer(t);
+    tutor_double(t, true);
     advance(t);
     return NULL;
 }
@@ -722,7 +857,7 @@ static const char *cmd_double(Table *t) {
 static const char *cmd_take(Table *t) {
     if (t->phase != DOUBLED)
         return "The cube must have been offered before you can take it.";
-    take(t);
+    take(t, true);
     advance(t);
     return NULL;
 }
@@ -730,7 +865,7 @@ static const char *cmd_take(Table *t) {
 static const char *cmd_drop(Table *t) {
     if (t->phase != DOUBLED)
         return "The cube must have been offered before you can drop it.";
-    drop(t);
+    drop(t, true);
     advance(t);
     return NULL;
 }
@@ -765,16 +900,11 @@ static void hint_moves(Table *t, int count) {
     }
     int n = roll_plays(t->e, roll);
     int *order = malloc((size_t)n * sizeof *order);
-    float *eq = malloc((size_t)n * sizeof *eq);
-    if (order == NULL || eq == NULL)
+    float *eq = play_equities(t, roll);
+    if (order == NULL)
         abort();
-    for (int i = 0; i < n; i++) {
-        const GameState *next = roll_state(t->e, roll, i);
-        float v;
-        net_values_exact(t->net, t->np->bearoff, next, 1, &v);
+    for (int i = 0; i < n; i++)
         order[i] = i;
-        eq[i] = -v;
-    }
     /* An insertion sort keeps equal plays in the generator's order. */
     for (int i = 1; i < n; i++)
         for (int j = i; j > 0 && eq[order[j]] > eq[order[j - 1]]; j--) {
@@ -1048,6 +1178,35 @@ static const char *set_beavers(Table *t, char **words, int n) {
     return NULL;
 }
 
+/* set tutor off, a level's name, or a loss in equity. */
+static const char *set_tutor(Table *t, char **words, int n) {
+    static const char USAGE[] =
+        "usage: set tutor off|blunder|bad|doubtful|<loss>, a loss from "
+        "0.001 to 3";
+    if (n != 1)
+        return USAGE;
+    double loss = -1;
+    if (strcmp(words[0], "off") == 0) {
+        t->tutor = -1;
+        say(t, "The tutor is off.");
+        return NULL;
+    }
+    for (size_t i = 0; i < sizeof TUTOR_LEVEL / sizeof *TUTOR_LEVEL; i++)
+        if (strcmp(words[0], TUTOR_LEVEL[i].name) == 0)
+            loss = TUTOR_LEVEL[i].loss;
+    if (loss < 0) {
+        char *end;
+        errno = 0;
+        loss = strtod(words[0], &end);
+        if (errno != 0 || end == words[0] || *end != '\0' ||
+            !(loss >= 0.001 && loss <= 3))
+            return USAGE;
+    }
+    t->tutor = loss;
+    show_tutor(t);
+    return NULL;
+}
+
 static const char *cmd_set(Table *t, char **words, int n) {
     const char *key = words[0];
     if (strcmp(key, "board") == 0)
@@ -1060,6 +1219,8 @@ static const char *cmd_set(Table *t, char **words, int n) {
         return set_player(t, words + 1, n - 1);
     if (strcmp(key, "beavers") == 0)
         return set_beavers(t, words + 1, n - 1);
+    if (strcmp(key, "tutor") == 0)
+        return set_tutor(t, words + 1, n - 1);
     if (strcmp(key, "cube") == 0 && n >= 2 &&
         (strcmp(words[1], "value") == 0 || strcmp(words[1], "owner") == 0 ||
          strcmp(words[1], "centre") == 0 || strcmp(words[1], "center") == 0))
@@ -1156,6 +1317,10 @@ static const char *cmd_show(Table *t, char **words, int n) {
     }
     if (strcmp(key, "player") == 0)
         return show_player(t);
+    if (strcmp(key, "tutor") == 0) {
+        show_tutor(t);
+        return NULL;
+    }
     if (strcmp(key, "beavers") == 0) {
         say(t, "No beavers allowed in money sessions.");
         return NULL;

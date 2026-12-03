@@ -194,6 +194,20 @@ printf 'set encoding tesauro\nset hidden 32\nset episodes 2\nset threads 2\nset 
     $fern > "$dir/tes2.out" # not straight into grep -q, which would stop train early
 grep -q "net 32 relu tesauro: training to 2 games" "$dir/tes2.out"
 printf 'load weights %s/tes2/latest.net\nset seed 4\nnew game\nhint 3\n' "$dir" | $fern > "$dir/game2"
+# The tutor tells of a human's play that loses its threshold or more, and
+# says nothing of the best play. Without a net it says so; bad thresholds
+# are refused, as the game refuses, without stopping the script; and off
+# silences it. Each play is of 4-1 from the start.
+s='set turn 1\nset board 4HPwATDgc/ABMA\nset dice 4 1\n'
+printf "show tutor\nset tutor blunder\nset tutor x\nset tutor 0\nset tutor 4\nset tutor 1 2\nload weights %s/tes2/latest.net\nset tutor 0.001\nshow tutor\nset seed 4\nnew game\n${s}6/2 24/23\n${s}8/4 8/7\nset tutor off\n${s}8/4 8/7\n" "$dir" |
+    $fern > "$dir/tutor1"
+grep -q "^The tutor is off.$" "$dir/tutor1"
+grep -q "^The tutor tells of every choice of yours that loses 0.080 or more (blunder).$" "$dir/tutor1"
+grep -q "^It needs a net to judge by (see \`load weights').$" "$dir/tutor1"
+[ "$(grep -c "^usage: set tutor off|blunder|bad|doubtful|<loss>, a loss from 0.001 to 3$" "$dir/tutor1")" -eq 4 ]
+grep -q "^The tutor tells of every choice of yours that loses 0.001 or more.$" "$dir/tutor1"
+[ "$(grep -c "^Tutor" "$dir/tutor1")" -eq 1 ]
+grep -q "^Tutor\( ([a-z]*)\)\?: 8/4 8/7 loses 0\.[0-9][0-9][0-9]; the best play was 6/2 24/23\.$" "$dir/tutor1"
 grep -q "loaded .*: cubeless, net 32 relu tesauro, 2 games" "$dir/game2"
 grep -q "^fern moves " "$dir/game2"
 grep -q "^    1. Cubeless 0-ply  *.*Eq.: [-+]" "$dir/game2"
@@ -512,6 +526,12 @@ grep -q "^you refuses the cube and gives up 1 point.$" "$dir/game7"
 grep -q "^you doubles.$" "$dir/game7"
 grep -q "^fern refuses the cube and gives up 1 point.$" "$dir/game7"
 grep -q "^The score (after 2 games) is: fern 1, you 1 " "$dir/game7"
+# The tutor on the cube, in the same won race: holding loses, and so does
+# taking the net's double; a blunder is named as one.
+printf 'load weights %s/9.net\nload bearoff %s/won.db\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nset tutor blunder\nnew game\nset turn 0\nset board GAAAMAAAAAAAAA\nplay\ntake\nnew game\nset turn 1\nset board GAAAMAAAAAAAAA\nroll\n' "$run" "$dir" |
+    $fern > "$dir/tutor2"
+grep -q "^Tutor (blunder): take loses [0-9]\.[0-9][0-9][0-9]; the best action was drop\.$" "$dir/tutor2"
+grep -q "^Tutor (blunder): no double loses [0-9]\.[0-9][0-9][0-9]; the best action was double\.$" "$dir/tutor2"
 # The same with single letters: d drops when doubled and doubles on roll;
 # then t takes and r rolls. The same won race as above.
 printf 'load weights %s/9.net\nload bearoff %s/won.db\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nset turn 0\nset board GAAAMAAAAAAAAA\nplay\nd\nset turn 1\nset board GAAAMAAAAAAAAA\nd\nnew game\nset turn 0\nset board GAAAMAAAAAAAAA\nplay\nt\nset turn 1\nr\nshow dice\n' "$run" "$dir" |
