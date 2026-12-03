@@ -76,6 +76,7 @@ echo "$RUNS" | while read -r name seed phases; do
         --env THREADS="$THREADS" --env ENCODING="$ENCODING" \
         --env FROM="$FROM" --env RULES="$RULES" \
         --env FROM_RUN="$from_run" --env GROW="$grow" --env EVERY="$EVERY" \
+        --env HALVINGS="${HALVINGS:-3}" \
         --env BEAROFF="$([ "$how" = off ] || echo "$BEAROFF")" \
         --env BEAROFF_TRAINING="$how" \
         --env COMMIT="$COMMIT" < /dev/null

@@ -35,6 +35,7 @@ envs:
   FROM_RUN: ""
   GROW: ""
   EVERY: "10000"
+  HALVINGS: "3"
   RULES: ""
   BEAROFF: ""
   BEAROFF_TRAINING: "off"

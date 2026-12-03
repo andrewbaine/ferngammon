@@ -23,6 +23,8 @@
 #              widen=256+deepen=1: Net2Net (README.md). After set seed,
 #              which widen draws from
 #   EVERY      checkpoint-every, in games (default 10000)
+#   HALVINGS   how many times the run may halve its alpha after training
+#              diverges (default 3)
 #   RULES      optional: dmp, cubeless, cubeful or jacoby; fern's default,
 #              cubeless, if empty
 #   BEAROFF    optional: a bearoff database in the bucket, as
@@ -37,6 +39,14 @@
 #                 runs at equal hours needs
 #   elapsed       training seconds so far
 #   train.log     fern's output; machines, each VM the run was on; commit
+#
+# A run whose training diverges goes on from its last checkpoint at half
+# its alpha, every rate of a list alike, up to HALVINGS times, as
+# tools/sky/stages.sh does: resuming at the same rate, the run diverges
+# again. halvings counts them, and config.json keeps the alpha, so a new
+# VM goes on at the rate the last one reached. No diverged update is ever
+# saved, since fern stops before its next checkpoint. The time since that
+# checkpoint is lost, and not counted.
 #
 # A VM taken away loses what it trained since its last checkpoint, and that
 # time is not counted: a restart takes its training time from the
@@ -54,6 +64,7 @@ EVERY=${EVERY:-10000}
 RULES=${RULES:-}
 BEAROFF=${BEAROFF:-}
 BEAROFF_TRAINING=${BEAROFF_TRAINING:-off}
+HALVINGS=${HALVINGS:-3}
 FROM_RUN=${FROM_RUN:-}
 GROW=${GROW:-}
 REMOTE=$BUCKET/$EXP/$RUN
@@ -183,6 +194,27 @@ fi
 echo "$(stamp) $(uname -m), $CPUS cpus, $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2)" >> "$D/machines"
 
 # A run with no config.json never wrote its first checkpoint: start over.
+# config.json with every rate of its alpha halved, a number or a list.
+halve_alpha() {
+    awk '
+        /"alpha":/ {
+            n = split($0, parts, /[][ ,:]+/)
+            out = ""
+            for (i = 1; i <= n; i++)
+                if (parts[i] ~ /^[0-9.e+-]+$/ && parts[i] ~ /[0-9]/)
+                    out = out (out == "" ? "" : ", ") sprintf("%g", parts[i] / 2)
+            list = index($0, "[") > 0
+            printf "  \"alpha\": %s%s%s,\n", list ? "[" : "", out, list ? "]" : ""
+            next
+        }
+        { print }' "$R/config.json" > "$R/config.tmp"
+    mv "$R/config.tmp" "$R/config.json"
+}
+alpha_now() {
+    sed -n 's/.*"alpha": \(.*\),$/\1/p' "$R/config.json"
+}
+
+[ -f "$D/halvings" ] || echo 0 > "$D/halvings"
 if [ ! -f "$R/config.json" ]; then
     rm -rf "$R"
     set_elapsed "$START"
@@ -259,6 +291,27 @@ while :; do
     note "$e" "$backup"
     sync_up
 
+    # Diverged: fern aborted before its next checkpoint, so the run's
+    # newest is sound. Go on from it at half the alpha.
+    if [ "$status" -ne 0 ] && [ "$status" -ne 124 ] &&
+        tail -n 5 "$D/train.log" | grep -q 'training diverged'; then
+        h=$(cat "$D/halvings")
+        if [ "$h" -ge "$HALVINGS" ]; then
+            say "diverged at alpha $(alpha_now) after $h halvings; giving up"
+            exit 1
+        fi
+        # The time since the checkpoint was not trained into it.
+        e=$(awk -F '\t' -v g="$(newest)" 'NR > 1 && $2 + 0 <= g + 0 { e = $1 }
+                                         END { print e + 0 }' "$D/timeline.tsv")
+        set_elapsed "$e"
+        was=$(alpha_now)
+        g=$(newest)
+        halve_alpha
+        echo $((h + 1)) > "$D/halvings"
+        say "diverged at alpha $was; going on from ${g:-the start}${g:+ games} at $(alpha_now)"
+        sync_up
+        continue
+    fi
     case $status in
     0 | 124) ;;
     *)
