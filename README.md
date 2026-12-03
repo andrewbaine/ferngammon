@@ -494,12 +494,17 @@ by that net's judgement and favours nets that play like it. A net is best
 judged on a benchmark from another line of training.
 
 **Rules.** A benchmark is of one rules, its header's `net.rules`, and
-`score` refuses a net of any other. The three in use are all `cubeful`:
-the cube in play, gammons and backgammons counting whether or not the
-cube was turned, no Jacoby rule, no beavers, and every game scored as
-money play. None is a money benchmark, which here means the `jacoby`
-rules, where a gammon counts only once the cube is turned (README's
-first paragraph); a money net cannot be scored on them.
+`score` refuses a net of any other. Five are in use, of two rules:
+
+- **cubeful** (`bench-ref`, `bench-cube0`, `bench-c3m`): the cube in
+  play, gammons and backgammons counting whether or not the cube was
+  turned, no Jacoby rule;
+- **money**, the `jacoby` rules (`bench-money`, `bench-mc0`): the cube in
+  play, and a gammon or backgammon counting only once the cube is turned,
+  so a win with the cube still centred is one point.
+
+Neither has beavers. A money net cannot be scored on a cubeful
+benchmark, nor a cubeful net on a money one.
 
 **Positions.** Each holds the hard decisions met in self-play of its
 net from the opening position, both sides playing at 2-ply: every play
@@ -529,6 +534,8 @@ decision throws the same dice, and the net's luck is taken out
 starts with the cube at 1 wherever it lies, so the equities are per unit
 of the cube, and only doubles made inside the rollout raise it.
 
+The cubeful benchmarks:
+
 | | `bench-ref` | `bench-cube0` | `bench-c3m` |
 | --- | --- | --- | --- |
 | net | `reference/cubeful256-5500000.net` | cube0 at 9,279,906 games | cube0 at 3,000,000 games |
@@ -543,11 +550,30 @@ of the cube, and only doubles made inside the rollout raise it.
 | records (repeats merged) | 2005 | 2042 | 2025 |
 | decisions scored (all, double, take) | 2114, 250, 62 | 2196, 254, 95 | 2148, 248, 76 |
 | rollout seed | 3301 | 3201 | 3401 |
+| in `s3://fern-runs/rollouts/` | `ref256-cubeful/` | `cube0c-cubeful/` | `cube0c3m-cubeful/` |
+
+The money benchmarks:
+
+| | `bench-money` | `bench-mc0` |
+| --- | --- | --- |
+| net | `money256/c2/money/5500000.net` | money0's mc0-s2 at 8,310,217 games |
+| net hash | `736b2b32bfaf878b` | `e7437766970d12b0` |
+| line of training | money256's money stage, cube at 1-ply | cube0 trained on under jacoby, cube at 0-ply |
+| rules | jacoby | jacoby |
+| sample seed | 3500 | 3600 |
+| games played | 72 | 73 |
+| plies | 2754 | 2823 |
+| cube decisions met, kept | 1921, 216 | 1938, 232 |
+| move decisions met, kept | 2259, 1845 | 2249, 1835 |
+| records (repeats merged) | 2007 | 2011 |
+| decisions scored (all, double, take) | 2127, 216, 66 | 2154, 232, 87 |
+| rollout seed | 3501 | 3601 |
+| in `s3://fern-runs/rollouts/` | `money256-money/` | `mc0-money/` |
 
 A decision is counted each time it was met, so the scored counts exceed
 the records. Every kept cube decision is scored as double or not, and as
 take or drop too where the sampler doubled, which is why takes are few.
-The settings common to all three, as the headers name them:
+The settings common to all five, as the headers name them:
 
     sample.ply 2           sample.play-candidates 8   sample.play-delta 0.16
     sample.candidate-ply 0 sample.candidates 8        sample.delta 0.16
@@ -559,11 +585,13 @@ The settings common to all three, as the headers name them:
 Each rollout ran on a Xeon 8488C at 16 lanes (AVX-512), built by gcc
 11.4.0 with `-ffp-contract=fast`; `docs/rollouts.md` defines every field.
 
-`bench-ref` is the one to judge by: its net is of another line than cube0
-and the runs that start from it. `bench-cube0` and `bench-c3m` come from
-cube0's own run, so a net of that line can gain on them by agreeing with
-its own rollouts. Each is in `s3://fern-runs/rollouts/<run>/`, with
-`<run>` `ref256-cubeful`, `cube0c-cubeful` and `cube0c3m-cubeful`, as
+For cubeful, `bench-ref` is the one to judge by: its net is of another
+line than cube0 and the runs that start from it. `bench-cube0` and
+`bench-c3m` come from cube0's own run, so a net of that line can gain on
+them by agreeing with its own rollouts. For money, the two benchmarks
+come from the two lines being compared, the old money net's and cube0's,
+so judge by both: a net ahead on both is ahead whichever judge is used.
+Each benchmark is in its directory of `s3://fern-runs/rollouts/` as
 `bench.bm` and `bench.bm.games`, beside the sample, the net and the
 shards. Copy one down with its `.games` file, which gives the standard
 errors over whole games:
@@ -575,20 +603,25 @@ A single net's loss has a standard error of about 0.0007 to 0.0010 on
 these; two nets compared by `score <bench> <a> <b>` have a paired error of
 about 0.0003. Checkpoints of one run 25k games apart can differ by more
 than that, so compare runs over several checkpoints (`tools/sky/
-score-hours.sh -k`). There is no benchmark of fernbm 2 yet for dmp,
-cubeless or money (jacoby): the `bench256` ones are fernbm 1, whose cube
-was decided at 1-ply, and are refused.
+score-hours.sh -k`). There is no benchmark of fernbm 2 yet for dmp or
+cubeless: the `bench256` ones are fernbm 1, whose cube was decided at
+1-ply, and are refused.
 
 ## Nets
 
-The best net of each rules, with its loss at 0-ply on the benchmarks
-above, all decisions (the doubles alone in brackets):
+The best net of each rules, with its loss at 0-ply on the benchmarks of
+its rules above, all decisions (the doubles alone in brackets):
 
-| rules | net | bench-ref | bench-cube0 | bench-c3m |
-| ----- | --- | --------- | ----------- | --------- |
-| cubeful | cube0, `s3://fern-runs/cube0c/cube0-s1/run/9279906.net` | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
-| cubeful | `reference/cubeful256-5500000.net`, for comparison | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
-| money | `s3://fern-runs/money256/c2/money/5500000.net` | - | - | - |
+| cubeful | bench-ref | bench-cube0 | bench-c3m |
+| ------- | --------- | ----------- | --------- |
+| cube0, `s3://fern-runs/cube0c/cube0-s1/run/9279906.net` | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
+| `reference/cubeful256-5500000.net`, for comparison | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
+
+| money | bench-money | bench-mc0 |
+| ----- | ----------- | --------- |
+| mold-s2, `s3://fern-runs/money0/mold-s2/run/14057347.net` | 0.0110 (0.0042) | 0.0081 (0.0071) |
+| mold-s1, `s3://fern-runs/money0/mold-s1/run/14098947.net` | 0.0114 (0.0056) | 0.0077 (0.0040) |
+| `money256/c2/money/5500000.net`, the old one, for comparison | 0.0142 (0.0306) | 0.0116 (0.0382) |
 
 - **cubeful: cube0.** 256,256 relu, tesauro, 9.28M games: money256's
   cubeless net trained cubeful for 8 hours with the cube at 0-ply
@@ -597,12 +630,18 @@ above, all decisions (the doubles alone in brackets):
   Bellman at alpha 0.001 or 0.0005, did not improve it on `bench-ref`
   (`jobs/sky/finish256.sh`), though it gained about 0.0006 on the other
   two, which its own line made: at 256,256 it has stopped improving.
-- **money: the only one.** 256,256 relu, tesauro, 5.5M games under the
-  jacoby rules, the last stage of money256's curriculum
-  (`jobs/sky/money256.sh`). It was trained before the cube was decided at
-  0-ply, so it learned the cube at 1-ply, and such nets double badly at
-  0-ply ("The cube"). It cannot be scored: the cubeful benchmarks refuse a
-  jacoby net, and there is no money benchmark yet. Treat it as a stopgap.
+  Widened to 512,512 it gained about 0.0004 on `bench-ref` in 7 hours, at
+  a third of the speed (`jobs/sky/grow512.sh`): within the noise of one
+  net, so cube0 stays the one listed until a longer run settles it.
+- **money: mold-s2 or mold-s1, alike.** 256,256 relu, tesauro, jacoby:
+  the old money net, which learned the cube at 1-ply, trained on for 8
+  hours at 0-ply (`jobs/sky/money0-cube0.sh`), to about 14.1M games. Its
+  doubles lose a fifth or less of what the old net's do on both. The two
+  seeds differ by 0.0004 either way on the two benchmarks, so neither is
+  the better; mold-s2 is listed for its lower loss on `bench-money`.
+  Started instead from cube0, the same training ended 0.0003 to 0.0004
+  behind on both benchmarks, even the one it made itself, so the old
+  money net was the better start.
 
 **Against gnubg.** gnubg 1.07, scored the same way on the same decisions
 (`tools/gnubg/`, `docs/rollouts.md`), all decisions (the doubles alone

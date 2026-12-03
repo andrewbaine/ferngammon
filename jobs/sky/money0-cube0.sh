@@ -54,3 +54,23 @@ mc0-s2 802 sextet:28800
 #   another line (mc0) would settle which start is better.
 # - Takes are 66 decisions, too few to read: they swing from 0.0026 to
 #   0.0110 between seeds.
+#
+# The second money benchmark, bench-mc0, sampled and rolled out by mc0-s2
+# at 8.31M games (s3://fern-runs/rollouts/mc0-money/), as README.md's
+# "Benchmarks" says, settles the start. It favours mc0's line, and mc0 is
+# still behind on it: mc0 less mold, mean of 5 checkpoints, +0.0004 and
+# +0.0004, mean +0.0004 (s3://fern-runs/money0/result-bench-mc0.txt).
+#
+#   net               move    double  take    all
+#   money256 money    0.0086  0.0382  0.0058  0.0116
+#   mc0-s1            0.0088  0.0051  0.0080  0.0083
+#   mc0-s2            0.0088  0.0054  0.0059  0.0083
+#   mold-s1           0.0082  0.0040  0.0069  0.0077
+#   mold-s2           0.0083  0.0071  0.0058  0.0081
+#
+# - mold is the better start, on both benchmarks, each judging by the
+#   other line's play as well as its own. The money net's knowledge of the
+#   jacoby rules is worth more than cube0's of the 0-ply cube, which mold
+#   relearned in 8 hours.
+# - mold-s1 and mold-s2 are alike: s1 less s2, paired, +0.0004 +/- 0.0004
+#   on bench-money and -0.0004 +/- 0.0003 on bench-mc0.
