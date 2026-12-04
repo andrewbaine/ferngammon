@@ -169,6 +169,11 @@ one cubeful training job.
 - **A run on the GPU is deterministic per device model**, not equal to
   the CPU's: `set gpu` records it in `config.json`, and `test_gpu` checks
   the GPU against the CPU to rounding.
+- **A resumed run trains exactly as one that was not stopped**, on the
+  same build and machine: `<games>.state` beside each checkpoint keeps
+  the slots' games and dice and the optimizer's moments.
+  `test_lockstep_resume` checks it for every optimizer. Anything new that
+  a run carries from one ply to the next must go in the state.
 - **A run stops at exactly its last game.** With `set slots`, the moment
   the Nth game ends, no further update is made in any slot.
 - **The checkpoint float order does not depend on `NET_LANES`.** Files must

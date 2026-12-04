@@ -28,7 +28,8 @@ typedef struct {
 
 static_assert(sizeof(BearoffHeader) == 64, "the header is 64 bytes");
 
-static const char BEAROFF_MAGIC[8] = "fernbear";
+static const char BEAROFF_MAGIC[8] = {
+    'f', 'e', 'r', 'n', 'b', 'e', 'a', 'r'};
 
 enum { HEADER_SIZE = sizeof(BearoffHeader) };
 

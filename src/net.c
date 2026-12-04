@@ -399,8 +399,10 @@ typedef struct {
 
 enum { NET_HEADER_V2_SIZE = offsetof(NetHeader, encoding) };
 
-static const char NET_MAGIC[8] = "fernnet4";
-static const char NET_MAGIC_V3[8] = "fernnet3";
+static const char NET_MAGIC[8] = {
+    'f', 'e', 'r', 'n', 'n', 'e', 't', '4'};
+static const char NET_MAGIC_V3[8] = {
+    'f', 'e', 'r', 'n', 'n', 'e', 't', '3'};
 enum { NET_CUBE_INPUTS_V3 = 6 };
 
 static bool finite_weights(const Net *n) {
@@ -410,11 +412,8 @@ static bool finite_weights(const Net *n) {
     return true;
 }
 
-bool net_save(const Net *n, const char *path, uint64_t games) {
-    if (!finite_weights(n)) {
-        errno = EINVAL;
-        return false;
-    }
+/* The header net_save writes for n at games. */
+static NetHeader net_header(const Net *n, uint64_t games) {
     NetHeader h = {.rules = (uint32_t)n->rules,
                    .layers = (uint32_t)n->shape.layers,
                    .games = games,
@@ -426,6 +425,21 @@ bool net_save(const Net *n, const char *path, uint64_t games) {
         h.width[k] = n->shape.width[k];
         h.act[k] = (uint32_t)n->shape.act[k];
     }
+    return h;
+}
+
+uint64_t net_file_hash(const Net *n, uint64_t games) {
+    NetHeader h = net_header(n, games);
+    uint64_t h64 = hash_fnv1a(HASH_FNV_OFFSET, &h, sizeof h);
+    return hash_fnv1a(h64, n->blob, n->nfloats * sizeof(float));
+}
+
+bool net_save(const Net *n, const char *path, uint64_t games) {
+    if (!finite_weights(n)) {
+        errno = EINVAL;
+        return false;
+    }
+    NetHeader h = net_header(n, games);
 
     char tmp[4096];
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) {

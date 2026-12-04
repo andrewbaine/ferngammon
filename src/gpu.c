@@ -109,3 +109,13 @@ void gpu_learn_step(Gpu *g, const GameState *states, const float *targets,
 void gpu_download(Gpu *g, Net *n) {
     gpu_dev_download(g->dev, n->blob);
 }
+
+void gpu_get_state(Gpu *g, Trainer *t) {
+    gpu_dev_get_moments(g->dev, t->moment1, t->moment2);
+    t->steps = g->steps;
+}
+
+void gpu_put_state(Gpu *g, const Trainer *t) {
+    gpu_dev_put_moments(g->dev, t->moment1, t->moment2);
+    g->steps = t->steps;
+}

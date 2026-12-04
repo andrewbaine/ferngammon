@@ -179,6 +179,10 @@ const char *net_deepen(const Net *n, int after, Net **out);
 bool net_save(const Net *n, const char *path, uint64_t games);
 Net *net_load(const char *path, uint64_t *games);
 
+/* FNV-1a of the bytes net_save would write for n at games: what
+ * net_load_hashed gives for that file. */
+uint64_t net_file_hash(const Net *n, uint64_t games);
+
 /* Also returns FNV-1a of the exact checkpoint bytes loaded, so replacing
  * the path concurrently cannot give these weights another net's identity. */
 Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash);
@@ -391,8 +395,8 @@ typedef struct {
     bool clamp;
     /* The optimizer's state, unless sgd with batch 1 and no decay updates
      * in place: the summed gradient, the velocity or adam's first moment,
-     * adam's second moment, and the steps taken. Kept only for the life of
-     * the trainer, so a resumed run starts them afresh. */
+     * adam's second moment, and the steps taken. A run saves the moments
+     * and steps beside each checkpoint (lockstep_save). */
     float *grad, *moment1, *moment2;
     long steps;
     /* The updates in the batch so far: their states, V(s) and delta. */

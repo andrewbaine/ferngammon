@@ -68,3 +68,15 @@ void gpu_dev_download(GpuDev *d, float *blob) {
     (void)d;
     (void)blob;
 }
+
+void gpu_dev_get_moments(GpuDev *d, float *m1, float *m2) {
+    (void)d;
+    (void)m1;
+    (void)m2;
+}
+
+void gpu_dev_put_moments(GpuDev *d, const float *m1, const float *m2) {
+    (void)d;
+    (void)m1;
+    (void)m2;
+}

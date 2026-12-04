@@ -95,6 +95,30 @@ void lockstep_use_gpu_learner(Lockstep *l, struct Gpu *g);
  * Otherwise only flushes the trainer. */
 void lockstep_sync(Lockstep *l);
 
+/* A lockstep between its steps, or where a game's end stopped one, is
+ * saved with its slots' games and dice, where the step stands, and the
+ * trainer's optimizer state: the moments and the steps taken, from the
+ * GPU's learner where it learns. The weights are not in it: they are the
+ * checkpoint's, and net_hash, the checkpoint's net_file_hash, ties the
+ * two together. A lockstep made with the same settings, on that
+ * checkpoint's weights, then loaded from the state, goes on exactly as
+ * the saved one would have, to the bit: the same dice, targets, moments
+ * and steps.
+ *
+ * A run may change its backup, rates, batch or gpu between a save and a
+ * load, as a schedule of phases does; its optimizer and slots it may not.
+ *
+ * A batch must not be part made (lockstep_sync first). Both false with
+ * err set: save if the file cannot be written, load if it is not a state
+ * of this lockstep's optimizer, slots and net, with nothing changed. A
+ * state is written whole and renamed into place, as checkpoints are.
+ * Bit for bit means on the same build and the same kind of CPU or GPU:
+ * NET_LANES and the device change how sums round. */
+bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
+                   char *err, size_t size);
+bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
+                   char *err, size_t size);
+
 /* The seed of slot i's dice: slot 0's is seed itself. */
 uint64_t lockstep_slot_seed(uint64_t seed, int slot);
 

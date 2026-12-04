@@ -1148,7 +1148,9 @@ static const char *read_config(Session *s, const char *dir) {
      * where the run says; one trained without resumes without. */
     s->bearoff_training = BEAROFF_TRAINING_OFF;
     if (json_field(c, "bearoff training", value, sizeof value)) {
-        char file[CONFIG_VALUE], hash[CONFIG_VALUE];
+        /* The file as long as the session keeps it, the hash as long as
+         * one is written: anything longer is not this run's. */
+        char file[sizeof s->bearoff_path], hash[24];
         if (!bearoff_training_parse(value, &s->bearoff_training) ||
             s->bearoff_training == BEAROFF_TRAINING_OFF ||
             !json_field(c, "bearoff", file, sizeof file) ||
@@ -1186,7 +1188,7 @@ static const char *read_config(Session *s, const char *dir) {
     return NULL;
 }
 
-static const char *train_run(Session *s, Rules rules);
+static const char *train_run(Session *s, Rules rules, bool resuming);
 
 /* A new run: a directory that does not exist yet gets the configuration and
  * the starting weights, so the run can be resumed from its first moment. */
@@ -1249,7 +1251,7 @@ static const char *cmd_train(Session *s) {
         err = save_checkpoint(s, "latest.net");
     if (err != NULL)
         return err;
-    return train_run(s, rules);
+    return train_run(s, rules, false);
 }
 
 static const char *cmd_resume(Session *s, const char *dir) {
@@ -1314,7 +1316,7 @@ static const char *cmd_resume(Session *s, const char *dir) {
     loaded(&next, n, path, games, hash);
     *s = next;
     table_seed(s->table, s->seed);
-    return train_run(s, rules);
+    return train_run(s, rules, true);
 }
 
 /* A training run's games as they end (lockstep.h), and its checkpoints. */
@@ -1329,8 +1331,18 @@ typedef struct {
     const char *err;
 } TrainLoop;
 
-/* Logs the interval's figures and saves <games>.net and latest.net. The
- * weights saved have learned from every update so far. */
+/* <games>.state: the lockstep's state for the net at that many games
+ * (lockstep.h). */
+static const char *save_state(const Session *s, Lockstep *l) {
+    static char path[2048], msg[2400];
+    snprintf(path, sizeof path, "%s/%llu.state", s->checkpoints,
+             (unsigned long long)s->games);
+    uint64_t hash = net_file_hash(s->net, s->games);
+    return lockstep_save(l, path, hash, msg, sizeof msg) ? NULL : msg;
+}
+
+/* Logs the interval's figures and saves <games>.net and latest.net, and
+ * their states. The weights saved have learned from every update so far. */
 static const char *train_checkpoint(TrainLoop *loop) {
     Session *s = loop->s;
     Trainer *t = loop->t;
@@ -1360,9 +1372,15 @@ static const char *train_checkpoint(TrainLoop *loop) {
              t->step_max, clamped);
     trainer_stats_reset(t);
 
+    /* The net, its training state (the slots' games and dice and the
+     * optimizer's moments), then latest.net, which resume goes on from
+     * with the state of its games: so whenever a run stops, latest.net
+     * has its state beside it. */
     char name[64];
     snprintf(name, sizeof name, "%llu.net", (unsigned long long)s->games);
     const char *err = save_checkpoint(s, name);
+    if (err == NULL)
+        err = save_state(s, loop->l);
     if (err == NULL)
         err = save_checkpoint(s, "latest.net");
     loop->since = loop->drops = loop->ended = loop->plies = 0;
@@ -1392,7 +1410,31 @@ static bool train_game_ended(void *ctx, const Game *g, int points,
     return loop->err == NULL && !last;
 }
 
-static const char *train_run(Session *s, Rules rules) {
+/* A resumed run's state for latest.net, <games>.state, which must be of
+ * that net. A run from before states were kept has none, and goes on as
+ * every resume did then, its slots from the seed and the games and its
+ * moments from zero, with a warning; one whose state is there but not its
+ * own is refused. */
+static const char *resume_state(Session *s, Lockstep *l) {
+    static char path[2048], msg[2400];
+    snprintf(path, sizeof path, "%s/%llu.state", s->checkpoints,
+             (unsigned long long)s->games);
+    if (access(path, F_OK) != 0) {
+        log_line(stderr, "warning: %s has no %llu.state, from before "
+                 "training states were kept: its slots start from the seed "
+                 "and its optimizer's moments from zero", s->checkpoints,
+                 (unsigned long long)s->games);
+        return NULL;
+    }
+    if (!s->net_hashed)
+        return "resume: the net has changed since it was loaded";
+    if (!lockstep_load(l, path, s->net_hash, msg, sizeof msg))
+        return msg;
+    log_line(stdout, "resumed %s", path);
+    return NULL;
+}
+
+static const char *train_run(Session *s, Rules rules, bool resuming) {
     const char *err = NULL;
     if (s->games >= (uint64_t)s->episodes) {
         log_line(stdout, "already trained to %llu games",
@@ -1441,8 +1483,11 @@ static const char *train_run(Session *s, Rules rules) {
              alpha, backup_name(s->backup), s->clamp ? " clamped" : "",
              optimizer, slots, s->threads, (unsigned long long)s->seed, with);
 
-    /* A resumed run throws different dice from a fresh one of the same seed,
-     * which is what is wanted: it is a continuation, not a replay. */
+    /* A run's slots throw their dice from its seed and the games it starts
+     * from. A resumed one then goes on from latest.state instead: its
+     * slots' games and dice and its optimizer's moments as they were at
+     * latest.net, so that it trains exactly as it would have without the
+     * stop (resume_state). */
     Lockstep *l = lockstep_new(t, rules, s->slots, s->seed ^ s->games);
     Gpu *gpu = gpu_for(s, l, s->net, &training, &err);
     if (err != NULL) {
@@ -1452,6 +1497,15 @@ static const char *train_run(Session *s, Rules rules) {
     }
     if (gpu != NULL)
         log_line(stdout, "gpu: %s", gpu_name(gpu));
+    /* A new run's state at its start, beside the latest.net train wrote,
+     * so that one stopped before its first checkpoint resumes exactly. */
+    err = resuming ? resume_state(s, l) : save_state(s, l);
+    if (err != NULL) {
+        lockstep_free(l);
+        gpu_free(gpu);
+        trainer_free(t);
+        return err;
+    }
     TrainLoop loop = {.s = s, .t = t, .l = l, .rules = rules,
                       .start = now()};
     while (loop.err == NULL && !loop.done && !stopping) {
@@ -2090,7 +2144,7 @@ static const char *cmd_noise(Session *s, long positions) {
              r.design);
     for (int k = 0; k <= r.layers; k++) {
         const NoiseLayer *l = k < r.layers ? &r.layer[k] : &r.all;
-        char name[16], b[NOISE_BACKUPS][24];
+        char name[24], b[NOISE_BACKUPS][24];
         if (k == r.layers)
             snprintf(name, sizeof name, "all");
         else if (k == r.layers - 1)

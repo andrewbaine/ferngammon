@@ -286,6 +286,27 @@ sed -i.bak 's/"episodes": 7,/"episodes": 9,/' "$dir/slots/config.json"
 $fern --exec resume "$dir/slots" > "$dir/slots2.out"
 grep -q "training to 9 games from 7, .* 5 slots, " "$dir/slots2.out"
 test -f "$dir/slots/9.net"
+# Training states: each checkpoint has its <games>.state, and a run stopped
+# and resumed trains exactly as one that was not, Adam's moments and all.
+for g in 0 3 6 7 9; do test -f "$dir/slots/$g.state"; done
+common='set encoding tesauro\nset hidden 16\nset cube use on\nset slots 5\nset optimizer adam\nset batch 4\nset alpha 0.001\nset backup sextet\nset checkpoint-every 3\nset threads 2\nset seed 8\n'
+printf "${common}set episodes 9\nset checkpoints %s/st1\ntrain\n" "$dir" | $fern > /dev/null
+printf "${common}set episodes 3\nset checkpoints %s/st2\ntrain\n" "$dir" | $fern > /dev/null
+sed -i.bak 's/"episodes": 3,/"episodes": 9,/' "$dir/st2/config.json"
+$fern --exec resume "$dir/st2" > "$dir/st2.out"
+grep -q "^${ts}resumed $dir/st2/3.state$" "$dir/st2.out"
+cmp "$dir/st1/9.net" "$dir/st2/9.net"
+cmp "$dir/st1/9.state" "$dir/st2/9.state"
+# A run from before states has none: it resumes, warned; a state that is
+# not of latest.net is refused.
+rm "$dir/st2"/*.state
+sed -i.bak 's/"episodes": 9,/"episodes": 10,/' "$dir/st2/config.json"
+$fern --exec resume "$dir/st2" > /dev/null 2> "$dir/st2.err"
+grep -q "^${ts}warning: $dir/st2 has no 9.state, from before training states were kept" "$dir/st2.err"
+cp "$dir/st1/6.state" "$dir/st1/9.state"
+sed -i.bak 's/"episodes": 9,/"episodes": 10,/' "$dir/st1/config.json"
+if $fern --exec resume "$dir/st1" > /dev/null 2> "$dir/st1.err"; then echo "expected an error"; exit 1; fi
+grep -q "$dir/st1/9.state: the state of another checkpoint$" "$dir/st1.err"
 printf 'set slots 1\nset slots 65536\n' | $fern
 if printf 'set slots 0\n' | $fern 2> "$dir/errs1"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: slots is 1..65536 games$" "$dir/errs1"

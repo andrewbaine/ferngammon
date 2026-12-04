@@ -62,6 +62,12 @@ void gpu_dev_learn_step(GpuDev *d, const GameState *states,
 /* Copies the device's weights into blob. */
 void gpu_dev_download(GpuDev *d, float *blob);
 
+/* The learner's moments, laid out as the blob: m1 the velocity or adam's
+ * first moment, m2 adam's second; either NULL where the optimizer keeps
+ * none. Get copies them out, put in. */
+void gpu_dev_get_moments(GpuDev *d, float *m1, float *m2);
+void gpu_dev_put_moments(GpuDev *d, const float *m1, const float *m2);
+
 /* Seconds spent since the device was made: copying weights up, states up,
  * running the kernels, and values back; and the batches and positions. */
 typedef struct {

@@ -59,4 +59,10 @@ void gpu_learn_step(Gpu *g, const GameState *states, const float *targets,
 
 void gpu_download(Gpu *g, Net *n);
 
+/* The learner's moments and steps to and from a trainer's, which keeps
+ * them for a checkpoint (net.h): get copies the device's into t, put
+ * copies t's into the device. t must be of g's net and settings. */
+void gpu_get_state(Gpu *g, Trainer *t);
+void gpu_put_state(Gpu *g, const Trainer *t);
+
 #endif

@@ -629,3 +629,20 @@ extern "C" void gpu_dev_download(GpuDev *d, float *blob) {
     CUDA(cudaMemcpy(blob, d->blob, d->l.nfloats * sizeof(float),
                     cudaMemcpyDeviceToHost));
 }
+
+extern "C" void gpu_dev_get_moments(GpuDev *d, float *m1, float *m2) {
+    size_t bytes = d->l.nfloats * sizeof(float);
+    if (m1 != NULL && d->m1 != NULL)
+        CUDA(cudaMemcpy(m1, d->m1, bytes, cudaMemcpyDeviceToHost));
+    if (m2 != NULL && d->m2 != NULL)
+        CUDA(cudaMemcpy(m2, d->m2, bytes, cudaMemcpyDeviceToHost));
+}
+
+extern "C" void gpu_dev_put_moments(GpuDev *d, const float *m1,
+                                    const float *m2) {
+    size_t bytes = d->l.nfloats * sizeof(float);
+    if (m1 != NULL && d->m1 != NULL)
+        CUDA(cudaMemcpy(d->m1, m1, bytes, cudaMemcpyHostToDevice));
+    if (m2 != NULL && d->m2 != NULL)
+        CUDA(cudaMemcpy(d->m2, m2, bytes, cudaMemcpyHostToDevice));
+}

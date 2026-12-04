@@ -482,8 +482,10 @@ sgd with batch 1 and no decay updates in place, touching only the rows a
 position uses, which is fast. Anything else keeps a gradient the size of
 the net, and momentum and adam keep one or two moments as well, and each
 step sweeps all of them: at batch 1 that costs much more than the update.
-The moments are not saved in checkpoints, so a resumed run, and each PBT
-generation, starts them from zero.
+The moments are saved with each checkpoint, in its `<games>.state`
+("Checkpoints"), so a resumed run goes on with them. A PBT generation
+loads only its parent's weights, as a new run, so it starts them from
+zero.
 
 Each checkpoint's line ends with two measures of the updates since the last
 one. `td` is the rms TD error, target minus V(s). `step` is how far an update
@@ -919,8 +921,18 @@ opponent's cube with a double available, which no position has; they load
 with it dropped and keep their hash, and are saved as version 4
 (`fernnet4`).
 The float order does not depend on `NET_LANES`, so a checkpoint from an AVX2
-build loads on an AVX-512 or arm64 one. Resuming continues the game count;
-the dice differ from an uninterrupted run, which is fine for training.
+build loads on an AVX-512 or arm64 one.
+
+Beside each checkpoint of a run, `<games>.state` holds what else training
+needs to go on: each slot's game, dice and place in its step, and the
+optimizer's moments and step count, the GPU learner's included. A new run
+writes `0.state`; `resume` loads the state of latest.net's games, so a run
+stopped and resumed trains exactly as one that was not, on the same build
+and machine, to the bit. A state names its checkpoint by the hash of its
+file, and one that is not of latest.net, or of another optimizer or number
+of slots, is refused. A run from before states were kept resumes as every
+run did then, its dice from the seed and the games and its moments from
+zero, with a warning.
 
 ## Testing
 

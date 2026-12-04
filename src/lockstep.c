@@ -2,6 +2,8 @@
 
 #include "lockstep.h"
 
+#include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -21,9 +23,19 @@ typedef struct {
     size_t states_at, idx_at;   /* in those buffers, then the step's */
     int nstates, nidx;
     uint16_t roll_start[ROLLS + 1];
-    float hold, owned;   /* the cube, if it decides */
-    int cube_at;         /* its pair in the cube batch, or -1 */
+    /* What the step decided for the slot, before any update moved the
+     * weights: the cube's equities, if it decides (cube_at not -1), and
+     * the ply's target and the play it makes. These, the game and the
+     * dice are all a step needs to go on from any slot. */
+    float hold, owned;
+    int cube_at; /* its pair in the cube batch, -2 by a database, or -1 */
+    float target;
+    GameState next;
 } Slot;
+
+/* Where a step stands: between steps, or with the cube's or the plies'
+ * actions made up to a slot. */
+enum { PHASE_START, PHASE_CUBE, PHASE_PLY };
 
 /* A growing array of elements of size bytes, 64-byte aligned. */
 typedef struct {
@@ -70,6 +82,9 @@ struct Lockstep {
     GameState *cube_states; /* two a slot */
     float *cube_values;
     LockstepTimes times;
+    int phase, at;  /* the step's phase, and its next slot to act */
+    int root;       /* the slot whose update's forward pass the batch made,
+                     * or -1 */
     Gpu *gpu;       /* NULL to evaluate on the trainer's pool */
     bool stale;     /* the weights moved since they were copied to gpu */
     bool learn;     /* gpu holds the weights and learns */
@@ -313,24 +328,21 @@ static size_t gather_slots(Lockstep *l) {
     return n;
 }
 
-/* The slot's game has ended: reports it and starts another. */
+/* The slot's game has ended: starts another in it, then reports the one
+ * that ended, so that the lockstep is whole when end sees it, and can be
+ * saved from there. */
 static bool ended(Lockstep *l, Slot *s, int points, bool covered,
                   LockstepEnd *end, void *ctx) {
-    bool go = end(ctx, &s->g, points, covered);
+    Game over = s->g;
     game_new(&s->g, &s->rng, l->rules);
     s->plays = false;
-    return go;
+    return end(ctx, &over, points, covered);
 }
 
-bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
+/* 1. The cube's equities of every slot that may double, in one batch. */
+static void cube_batch(Lockstep *l) {
     Trainer *t = l->t;
     bool cube = rules_has_cube(l->rules);
-    LockstepTimes *tm = &l->times;
-    double clock = now(), lap;
-#define LAP(field) (lap = now(), tm->field += lap - clock, clock = lap)
-    tm->steps++;
-
-    /* 1. The cube, every slot's that may double in one batch. */
     int ncube = 0;
     for (int i = 0; i < l->nslots; i++) {
         Slot *s = &l->slots[i];
@@ -353,37 +365,23 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         gpu_eval(l, l->cube_states, ncube, l->cube_values);
     else if (ncube > 0)
         net_pool_eval(t->pool, l->cube_states, ncube, l->cube_values);
-    LAP(cube_eval);
-
-    /* 2. The cube's updates and actions, in slot order. */
-    for (int i = 0; cube && i < l->nslots; i++) {
+    for (int i = 0; i < l->nslots; i++) {
         Slot *s = &l->slots[i];
-        if (s->cube_at == -1)
-            continue;
         if (s->cube_at >= 0) {
             s->hold = l->cube_values[s->cube_at];
             s->owned = l->cube_values[s->cube_at + 1];
         }
-        float target;
-        CubeAction action = cube_action(s->hold, 2 * s->owned, &target);
-        trainer_check_finite(t, update(l, &s->g.state,
-                                       trained_target(t, target), false));
-        (*plies)++;
-        if (action == CUBE_DROPPED) {
-            int points = game_drop(&s->g);
-            if (!ended(l, s, points, false, end, ctx))
-                return false;
-        } else if (action == CUBE_TAKEN) {
-            game_double(&s->g);
-        } else {
-            s->g.state.can_double = false;
-        }
     }
+}
 
-    LAP(cube_update);
-
-    /* 3 and 4. The rolls, expanded across the threads, then every
-     * successor through the net, on the weights after the cube's updates. */
+/* 3 and 4. The rolls, expanded across the threads, then every successor
+ * through the net, on the weights after the cube's updates, and each
+ * slot's target and play from those values. */
+static void ply_batch(Lockstep *l) {
+    Trainer *t = l->t;
+    LockstepTimes *tm = &l->times;
+    double clock = now(), lap;
+#define LAP(field) (lap = now(), tm->field += lap - clock, clock = lap)
     if (l->nslots == 1)
         expand_slice(l, 0, 1); /* not worth waking the pool for */
     else
@@ -394,23 +392,20 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
     LAP(gather);
     GameState *states = l->states.p;
     /* The first slot to update does so with the weights the batch was made
-     * on, so its forward pass is made with the batch. */
-    const Slot *first = NULL;
-    for (int i = 0; i < l->nslots && first == NULL; i++)
+     * on, so its forward pass is made with the batch, except on the GPU. */
+    l->root = -1;
+    for (int i = 0; i < l->nslots && l->root < 0; i++)
         if (l->slots[i].plays)
-            first = &l->slots[i];
+            l->root = i;
     if (count > 0 && l->gpu != NULL) {
-        /* The CPU makes every update's forward pass itself. */
-        first = NULL;
+        l->root = -1;
         gpu_eval(l, states, (int)count, l->values);
     } else if (count > 0) {
-        trainer_eval_root(t, states, (int)count, l->values, &first->g.state);
+        trainer_eval_root(t, states, (int)count, l->values,
+                          &l->slots[l->root].g.state);
     }
     if (count > 0)
         bearoff_values(t->bearoff, states, (int)count, l->values);
-    LAP(eval);
-
-    /* 5. Each ply's update, then its play, in slot order. */
     const uint16_t *idx = l->idx.p;
     for (int i = 0; i < l->nslots; i++) {
         Slot *s = &l->slots[i];
@@ -418,16 +413,71 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
             continue;
         const float *values = l->values + s->states_at;
         const uint16_t *sidx = idx + s->idx_at;
-        float target = net_backup_index(s->roll_start, sidx, values,
-                                        s->rolls, s->nrolls);
-        float delta = update(l, &s->g.state, trained_target(t, target),
-                             s == first);
+        s->target = net_backup_index(s->roll_start, sidx, values, s->rolls,
+                                     s->nrolls);
+        int best = net_best_play_index(s->roll_start, sidx, values, s->roll);
+        s->next = states[s->states_at +
+                         (size_t)sidx[s->roll_start[s->roll] + best]];
+    }
+    LAP(eval);
+#undef LAP
+}
+
+bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
+    Trainer *t = l->t;
+    LockstepTimes *tm = &l->times;
+    double clock = now(), lap;
+#define LAP(field) (lap = now(), tm->field += lap - clock, clock = lap)
+
+    if (l->phase == PHASE_START) {
+        tm->steps++;
+        cube_batch(l);
+        LAP(cube_eval);
+        l->phase = PHASE_CUBE;
+        l->at = 0;
+    }
+
+    /* 2. The cube's updates and actions, in slot order. */
+    if (l->phase == PHASE_CUBE) {
+        while (l->at < l->nslots) {
+            Slot *s = &l->slots[l->at++];
+            if (s->cube_at == -1)
+                continue;
+            float target;
+            CubeAction action = cube_action(s->hold, 2 * s->owned, &target);
+            trainer_check_finite(t, update(l, &s->g.state,
+                                           trained_target(t, target),
+                                           false));
+            (*plies)++;
+            if (action == CUBE_DROPPED) {
+                int points = game_drop(&s->g);
+                if (!ended(l, s, points, false, end, ctx))
+                    return false;
+            } else if (action == CUBE_TAKEN) {
+                game_double(&s->g);
+            } else {
+                s->g.state.can_double = false;
+            }
+        }
+        LAP(cube_update);
+        ply_batch(l);
+        clock = now();
+        l->phase = PHASE_PLY;
+        l->at = 0;
+    }
+
+    /* 5. Each ply's update, then its play, in slot order. */
+    while (l->at < l->nslots) {
+        int i = l->at++;
+        Slot *s = &l->slots[i];
+        if (!s->plays)
+            continue;
+        float delta = update(l, &s->g.state, trained_target(t, s->target),
+                             i == l->root);
         trainer_check_finite(t, delta);
         if (s->cube_at == -1)
             (*plies)++;
-        int best = net_best_play_index(s->roll_start, sidx, values, s->roll);
-        int at = sidx[s->roll_start[s->roll] + best];
-        int points = game_play(&s->g, &states[s->states_at + (size_t)at]);
+        int points = game_play(&s->g, &s->next);
         if (points > 0) {
             if (!ended(l, s, points, false, end, ctx))
                 return false;
@@ -440,7 +490,198 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
             !ended(l, s, 0, true, end, ctx))
             return false;
     }
+    l->phase = PHASE_START;
     LAP(update);
 #undef LAP
     return true;
+}
+
+/* ---- saving ---- */
+
+/* The file: a header, each slot's game, dice and decisions, then the
+ * optimizer's moments, laid out as the net's blob. Fixed widths in the
+ * host's byte order: a state lives with the run that wrote it. */
+typedef struct {
+    char magic[8];
+    uint32_t rules, optimizer, backup, learn;
+    int32_t slots, batch, phase, at, moments, reserved;
+    int64_t steps;
+    uint64_t nfloats, net_hash;
+} StateHeader;
+
+static const char STATE_MAGIC[8] = {
+    'f', 'e', 'r', 'n', 'l', 's', 't', '1'};
+
+/* What a slot keeps between the phases of a step, as explicit fields, so
+ * that no padding of its own reaches the file. Its successors are not
+ * kept: by PHASE_PLY its target and play were made from them already. */
+typedef struct {
+    GameState state, next;
+    uint64_t rng;
+    int32_t dice[2], plies, winner, points, cube_at;
+    float hold, owned, target;
+    uint8_t plays, reserved[19];
+} SlotState;
+
+_Static_assert(sizeof(SlotState) == 128, "SlotState has no padding");
+_Static_assert(sizeof(StateHeader) == 72, "StateHeader has no padding");
+
+static int moments_of(const Trainer *t) {
+    return t->cfg.optimizer == OPT_ADAM       ? 2
+           : t->cfg.optimizer == OPT_MOMENTUM ? 1
+                                              : 0;
+}
+
+bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
+                   char *err, size_t size) {
+    Trainer *t = l->t;
+    if ((l->learn ? l->pending : t->pending) > 0) {
+        snprintf(err, size, "%s: a batch is part made; lockstep_sync first",
+                 path);
+        return false;
+    }
+    size_t nf = t->net->nfloats;
+    int moments = moments_of(t);
+    if (l->learn && moments > 0)
+        gpu_get_state(l->gpu, t);
+    StateHeader h = {.rules = (uint32_t)l->rules,
+                     .optimizer = (uint32_t)t->cfg.optimizer,
+                     .backup = (uint32_t)t->backup,
+                     .learn = l->learn,
+                     .slots = l->nslots,
+                     .batch = t->cfg.batch,
+                     .phase = l->phase,
+                     .at = l->at,
+                     .moments = moments,
+                     .steps = t->steps,
+                     .nfloats = nf,
+                     .net_hash = net_hash};
+    memcpy(h.magic, STATE_MAGIC, sizeof h.magic);
+    char tmp[4096];
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) {
+        snprintf(err, size, "%s: path too long", path);
+        return false;
+    }
+    FILE *f = fopen(tmp, "wb");
+    if (f == NULL) {
+        snprintf(err, size, "cannot write %s: %s", tmp, strerror(errno));
+        return false;
+    }
+    bool ok = fwrite(&h, sizeof h, 1, f) == 1;
+    for (int i = 0; ok && i < l->nslots; i++) {
+        const Slot *s = &l->slots[i];
+        SlotState ss;
+        memset(&ss, 0, sizeof ss);
+        ss.state = s->g.state;
+        ss.next = s->next;
+        ss.rng = s->rng.state;
+        ss.dice[0] = s->g.dice[0];
+        ss.dice[1] = s->g.dice[1];
+        ss.plies = s->g.plies;
+        ss.winner = s->g.winner;
+        ss.points = s->g.points;
+        ss.cube_at = s->cube_at;
+        ss.hold = s->hold;
+        ss.owned = s->owned;
+        ss.target = s->target;
+        ss.plays = s->plays;
+        ok = fwrite(&ss, sizeof ss, 1, f) == 1;
+    }
+    if (ok && moments >= 1)
+        ok = fwrite(t->moment1, sizeof(float), nf, f) == nf;
+    if (ok && moments >= 2)
+        ok = fwrite(t->moment2, sizeof(float), nf, f) == nf;
+    ok = fclose(f) == 0 && ok;
+    if (ok && rename(tmp, path) == 0)
+        return true;
+    snprintf(err, size, "cannot write %s: %s", path, strerror(errno));
+    remove(tmp);
+    return false;
+}
+
+bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
+                   char *err, size_t size) {
+    Trainer *t = l->t;
+    size_t nf = t->net->nfloats;
+    int moments = moments_of(t);
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        snprintf(err, size, "%s: %s", path, strerror(errno));
+        return false;
+    }
+    StateHeader h;
+    const char *bad = NULL;
+    if (fread(&h, sizeof h, 1, f) != 1 ||
+        memcmp(h.magic, STATE_MAGIC, sizeof h.magic) != 0)
+        bad = "not a training state";
+    else if (h.net_hash != net_hash)
+        bad = "the state of another checkpoint";
+    else if (h.nfloats != nf || h.rules != (uint32_t)l->rules)
+        bad = "the state of another net";
+    else if (h.optimizer != (uint32_t)t->cfg.optimizer ||
+             h.moments != moments)
+        bad = "the state of another optimizer";
+    else if (h.slots != l->nslots)
+        bad = "the state of another number of slots";
+    else if (h.phase < PHASE_START || h.phase > PHASE_PLY || h.at < 0 ||
+             h.at > l->nslots || h.steps < 0)
+        bad = "damaged";
+    Slot *slots = calloc((size_t)l->nslots, sizeof *slots);
+    float *m1 = moments >= 1 ? malloc(nf * sizeof *m1) : NULL;
+    float *m2 = moments >= 2 ? malloc(nf * sizeof *m2) : NULL;
+    for (int i = 0; bad == NULL && i < l->nslots; i++) {
+        SlotState ss;
+        if (fread(&ss, sizeof ss, 1, f) != 1) {
+            bad = "truncated";
+            break;
+        }
+        Slot *s = &slots[i];
+        s->g = (Game){.rules = l->rules,
+                      .state = ss.state,
+                      .dice = {ss.dice[0], ss.dice[1]},
+                      .plies = ss.plies,
+                      .winner = ss.winner,
+                      .points = ss.points};
+        s->rng.state = ss.rng;
+        s->plays = ss.plays != 0;
+        s->cube_at = ss.cube_at;
+        s->hold = ss.hold;
+        s->owned = ss.owned;
+        s->target = ss.target;
+        s->next = ss.next;
+        if (!state_valid(&ss.state) || ss.dice[0] < 1 || ss.dice[0] > 6 ||
+            ss.dice[1] < 1 || ss.dice[1] > 6 || ss.cube_at < -2 ||
+            ss.cube_at >= 2 * l->nslots)
+            bad = "damaged";
+    }
+    if (bad == NULL &&
+        ((moments >= 1 && fread(m1, sizeof *m1, nf, f) != nf) ||
+         (moments >= 2 && fread(m2, sizeof *m2, nf, f) != nf) ||
+         fgetc(f) != EOF || ferror(f)))
+        bad = "truncated or too long";
+    fclose(f);
+    if (bad == NULL) {
+        memcpy(l->slots, slots, (size_t)l->nslots * sizeof *slots);
+        l->phase = h.phase;
+        l->at = h.at;
+        /* Every update's forward pass is made afresh: on the same weights
+         * it is the same to the bit as the one the batch would have made. */
+        l->root = -1;
+        t->steps = h.steps;
+        if (moments >= 1)
+            memcpy(t->moment1, m1, nf * sizeof *m1);
+        if (moments >= 2)
+            memcpy(t->moment2, m2, nf * sizeof *m2);
+        if (l->learn && moments > 0)
+            gpu_put_state(l->gpu, t);
+        /* The GPU's weights are the checkpoint's, as it loaded them. */
+        l->stale = !l->learn;
+    }
+    free(slots);
+    free(m1);
+    free(m2);
+    if (bad == NULL)
+        return true;
+    snprintf(err, size, "%s: %s", path, bad);
+    return false;
 }
