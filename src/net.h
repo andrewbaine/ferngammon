@@ -468,7 +468,12 @@ void trainer_flush(Trainer *t);
  * the game, the turn goes on from the position the action left as an
  * ordinary ply, by the trainer's backup. With t->clamp, both targets are
  * clamped (net_clamp_target); the moves and the cube are decided on the
- * net's own values. */
+ * net's own values.
+ *
+ * The opening position, the start as game_new sets it up, is neither
+ * evaluated nor trained: its roll is already thrown and never a double,
+ * so its value before the roll is one the game never uses. Its ply only
+ * plays the thrown roll's best play. */
 int trainer_ply(Trainer *t, Game *g, Rng *r);
 
 /* How training uses a bearoff database (bearoff.h), by config.json's

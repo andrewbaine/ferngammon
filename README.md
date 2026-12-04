@@ -322,7 +322,10 @@ which gcc's build runs at half the speed.
 A ply of self-play expands all 21 rolls, evaluates the successors across a pool
 of threads, then chooses the move, updates the weights and plays on one thread.
 There is one game and one set of weights, so a run with a seed gives the same
-weights at any thread count. Threads divide the states; vector code handles
+weights at any thread count. The opening position is neither evaluated nor
+trained: its roll is already thrown and never a double, so its value before
+the roll is one the game never uses. Its ply only plays the thrown roll's
+best play. Threads divide the states; vector code handles
 one state's neurons at a time. Set the vector width with `-DNET_LANES=16` for
 AVX-512.
 

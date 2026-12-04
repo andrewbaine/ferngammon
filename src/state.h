@@ -53,6 +53,12 @@ static_assert(alignof(GameState) == 32, "GameState must be 32-byte aligned");
  * opening roll is already thrown when they move, so no double is available. */
 GameState state_start(int turn);
 
+/* True if s is the opening position: state_start's, to the byte. No later
+ * position is, since state_next gives a centred cube a double. Training
+ * neither evaluates nor trains it: its roll is already thrown and never a
+ * double, so its value before the roll is one the game never uses. */
+bool state_is_opening(const GameState *s);
+
 /* The same position with the turn handed over: the checkers are seen from the
  * other side, and can_double is reset for the new player. This is a pass, and
  * also how to look at a state from the opponent's side. */

@@ -1337,6 +1337,38 @@ static void test_backups(void) {
     }
 }
 
+/* The opening position is neither evaluated nor trained, under any rules
+ * or backup: its ply leaves the weights alone and plays the thrown roll's
+ * best play by 0-ply. The ply after it trains as usual. */
+static void test_trainer_opening(void) {
+    GameState plays[ROLL_PLAYS_MAX];
+    float values[ROLL_PLAYS_MAX];
+    Rng r = rng_seed(15);
+    for (Backup b = BACKUP_BELLMAN; b <= BACKUP_SAMPLED; b++)
+        for (Rules rules = CUBELESS; rules <= CUBEFUL; rules++) {
+            Net *n = net_new(6, rules, &NET_DEFAULT_SHAPE);
+            Net *same = net_new(6, rules, &NET_DEFAULT_SHAPE);
+            NetTraining cfg = net_training(0.01f);
+            Trainer *t = trainer_new(n, 2, &cfg);
+            t->backup = b;
+            Search *s = search_new(same);
+            Game g;
+            game_new(&g, &r, rules);
+            int roll = roll_index(g.dice[0], g.dice[1]);
+            search_rank(s, &g.state, roll, plays, values);
+            trainer_stats_reset(t);
+            CHECK(trainer_ply(t, &g, &r) == 0);
+            CHECK(t->updates == 0 && net_equal(n, same));
+            CHECK(memcmp(&g.state, &plays[0], sizeof g.state) == 0);
+            trainer_ply(t, &g, &r);
+            CHECK(t->updates > 0 && !net_equal(n, same));
+            search_free(s);
+            trainer_free(t);
+            net_free(n);
+            net_free(same);
+        }
+}
+
 /* The cube is decided at 0-ply before any roll is drawn, so every backup
  * makes the same decision and the same update. Here the net values every
  * position at 0.7, so DT is 1.4: double, and the opponent drops. */
@@ -1392,7 +1424,11 @@ static void test_clamp_target(void) {
             memset(nets[i]->blob, 0, nets[i]->nfloats * sizeof(float));
             *nets[i]->bias_out = 5;
         }
+        /* Not the opening, which is never trained: the same checkers
+         * with a double available. The net is worth 5 everywhere, so
+         * the target is the same. */
         GameState start = state_start(P1);
+        start.can_double = true;
         NetTraining cfg = net_training(0.01f);
         /* 0 clamped by trainer_ply, 1 unclamped, 2 updated by hand
          * toward the bound. */
@@ -1890,6 +1926,28 @@ static void test_lockstep(void) {
     }
     lockstep_clamp = false;
     bearoff_free(db);
+
+    /* Every slot starts at the opening, which is not trained: the first
+     * step plays each slot's best play and moves no weight. */
+    for (Backup backup = BACKUP_BELLMAN; backup <= BACKUP_SAMPLED;
+         backup++) {
+        Net *n = net_new(4, CUBEFUL, &shape);
+        Net *same = net_new(4, CUBEFUL, &shape);
+        Trainer *t = trainer_new(n, 2, &sgd);
+        t->backup = backup;
+        Lockstep *l = lockstep_new(t, CUBEFUL, 5, 9);
+        LockstepCount c = {.wanted = 1000, .net = n};
+        long plies = 0;
+        trainer_stats_reset(t);
+        CHECK(lockstep_step(l, lockstep_count, &c, &plies));
+        CHECK(plies == 5 && t->updates == 0 && net_equal(n, same));
+        CHECK(lockstep_step(l, lockstep_count, &c, &plies));
+        CHECK(t->updates > 0 && !net_equal(n, same));
+        lockstep_free(l);
+        trainer_free(t);
+        net_free(n);
+        net_free(same);
+    }
 
     /* A hard stop: stopped at game N, the weights are those as game N
      * ended, a prefix of any longer run's. */
@@ -4905,6 +4963,7 @@ int main(void) {
     test_sextet();
     test_noise();
     test_backups();
+    test_trainer_opening();
     test_backup_cube_0ply();
     test_clamp_target();
     test_net_backup();

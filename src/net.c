@@ -1821,7 +1821,26 @@ static int decide_cube(Trainer *t, Game *g) {
     return 0;
 }
 
+/* The opening ply: the thrown roll's best play by 0-ply, with no update
+ * and no value of the start itself. */
+static int opening_ply(Trainer *t, Game *g, Rng *r) {
+    Expansion *e = t->e;
+    int roll = roll_index(g->dice[0], g->dice[1]);
+    expand_roll(&g->state, roll, e);
+    net_pool_eval(t->pool, e->states, e->nstates, t->values);
+    bearoff_values(t->bearoff, e->states, e->nstates, t->values);
+    int best = net_best_play(e, t->values, roll);
+    int points = game_play(g, &e->states[roll_state_index(e, roll, best)]);
+    if (points == 0) {
+        g->dice[0] = rng_die(r);
+        g->dice[1] = rng_die(r);
+    }
+    return points;
+}
+
 int trainer_ply(Trainer *t, Game *g, Rng *r) {
+    if (state_is_opening(&g->state))
+        return opening_ply(t, g, r);
     if (rules_has_cube(g->rules) && g->state.can_double) {
         int points = decide_cube(t, g);
         if (points > 0)

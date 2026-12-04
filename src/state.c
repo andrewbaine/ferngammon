@@ -16,6 +16,11 @@ GameState state_start(int turn) {
     };
 }
 
+bool state_is_opening(const GameState *s) {
+    GameState start = state_start(s->turn);
+    return memcmp(s, &start, sizeof start) == 0;
+}
+
 GameState state_next(const GameState *s) {
     GameState r = *s;
     for (int i = 0; i <= BAR; i++)

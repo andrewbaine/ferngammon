@@ -19,6 +19,10 @@
  *   5. In slot order, each ply: its update, then its best move by those
  *      values, then its dice.
  *
+ * A slot at its game's opening (state_is_opening) is neither evaluated
+ * nor trained, as in trainer_ply: it has no cube, draws no rolls, expands
+ * only the thrown roll and makes no update.
+ *
  * A game ends by a win, a drop, or reaching a database that ends games.
  * It is reported the moment it ends, before the next slot's update, and
  * its slot starts a new game, which plays from the next step. So the

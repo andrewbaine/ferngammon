@@ -242,13 +242,18 @@ void lockstep_free(Lockstep *l) {
 }
 
 /* Draws a slot's rolls, as trainer_ply does, and expands them into its
- * thread's buffers. */
+ * thread's buffers. The opening, which is not trained, draws none and
+ * expands only the thrown roll. */
 static void expand_slot(Lockstep *l, Slot *s, Scratch *sc) {
     Expansion *e = sc->e;
     Backup backup = l->t->backup;
     s->roll = roll_index(s->g.dice[0], s->g.dice[1]);
     s->nrolls = 0;
-    if (backup == BACKUP_SEXTET) {
+    if (state_is_opening(&s->g.state)) {
+        s->rolls[0] = s->roll;
+        s->nrolls = 1;
+        expand_roll(&s->g.state, s->roll, e);
+    } else if (backup == BACKUP_SEXTET) {
         int faces[6] = {1, 2, 3, 4, 5, 6};
         for (int i = 5; i > 0; i--) {
             int j = (int)rng_below(&s->rng, (uint32_t)(i + 1));
@@ -262,7 +267,9 @@ static void expand_slot(Lockstep *l, Slot *s, Scratch *sc) {
         s->rolls[0] = s->roll;
         s->nrolls = 1;
     }
-    if (s->nrolls == 0) {
+    if (state_is_opening(&s->g.state)) {
+        /* expanded above */
+    } else if (s->nrolls == 0) {
         expand(&s->g.state, e);
     } else {
         uint32_t mask = 1u << s->roll;
@@ -392,14 +399,18 @@ static void ply_batch(Lockstep *l) {
     LAP(gather);
     GameState *states = l->states.p;
     /* The first slot to update does so with the weights the batch was made
-     * on, so its forward pass is made with the batch, except on the GPU. */
+     * on, so its forward pass is made with the batch, except on the GPU.
+     * An opening makes no update. */
     l->root = -1;
     for (int i = 0; i < l->nslots && l->root < 0; i++)
-        if (l->slots[i].plays)
+        if (l->slots[i].plays && !state_is_opening(&l->slots[i].g.state))
             l->root = i;
-    if (count > 0 && l->gpu != NULL) {
+    if (count > 0 && (l->gpu != NULL || l->root < 0)) {
         l->root = -1;
-        gpu_eval(l, states, (int)count, l->values);
+        if (l->gpu != NULL)
+            gpu_eval(l, states, (int)count, l->values);
+        else
+            net_pool_eval(t->pool, states, (int)count, l->values);
     } else if (count > 0) {
         trainer_eval_root(t, states, (int)count, l->values,
                           &l->slots[l->root].g.state);
@@ -472,9 +483,11 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         Slot *s = &l->slots[i];
         if (!s->plays)
             continue;
-        float delta = update(l, &s->g.state, trained_target(t, s->target),
-                             i == l->root);
-        trainer_check_finite(t, delta);
+        if (!state_is_opening(&s->g.state)) {
+            float delta = update(l, &s->g.state,
+                                 trained_target(t, s->target), i == l->root);
+            trainer_check_finite(t, delta);
+        }
         if (s->cube_at == -1)
             (*plies)++;
         int points = game_play(&s->g, &s->next);
