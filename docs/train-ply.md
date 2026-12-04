@@ -1,212 +1,241 @@
-# Training at 2-ply: a spec
+# Training at n-ply: a spec
 
 Status: proposal, for review before any code.
 
-Self-play chooses its moves at 0-ply. `set train ply 2` chooses them as
-the sampler does at `set sample ply 2`. That play is stronger, so the
-games stay closer to perfect play. It costs about a hundred times as much
-a ply. The search for the chosen move has already done a full-width
-backup of the position it leads to. That backup becomes the target for
-the next ply, so the extra depth improves the targets as well as the
-games, and the target costs nothing extra.
+Self-play decides each turn at 0-ply. `set train ply 2` decides each turn
+as `sample` does at `set sample ply 2`, the cube included. That play is
+stronger, so the games stay closer to perfect play, at about a hundred
+times the cost a ply. The search that decides a turn has already made a
+full-width backup of every position the next turn can start from. Those
+backups are the next turn's targets, so the extra depth improves the
+targets as well as the games, and the targets cost nothing more.
 
 ## Terms
 
 The terms are those of `docs/rollouts.md` and `src/search.h`. `E0` is
 the net. `Hn(t)` is the mean over the 21 rolls of `-E(n-1)(b)`, where
 `b` is that roll's best play by 0-ply. `En(t)` is `Hn(t)` with the cube
-decided at `t`, if a double is available there.
+decided at `t` by `cube_action`, if a double is available there: with
+`ND = Hn(t)` and `DT = 2 Hn(t^)`, where `t^` is `state_double(t)`.
 
-Today a ply at `s` does this:
+## What a ply is
 
-1. If a double is available, decide the cube at 0-ply (`net_cube_0ply`)
-   and train `V(s)` toward the value of the action taken. Call the
-   position this leaves `s'`: `s` with no double available, or `s^`.
-2. Expand all 21 rolls of `s'`, evaluate them, and train `V(s')` toward
-   `H1(s')`, or toward a sextet or sampled estimate of it.
-3. Play the thrown roll's best play by 0-ply, using the values from 2.
+The question is whether a ply is a player's whole turn, cube and checkers,
+or a single decision. The documentation answers it, and the answer
+decides how deep each decision in a `train ply` turn is searched.
+
+**A ply is one turn.** `docs/rollouts.md` ("Plies") defines it: "A ply is
+one turn: the cube action, if there is one, then the roll and the play. A
+ply ends when the turn passes or the game ends." A double and drop is a
+ply; a roll with no legal play is a ply. Double, take, 8/5 6/5 is one ply,
+not two or three.
+
+**Depth counts rolls, not decisions.** "An n-ply search looks n plies
+past the decision: 0-ply is the bare net, 1-ply averages one roll, 2-ply
+two" (`docs/rollouts.md`, "Counting"). Its table "What n means" gives the
+same n to every kind of decision, each averaging n rolls after it:
+
+| decision      | the first of the n rolls is |
+| ------------- | --------------------------- |
+| checker play  | the opponent's              |
+| double or not | the mover's                 |
+| take or drop  | the doubler's               |
+
+So a turn's cube decision and its checker play are both n-ply when the
+turn is. Measured from before the roll, the checker play looks one roll
+further, because its own roll is known; gnubg counts the same way.
+
+**The code counts the same way.** `search.h` defines `En(t)` as the cube
+decided at `t` with the same n as the roll that follows: the cube
+decision uses no depth of its own. Every interior node of the tree decides
+its own cube with the depth it has left. The trainer and the lockstep
+count a cube decision and the play after it as one ply, and a drop as one
+ply. `sample` at `sample ply n` decides both the cube and the move of each
+turn at n-ply.
+
+**What follows for training.** A turn at `train ply n` is decided at
+n-ply as a whole:
+
+- **The cube is decided at n-ply.** Splitting the turn, with its cube at
+  0-ply and its move at n-ply, would make it neither, and it is what the
+  retired 1-ply cube did in reverse. The earlier draft of this spec did
+  exactly that, and claimed it played the sampler's games, which was
+  false: the sampler decides the cube at n-ply.
+- **Interior nodes decide their cubes at the depth they have left**,
+  as `search.h` defines and `sample` and `score` use. No new definition
+  of the search.
+- **0-ply is untouched.** `train ply 0` is today's training: every
+  decision at 0-ply by `net_cube_0ply` and the net's values, as AGENTS.md
+  requires. The n-ply cube exists only where the whole turn is n-ply, as
+  in `sample` and `score`. This is not a second way of deciding the cube
+  at 0-ply. It is the n-ply decision those two already make, and it
+  needs AGENTS.md's and README's wording ("Training decides the cube at
+  0-ply") qualified to `train ply 0`. **This is the one point that needs
+  your explicit approval**, since it touches a stated invariant.
 
 ## The proposal
 
-**At every ply, 0 included, the opening position is neither trained nor
-evaluated.** It is only ever met with its roll already thrown, and that
-roll is never a double, so `V(start)`, an expectation before the roll
-over all 21 rolls, is a value the game never uses. Today's ply 0 trains
-it toward `H1(start)`, which counts the six doubles the opening cannot
-roll: a wrong target, at the cost of a full expansion. From now on the
-opening ply makes no update. It is recognised as the ply whose state is
-`state_start(turn)` to the byte, which only `game_new` makes: with the
-cube centred, every later position has a double available, and tests
-that start `trainer_ply` from a hand-built position still train it. At ply 0 it expands only
-the thrown roll (`expand_roll`) and plays its best play by 0-ply. It
-draws no sextet faces. This changes ply 0 from today: a run is no longer
-the same to the bit as one from before, though it stays deterministic
-at any thread count. It is its own change, landed first, before `train
-ply` exists.
+`set train ply <n>`, with n from 0 to 2 and 0 the default. At 0, nothing
+changes. For n >= 1, a turn at `s`, after its game's opening, does this:
 
-`set train ply <n>`, with n from 0 to 2 and 0 the default. Apart from
-the opening, ply 0 is today's training, unchanged. For n >= 1:
-
-1. **The cube is unchanged.** It is decided at 0-ply and trained toward
-   the value of the action, as AGENTS.md requires. No second path for
-   the cube.
-2. **The target is `Hn(s')`**, taken from the search that chose the move
-   into `s'` (below). Nothing is expanded at `s'` for the target.
-3. **The move** is chosen as the sampler chooses it. Rank the thrown
-   roll's plays by 0-ply, with fresh values (one `expand_roll`, which is
-   cheap). Keep the best, plus up to N - 1 more within delta of it
+1. **The cube.** If a double is available at `s`, decide it by
+   `cube_action(ND, DT)` with `ND = Hn(s)` and `DT = 2 Hn(s^)`. Train
+   `V(s)` toward the value of the action, `En(s)`. A drop ends the game.
+   Otherwise the turn goes on from `s'`, which is `s` held (no double
+   available) or `s^`.
+2. **The target.** Train `V(s')` toward `Hn(s')`: `Hn(s)` if held, since
+   holding does not change the successors, or `Hn(s^)` if taken.
+3. **The move.** Rank the thrown roll's plays by 0-ply, using fresh
+   values. Keep the best, plus up to N - 1 more within delta of it
    (`search_filter`). Play the candidate with the highest `-En(x)`, the
-   first one if several tie (`search_best`). N and delta are
-   `set train play-candidates` (default 8) and `set train play-delta`
-   (default 0.16), the sampler's defaults. So at equal weights, training
-   at ply 2 plays exactly the sampler's games.
-4. **The free backup.** Working out `En(x)` for a candidate computes
-   `Hn(x)`, and if the opponent can double at `x`, `Hn(x^)` as well.
-   Both are full-width over the opponent's 21 rolls. The next ply starts
-   at the chosen `x`, decides its cube at 0-ply, and lands on `x'`,
-   which is `x` held or `x^`. Its target is `Hn(x')`, which the search
-   has already computed: the free Bellman backup. This holds even when
-   the filter keeps one candidate or the move is forced: the chosen
-   play is always searched, so the target exists.
-5. **The opening**, as at ply 0, has no cube decision, no update and
-   no `Hn` of the start position. The opening ply only searches its
-   candidates and plays. Every later ply was reached by a searched move, so every
-   update at n >= 1 uses a carried target, and none is ever computed
-   just for itself. The first update of a game is at the second ply.
+   first of any that tie (`search_best`). At equal weights, this is
+   exactly the sampler's game.
+4. **The free backups.** Searching a candidate `x` for `En(x)` computes
+   `Hn(x)`, and if the opponent may double at `x`, `Hn(x^)` as well. Both
+   are full-width over the opponent's 21 rolls. They are everything the
+   next turn needs: its cube decision (1) and both of its targets (1 and
+   2). So the next turn evaluates nothing before its own search. The
+   chosen play is searched even when the filter keeps only it or the move
+   is forced, so that its backups exist. That costs one candidate, which
+   the sampler skips.
 
-### When the target was computed
+**The opening** is neither evaluated nor trained, as at ply 0 (already on
+main): it has no cube, no update and no `Hn`. Its turn only searches its
+candidates and plays. Every later turn was reached by a searched move, so
+every update at n >= 1 uses backups that are already computed.
 
-A ply at n >= 1 after the opening runs in this order: decide and train
-the cube, train
-`V(s')` toward the carried target, then search the candidates on the
-weights as they now are and play. The carried target was computed with
-the weights of the search that chose the move into `s'`. Between that
-search and its use, the weights move only if the cube decision at `s`
-makes a step (always at batch 1 under the cube; at batch > 1, only when
-it completes a batch), or a checkpoint flushes a partial batch. Then the
-target is one step stale. That is part of the definition, not a cache
-that could change results: it is deterministic and does not depend on
-the thread count. Without the cube it is never stale.
+### Which backup: the lowest variance available
+
+Each update trains toward the best estimate the search has already made,
+never toward a worse one:
+
+- `V(s')` is trained toward `Hn(s')`. The search also computes `H1(s')`
+  on the way to `H2(s')`, and both are free. Both are exact expectations
+  over every roll, so neither has any dice noise. `H2` rests on the net
+  one ply further off, so it carries less of the net's error. There is no
+  reason to train toward `H1` at ply 2.
+- `V(s)`'s cube update is trained toward `En(s)`, from the same backups.
+- Where a bearoff database covers a position, under `bearoff training
+  backup` or `stop`, its exact values take the place of the search's, as
+  they do in `search.c`. That is the lowest variance of all.
+- At n >= 1, `set backup` must be `bellman`. Sextet and sampled trade
+  variance for cost, and here the full backup costs nothing, so `train`
+  refuses the combination: `train ply 2 needs backup bellman`.
+
+### Off-trajectory positions
+
+They are not trained. The tree also holds a full 1-ply backup `H1(b)`
+for every opponent reply `b`. Only the positions the game passes through
+are trained: `s` (its cube) and `s'`.
+
+### When the targets were computed
+
+Targets come from the search of the turn before, on the weights as they
+were then: a step behind, in the lockstep (below). With S slots, the
+updates of the S - 1 other slots come in between. The lockstep's targets
+are already made before the updates that come ahead of them in a step,
+and with the GPU learning, up to S / B - 1 steps behind, so this is the
+same kind of staleness, a step longer. One trained turn at `s` updates `V(s)` and then `V(s')`, both
+toward targets made before either update. Everything is deterministic,
+and nothing depends on the thread count.
 
 ### Depths
 
-- **n = 1**: moves by `-E1(x)`, and the target is `H1(s')`, the same
-  quantity as today's Bellman target. Only the policy changes, and it
-  costs about N times today. This is cheap to have and is a useful
-  control for n = 2. It may show gnubg's odd-ply effect.
-- **n = 2**: the goal. The target is `H2(s')`, one ply deeper than
-  today's.
-- **n >= 3** is refused, because each extra ply costs about 21 x 350
-  times more.
-
-### The cube inside the tree
-
-The search decides the cube at each interior node with the depth it has
-left. For example, `H2(s')` contains the opponent's cube decisions at
-1-ply. This is the search exactly as `sample` and `score` define it,
-and the target is what that search returns. Every decision the game
-actually makes is still made at 0-ply, so the inputs of the declined
-double still get trained on every turn that reaches them. (See open
-question 2.)
+- **n = 1** decides each turn at 1-ply and trains `V(s')` toward
+  `H1(s')`: today's target, made from the search rather than an
+  expansion of `s'`. It costs about N times today's ply. It is a cheap
+  control for n = 2, and may show gnubg's odd-ply effect.
+- **n = 2** is the goal: targets one ply deeper than today's.
+- **n >= 3** is refused. Each extra ply costs about 21 x 350 times more.
 
 ## Settings and runs
 
 - `set train ply <n>` (0..2), `set train play-candidates <N>` (at least
-  1), `set train play-delta <d>` (at least 0). Each gets a `line N: ...`
-  error for bad input. `train ply ... needs backup bellman` is reported
-  if `n >= 1` and `set backup` is sextet or sampled: the search's
-  backups are full-width, so the other two have no meaning here.
-- `config.json` gets `"train ply"`, `"train play-candidates"` and
-  `"train play-delta"`, written only when the ply is not 0. Old runs
-  then resume unchanged, and the config version stays 3. A run changes
-  ply by editing `config.json` and resuming, as it changes backup.
-  `resume` reads them back, and `train`'s start-up line names the ply.
-- `README.md` (Training), `HELP` and `config.json` are kept consistent.
+  1, default 8) and `set train play-delta <d>` (at least 0, default
+  0.16), the sampler's defaults, separate from the sampler's settings.
+  Each has a `line N: ...` error for bad input.
+- `config.json` gains `"train ply"`, `"train play-candidates"` and
+  `"train play-delta"`, written only when the ply is not 0, so old runs
+  resume unchanged. A run changes its ply by editing `config.json` and
+  resuming, as with backup. `train`'s start-up line names the ply.
+- `README.md` (Training), `HELP`, `config.json` and AGENTS.md's cube
+  wording are kept consistent.
 
 ## Implementation
 
-`Search` runs one position at a time, one thread, and one small batch
-per node. Training has a `NetPool` and needs big batches, so a new
-module `src/lookahead.{c,h}` computes the same values in batches, one
-tree level at a time:
+`train` runs through the lockstep (`src/lockstep.*`), S slots of games a
+ply at a time, on the CPU pool or the GPU. `trainer_ply` is no longer
+what `train` calls. So `train ply` belongs in the lockstep. Its batches
+fit the search well: every slot's candidates in one batch per tree level.
 
-1. **Level 0.** Expand every candidate `x` (one `Expansion` each, reused
-   between plies). Under cube rules, where `x` can double, add the
-   successors with the cube turned (search.c's `turn_cube`). Evaluate
-   them all in one `net_pool_eval`, then apply `bearoff_values` on one
-   thread, as `trainer_ply` does. Terminal and covered candidates take
-   their exact values, as in `value_at`.
-2. **Level 1** (n = 2), one batch per candidate: for each roll and each
-   half (held or turned), find the 0-ply best play `b`. Each distinct
-   `b` is expanded once, along with its turned successors if `b` can
-   double. All of these are evaluated in one pool batch of about
-   7,000 to 15,000 states. Successor states and the ranges of their
-   rolls are copied into arrays that grow as needed, so a worst-case
-   `Expansion` is never kept for every `b`.
-3. **Reduce** in search.c's exact order: `mean_of_rolls`, then
-   `cube_action`. The results match `search_value` and `search_hold` to
+A new module, `src/lookahead.{c,h}`, computes `search.c`'s values for
+many roots at once, a tree level at a time, with evaluation through a
+callback (the pool or the GPU):
+
+1. **Level 0.** Expand every candidate of every slot. Where a candidate
+   may double, add its successors with the cube turned (`turn_cube`).
+   Evaluate everything in one batch, then apply `bearoff_values` on one
+   thread. Terminal and covered candidates take their exact values, as in
+   `value_at`.
+2. **Level 1** (n = 2). For each candidate, each roll and each half (held
+   or turned), take the 0-ply best play `b`. Expand each distinct `b`
+   once, with its turned successors if `b` may double. Evaluate them all
+   in one batch: about 7,000 to 15,000 states a candidate. Their states
+   and roll ranges go into growing arrays, as the lockstep's slots do
+   now. No worst-case `Expansion` is kept per `b`.
+3. **Reduce** in `search.c`'s exact order: `mean_of_rolls`, then
+   `cube_action`. The results equal `search_value` and `search_hold` to
    the bit.
 
-Expansion stays on the caller's thread, since it is fast next to the
-net. `net_values` gives every position the same bits in any batch, so
-the result does not depend on how the work is split across threads.
-`trainer_ply` gets a branch for n >= 1. Apart from the opening, the
-ply-0 path is not touched.
-The `Trainer` keeps the carried-over target: the state it is for, `Hn`
-and `Hn(x^)`. The target is used only if the next ply's `s'` matches
-by `memcmp`, and it is dropped when a game starts.
+The lockstep's step at n >= 1: (1) each slot's cube and its update, from
+its carried backups; (2) each slot's `V(s')` update; (3) rank and filter
+each slot's thrown roll, from one batch; (4) the lookahead of every
+slot's candidates; (5) each slot's play, keeping the chosen candidate's
+`Hn(x)` and `Hn(x^)` for its next turn. The slot state, saved by
+`lockstep_save`, gains those two values. Expansion is shared among the
+threads by slot, as now. `net_values` gives every position the same bits
+in any batch, so the results do not depend on the thread count. The step
+at ply 0 is not touched. `trainer_ply` stays at ply 0, and the
+lockstep's check that one slot trains as `trainer_ply` does applies
+there.
 
 ### Cost
 
-Per candidate, about `350 + 21 x 350 ~ 7,700` evaluations, and up to
-twice that where doubles are available. With 3 to 8 candidates, that is
-roughly 100 to 200 times the evaluations of today's ply. The batches
-are far bigger, though, which suits both the pool and `net_values`'
-blocking, so the slowdown in wall time should be smaller. `bench` (the
-training-speed command) will report plies/s for `train ply`, and the
-README will give measured numbers.
+Each candidate costs about `350 + 21 x 350 ~ 7,700` evaluations, up to
+twice that where doubles are available. A turn has 1 to 8 candidates.
+`bench` will report plies/s at `train ply`, and the README will give the
+measured numbers.
 
 Possible later work, not in this pass: dedupe the `b` positions across
-candidates, which gives the same values with fewer evaluations.
+candidates and slots, which gives the same values with fewer
+evaluations.
 
 ## Tests
 
 - `build/test`: at random positions under all four rules, with and
-  without a bearoff database, lookahead's `En(x)`, `Hn` and `Hn(x^)`
+  without a bearoff database, lookahead's `En(x)`, `Hn(x)` and `Hn(x^)`
   equal `search_value`, `search_hold` and `search_cube` to the bit, for
   n = 1 and 2.
-- `build/test`: training at ply 2 gives identical weights at 1 and 4
-  threads (like `test_net_threads`).
-- `build/test`: with play-candidates 1, the move played is the 0-ply
-  best, and the target is still `H2(s')` (checked against
-  `search_hold`).
-- `build/test`: at ply 0 and ply 2, under every backup, the opening
-  ply makes no update, and the net evaluates no state equal to the
-  start position.
-- `build/test`: apart from the opening, ply 0 is unchanged. The existing determinism and golden
-  checks cover this.
-- `test/smoke.sh`: a tiny `train` at `set train ply 2`, which checks the
-  `config.json` keys and a resume, plus the error lines for a bad ply, a
-  bad candidate count or delta, and a non-bellman backup.
-- `make tsan`, since the pool gets new batch shapes.
+- `build/test`: from fixed weights with the rates at 0, a lockstep slot
+  at `train ply 2` plays the sampler's game move for move and cube for
+  cube, and each update's target equals `search_hold` or `search_value`
+  of its position.
+- `build/test`: at `train ply 2`, the same weights at 1, 2 and 5 threads
+  and any slot count's games game by game; a saved and loaded lockstep
+  goes on to the bit.
+- `build/test`: the opening makes no update at `train ply 2`.
+- `test/smoke.sh`: a tiny `train` at `set train ply 2`, checking the
+  `config.json` keys and a resume, plus the error lines for a bad ply,
+  candidate count or delta, and for a backup other than bellman.
+- `make tsan` and `make asan`, since the pool gets new batch shapes and
+  the lockstep new state.
 
-## Open questions
+## Decided
 
-1. **Which free backup?** This spec trains `V(s')` toward `H2(s')`. The
-   search also computes `H1(s')` at level 0, today's target, for free.
-   Should n = 2 train toward `H2` (deeper, as proposed) or `H1` (today's
-   target, so that only the policy changes)? A setting could offer
-   both.
-2. **The cube in the tree.** The proposal uses the search as defined,
-   with each interior node deciding its cube at the depth it has left.
-   The alternative is to decide interior cubes at 0-ply as well, but
-   that would mean a new definition that `sample` and `score` do not
-   share.
-3. **The interior nodes.** The tree also contains full 1-ply backups
-   `H1(b)` for every opponent reply `b`. They could be extra training
-   pairs, about 21 per candidate, all for free. They are left out: they
-   are off the trajectory, they would change the state distribution, and
-   they would multiply the updates per ply. Do you want them?
-4. **Filter defaults.** Should the defaults be the sampler's 8 and 0.16
-   (proposed, so training at ply 2 plays the sampler's games), or
-   something tighter for speed?
+1. Train toward the lowest-variance free backup there is: `Hn` from the
+   deepest level searched, or the database's exact value.
+2. A ply is one turn. At n >= 1 the whole turn, cube included, is
+   decided at n-ply. Interior nodes decide their cubes at the depth they
+   have left. This needs approval, because of AGENTS.md's cube wording.
+3. No training off the trajectory.
+4. The filter is configurable, with defaults of 8 and 0.16.
