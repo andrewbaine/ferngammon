@@ -28,8 +28,24 @@ Today a ply at `s` does this:
 
 ## The proposal
 
-`set train ply <n>`, with n from 0 to 2 and 0 the default. At 0 every
-ply stays exactly as it is today, to the bit. For n >= 1:
+**At every ply, 0 included, the opening position is neither trained nor
+evaluated.** It is only ever met with its roll already thrown, and that
+roll is never a double, so `V(start)`, an expectation before the roll
+over all 21 rolls, is a value the game never uses. Today's ply 0 trains
+it toward `H1(start)`, which counts the six doubles the opening cannot
+roll: a wrong target, at the cost of a full expansion. From now on the
+opening ply makes no update. It is recognised as the ply whose state is
+`state_start(turn)` to the byte, which only `game_new` makes: with the
+cube centred, every later position has a double available, and tests
+that start `trainer_ply` from a hand-built position still train it. At ply 0 it expands only
+the thrown roll (`expand_roll`) and plays its best play by 0-ply. It
+draws no sextet faces. This changes ply 0 from today: a run is no longer
+the same to the bit as one from before, though it stays deterministic
+at any thread count. It is its own change, landed first, before `train
+ply` exists.
+
+`set train ply <n>`, with n from 0 to 2 and 0 the default. Apart from
+the opening, ply 0 is today's training, unchanged. For n >= 1:
 
 1. **The cube is unchanged.** It is decided at 0-ply and trained toward
    the value of the action, as AGENTS.md requires. No second path for
@@ -52,11 +68,9 @@ ply stays exactly as it is today, to the bit. For n >= 1:
    has already computed: the free Bellman backup. This holds even when
    the filter keeps one candidate or the move is forced: the chosen
    play is always searched, so the target exists.
-5. **The opening position is neither trained nor evaluated.** Its roll
-   is the opening roll, which is already thrown and is never a double,
-   so there is no cube decision, no update and no `Hn` of it. The
-   opening ply (`g->plies == 0`) only searches its candidates and
-   plays. Every later ply was reached by a searched move, so every
+5. **The opening**, as at ply 0, has no cube decision, no update and
+   no `Hn` of the start position. The opening ply only searches its
+   candidates and plays. Every later ply was reached by a searched move, so every
    update at n >= 1 uses a carried target, and none is ever computed
    just for itself. The first update of a game is at the second ply.
 
@@ -136,7 +150,8 @@ tree level at a time:
 Expansion stays on the caller's thread, since it is fast next to the
 net. `net_values` gives every position the same bits in any batch, so
 the result does not depend on how the work is split across threads.
-`trainer_ply` gets a branch for n >= 1. The ply-0 path is not touched.
+`trainer_ply` gets a branch for n >= 1. Apart from the opening, the
+ply-0 path is not touched.
 The `Trainer` keeps the carried-over target: the state it is for, `Hn`
 and `Hn(x^)`. The target is used only if the next ply's `s'` matches
 by `memcmp`, and it is dropped when a game starts.
@@ -165,9 +180,10 @@ candidates, which gives the same values with fewer evaluations.
 - `build/test`: with play-candidates 1, the move played is the 0-ply
   best, and the target is still `H2(s')` (checked against
   `search_hold`).
-- `build/test`: at ply 2 the opening ply makes no update, and the net
-  evaluates no state equal to the start position.
-- `build/test`: ply 0 is unchanged. The existing determinism and golden
+- `build/test`: at ply 0 and ply 2, under every backup, the opening
+  ply makes no update, and the net evaluates no state equal to the
+  start position.
+- `build/test`: apart from the opening, ply 0 is unchanged. The existing determinism and golden
   checks cover this.
 - `test/smoke.sh`: a tiny `train` at `set train ply 2`, which checks the
   `config.json` keys and a resume, plus the error lines for a bad ply, a
