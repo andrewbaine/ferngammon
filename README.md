@@ -623,14 +623,16 @@ at 1-ply, and are refused.
 
 ## Nets
 
-The best net of each rules on 2026-12-03, with its loss at 0-ply on the
+The best net of each rules on 2026-12-04, with its loss at 0-ply on the
 benchmarks of its rules above, all decisions (the doubles alone in
 brackets). Each is named by its key, as in "Benchmarks":
 
 | cubeful | written (UTC) | bench-ref | bench-cube0 | bench-c3m |
 | ------- | ------------- | --------- | ----------- | --------- |
-| `cube0c/cube0-s1/run/9279906.net`, the best | 2026-11-19 05:10 | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
-| `reference/cubeful256-5500000.net`, its start's line, for comparison | 2026-11-17 03:45 | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
+| `grow512b/w512-s1/run/14512311.net`, the best | 2026-12-04 08:31 | 0.0089 (0.0037) | 0.0086 (0.0081) | 0.0084 (0.0082) |
+| `grow512b/w512-s2/run/14549886.net`, its twin of another seed | 2026-12-04 08:32 | 0.0089 (0.0035) | 0.0083 (0.0086) | 0.0085 (0.0082) |
+| `cube0c/cube0-s1/run/9279906.net`, the start of both, for comparison | 2026-11-19 05:10 | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
+| `reference/cubeful256-5500000.net`, for comparison | 2026-11-17 03:45 | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
 
 | money | written (UTC) | bench-money | bench-mc0 |
 | ----- | ------------- | ----------- | --------- |
@@ -638,18 +640,28 @@ brackets). Each is named by its key, as in "Benchmarks":
 | `money0/mold-s1/run/14098947.net`, its twin of another seed | 2026-12-03 01:06 | 0.0114 (0.0056) | 0.0077 (0.0040) |
 | `money256/c2/money/5500000.net`, the start of both, for comparison | 2026-11-17 13:02 | 0.0142 (0.0306) | 0.0116 (0.0382) |
 
-- **cubeful: `cube0c/cube0-s1/run/9279906.net`.** 256,256 relu, tesauro:
-  `reference/cubeless256-5600000.net` trained cubeful for 8 hours with
-  the cube at 0-ply (`jobs/sky/cube0.sh`). Its doubles lose a sixth of
-  what `reference/cubeful256-5500000.net`'s do on `bench-ref`. Six more
-  hours of training, by sextet or
-  Bellman at alpha 0.001 or 0.0005, did not improve it on `bench-ref`
+- **cubeful: `grow512b/w512-s1/run/14512311.net`, or
+  `grow512b/w512-s2`'s, alike.** 512,512 relu, tesauro: `cube0c/cube0-s1/run/9279906.net`
+  widened to 512,512 by `widen` and trained cubeful for 16 hours, sextet,
+  alpha 0.0005 (`jobs/sky/grow512b.sh`). Paired with the net it grew
+  from, each is ahead on all three benchmarks, by 0.0006 to 0.0012, and
+  ahead of the same start trained 16 hours at 256,256 by 0.0006 on
+  `bench-ref`. The gain is in checker play; the doubles are as good as
+  before. It costs about 3 times as much a ply, in training and in play.
+  The two seeds differ by 0.0001 +/- 0.0002 on `bench-ref`, so neither
+  is the better; `w512-s1` is listed first for that 0.0001.
+- **Its start, `cube0c/cube0-s1/run/9279906.net`.** 256,256 relu,
+  tesauro: `reference/cubeless256-5600000.net` trained cubeful for 8
+  hours with the cube at 0-ply (`jobs/sky/cube0.sh`). Its doubles lose a
+  sixth of what `reference/cubeful256-5500000.net`'s do on `bench-ref`.
+  Six more hours of training, by sextet or Bellman at alpha 0.001 or
+  0.0005, did not improve it on `bench-ref`
   (`jobs/sky/finish256.sh`), though it gained about 0.0006 on the other
   two, which its own line made: at 256,256 it has stopped improving.
-  Widened to 512,512 it gained about 0.0004 on `bench-ref` in 7 hours, at
-  a third of the speed (`jobs/sky/grow512.sh`): within the noise of one
-  net, so it stays the one listed until `jobs/sky/grow512b.sh`, the same
-  for 16 hours at alpha 0.0005, says otherwise.
+  Widened to 512,512 and trained 7 hours at alpha 0.001, it gained about
+  0.0004 on `bench-ref` (`jobs/sky/grow512.sh`), but one seed diverged
+  three times at that rate; `jobs/sky/grow512b.sh` above is the same at
+  0.0005 for 16 hours.
 - **money: `money0/mold-s2/run/14057347.net`, or `money0/mold-s1`'s,
   alike.** 256,256 relu, tesauro, jacoby. The `money0` experiment
   (`jobs/sky/money0-cube0.sh`) trained two starts for 8 hours each under
