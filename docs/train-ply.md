@@ -52,12 +52,18 @@ ply stays exactly as it is today, to the bit. For n >= 1:
    has already computed: the free Bellman backup. This holds even when
    the filter keeps one candidate or the move is forced: the chosen
    play is always searched, so the target exists.
-5. **The opening ply** of a game was not reached by a searched move, so
-   it computes `Hn(s')` itself. That is one candidate's worth of work.
+5. **The opening position is neither trained nor evaluated.** Its roll
+   is the opening roll, which is already thrown and is never a double,
+   so there is no cube decision, no update and no `Hn` of it. The
+   opening ply (`g->plies == 0`) only searches its candidates and
+   plays. Every later ply was reached by a searched move, so every
+   update at n >= 1 uses a carried target, and none is ever computed
+   just for itself. The first update of a game is at the second ply.
 
 ### When the target was computed
 
-A ply at n >= 1 runs in this order: decide and train the cube, train
+A ply at n >= 1 after the opening runs in this order: decide and train
+the cube, train
 `V(s')` toward the carried target, then search the candidates on the
 weights as they now are and play. The carried target was computed with
 the weights of the search that chose the move into `s'`. Between that
@@ -159,6 +165,8 @@ candidates, which gives the same values with fewer evaluations.
 - `build/test`: with play-candidates 1, the move played is the 0-ply
   best, and the target is still `H2(s')` (checked against
   `search_hold`).
+- `build/test`: at ply 2 the opening ply makes no update, and the net
+  evaluates no state equal to the start position.
 - `build/test`: ply 0 is unchanged. The existing determinism and golden
   checks cover this.
 - `test/smoke.sh`: a tiny `train` at `set train ply 2`, which checks the
