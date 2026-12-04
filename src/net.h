@@ -273,6 +273,31 @@ NetTraining net_training(float alpha);
 /* NULL if the settings can be trained with, else what is wrong. */
 const char *training_check(const NetTraining *t);
 
+/* A learning-rate schedule: a factor on every layer's rate, a function of
+ * the games trained only, so that a run resumed at a game count trains at
+ * the rate it would have had. Over a run's games from..to:
+ *
+ *   constant  1
+ *   linear    from 1 down to end, in a straight line
+ *   cosine    from 1 down to end, along half a cosine
+ *
+ * then, for the first warmup games, times a ramp from 0.1 up to 1, as a
+ * new head on a trained net wants. Past to, the factor stays at its end. */
+typedef enum { SCHED_CONSTANT, SCHED_LINEAR, SCHED_COSINE } ScheduleKind;
+
+typedef struct {
+    ScheduleKind kind;
+    float end;       /* the factor at to, in [0, 1] */
+    uint64_t warmup; /* games */
+} NetSchedule;
+
+const char *schedule_name(ScheduleKind k);
+bool schedule_parse(const char *name, ScheduleKind *k);
+
+/* The factor at games, for a run from..to. */
+double net_schedule_factor(const NetSchedule *s, uint64_t from, uint64_t to,
+                           uint64_t games);
+
 /* Threads that evaluate a batch together. The caller is one of them, and the
  * others spin between batches, since a ply is too short to sleep through. */
 typedef struct NetPool NetPool;
@@ -450,6 +475,11 @@ float trained_target(Trainer *t, float target);
 /* Counts an update made elsewhere, as by a GPU, in the trainer's figures:
  * its delta and its step, as trainer_update keeps them. */
 void trainer_note(Trainer *t, float delta, float step);
+
+/* Sets the rates the trainer steps at from now on, as a schedule moves
+ * them (net_schedule_factor); a batch part made steps at the rates of its
+ * step. */
+void trainer_set_rates(Trainer *t, const NetRates *rates);
 
 /* Stops the program with the last updates' figures if delta is not
  * finite: a diverged net must not overwrite anything worth keeping. */

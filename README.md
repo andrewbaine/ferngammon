@@ -474,6 +474,16 @@ from before a setting existed gets its default.
   of the batch's start, are averaged into one step. A partial batch is
   stepped before each checkpoint. Updates are those of consecutive plies of
   the one game, so a batch is correlated, not a random sample.
+- `set schedule constant|linear|cosine`, default constant: the rates over
+  the run's games, a factor on every layer's alpha. linear and cosine run
+  from 1 at the run's first game down to `set schedule end` (default 0.1)
+  at `episodes`, and stay there past it. `set warmup <games>`, default 0,
+  multiplies that by a ramp from 0.1 to 1 over the run's first games, for
+  a new head on a trained net. The factor depends on the games alone, so a
+  resumed run steps at the rate it would have had; `config.json` keeps the
+  schedule and `"start"`, the games the run began at. Raising `episodes`
+  to extend a run stretches what is left of its schedule over the longer
+  run. Each checkpoint's line ends with the factor, as `rate x0.5250`.
 - `set weight-decay <d>`, default 0: each step shrinks every weight by
   `rate * d` of itself, decoupled from the gradient as in AdamW.
 - `set init <scale>|he|xavier`, default 0.1: a new net's weights are

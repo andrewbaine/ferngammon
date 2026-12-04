@@ -1175,6 +1175,41 @@ const char *training_check(const NetTraining *t) {
     return NULL;
 }
 
+/* ---- the schedule ---- */
+
+static const char *const SCHED_NAMES[] = {"constant", "linear", "cosine"};
+
+const char *schedule_name(ScheduleKind k) {
+    return SCHED_NAMES[k];
+}
+
+bool schedule_parse(const char *name, ScheduleKind *k) {
+    for (int i = 0; i <= SCHED_COSINE; i++)
+        if (strcmp(name, SCHED_NAMES[i]) == 0) {
+            *k = (ScheduleKind)i;
+            return true;
+        }
+    return false;
+}
+
+/* M_PI is POSIX, not C11. */
+static const double PI = 3.14159265358979323846;
+
+double net_schedule_factor(const NetSchedule *s, uint64_t from, uint64_t to,
+                           uint64_t games) {
+    double done = games > from ? (double)(games - from) : 0;
+    double span = to > from ? (double)(to - from) : 1;
+    double p = done / span < 1 ? done / span : 1;
+    double f = 1;
+    if (s->kind == SCHED_LINEAR)
+        f = 1 + ((double)s->end - 1) * p;
+    else if (s->kind == SCHED_COSINE)
+        f = s->end + (1 - (double)s->end) * (1 + cos(PI * p)) / 2;
+    if (done < (double)s->warmup)
+        f *= 0.1 + 0.9 * done / (double)s->warmup;
+    return f;
+}
+
 /* ---- the pool ---- */
 
 static inline void cpu_relax(void) {
@@ -1718,6 +1753,10 @@ static float update(Trainer *t, const GameState *s, float target, bool done) {
 
 float trainer_update(Trainer *t, const GameState *s, float target) {
     return update(t, s, target, false);
+}
+
+void trainer_set_rates(Trainer *t, const NetRates *rates) {
+    t->cfg.alpha = *rates;
 }
 
 void trainer_note(Trainer *t, float delta, float step) {

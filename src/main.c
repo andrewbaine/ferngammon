@@ -100,6 +100,12 @@ static const char HELP_NET[] =
     "set clamp on|off               clamp each TD target to what the rules\n"
     "                               can be worth, 3 or 1 under dmp (default\n"
     "                               off)\n"
+    "set schedule <how>             the rates over the run's games: constant\n"
+    "                               (default), or linear or cosine down to\n"
+    "                               schedule end times alpha at episodes\n"
+    "set schedule end <f>           that factor, in [0, 1] (default 0.1)\n"
+    "set warmup <games>             the rates ramp from 0.1 times up over a\n"
+    "                               run's first games (default 0)\n"
     ;
 
 /* The training settings, its own literal for the same reason. */
@@ -235,6 +241,8 @@ typedef struct {
     int nalpha; /* rates given: one for all layers, or one per weight layer */
     Backup backup;
     bool clamp; /* the TD targets, to net_target_bound */
+    NetSchedule schedule; /* the rates' factor over the run's games */
+    uint64_t start; /* the games the run started from, where it begins */
     float alpha[NET_MAX_LAYERS + 1];
     NetTraining training; /* all but the rates, which are alpha */
     NetInit init;
@@ -944,6 +952,20 @@ static const char *write_config(const Session *s) {
         ok = fputs(",\n  \"clamp\": \"on\"", f) >= 0;
     if (ok && s->slots != 1)
         ok = fprintf(f, ",\n  \"slots\": %d", s->slots) >= 0;
+    /* A schedule, and the games its run started from, which it is a
+     * function of; written only when the rates move, as runs before it
+     * kept them constant. */
+    if (ok && (s->schedule.kind != SCHED_CONSTANT || s->schedule.warmup > 0)) {
+        char end[32];
+        format_float(s->schedule.end, end, sizeof end);
+        ok = fprintf(f, ",\n  \"schedule\": \"%s\",\n"
+                        "  \"schedule end\": %s,\n"
+                        "  \"warmup\": %llu,\n"
+                        "  \"start\": %llu",
+                     schedule_name(s->schedule.kind), end,
+                     (unsigned long long)s->schedule.warmup,
+                     (unsigned long long)s->start) >= 0;
+    }
     /* The GPU rounds otherwise, so a run says if it trained on one. */
     if (ok && s->gpu != GPU_OFF)
         ok = fprintf(f, ",\n  \"gpu\": \"%s\"", GPU_USES[s->gpu]) >= 0;
@@ -1001,7 +1023,9 @@ static const char *config_types(const Config *c) {
         {"from", CONFIG_STRING}, {"from games", CONFIG_NUMBER},
         {"bearoff", CONFIG_STRING}, {"bearoff hash", CONFIG_STRING},
         {"bearoff training", CONFIG_STRING}, {"slots", CONFIG_NUMBER},
-        {"gpu", CONFIG_STRING}
+        {"gpu", CONFIG_STRING}, {"schedule", CONFIG_STRING},
+        {"schedule end", CONFIG_NUMBER}, {"warmup", CONFIG_NUMBER},
+        {"start", CONFIG_NUMBER}
     };
     for (int i = 0; i < c->count; i++) {
         const ConfigField *f = &c->field[i];
@@ -1022,6 +1046,8 @@ static const char *config_types(const Config *c) {
         return "version must be 1, 2 or 3";
     return NULL;
 }
+
+static bool parse_long(const char *text, long min, long *out);
 
 static const char *read_config(Session *s, const char *dir) {
     /* msg holds the path and a bearoff database's error of up to 1200. */
@@ -1132,7 +1158,8 @@ static const char *read_config(Session *s, const char *dir) {
         {"adam beta2", "0.999"},     {"adam epsilon", "1e-8"},
         {"weight-decay", "0"},       {"init", "0.1"},
         {"clamp", "off"},            {"slots", "1"},
-        {"gpu", "off"}};
+        {"gpu", "off"},              {"schedule", "constant"},
+        {"schedule end", "0.1"},     {"warmup", "0"}};
     for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
         const char *key = optional[i][0];
         const char *err = cmd_set(s, key,
@@ -1181,6 +1208,17 @@ static const char *read_config(Session *s, const char *dir) {
         snprintf(msg, sizeof msg, "%s: bearoff without bearoff training",
                  path);
         return msg;
+    }
+    /* Where the run's schedule begins: absent in runs without one, which
+     * have no use for it. */
+    s->start = 0;
+    if (json_field(c, "start", value, sizeof value)) {
+        long st;
+        if (!parse_long(value, 0, &st)) {
+            snprintf(msg, sizeof msg, "%s: start: a number of games", path);
+            return msg;
+        }
+        s->start = (uint64_t)st;
     }
     if (strlen(dir) >= sizeof s->checkpoints)
         return "checkpoints path is too long";
@@ -1246,6 +1284,9 @@ static const char *cmd_train(Session *s) {
         s->net_hashed = false;
         s->games = 0;
     }
+    /* The schedule runs over the games this run trains, from where its net
+     * starts to episodes. */
+    s->start = s->games;
     err = write_config(s);
     if (err == NULL)
         err = save_checkpoint(s, "latest.net");
@@ -1325,6 +1366,8 @@ typedef struct {
     Trainer *t;
     Lockstep *l;
     Rules rules;
+    NetRates base;  /* the rates at the schedule's factor 1 */
+    double factor;  /* the schedule's factor now */
     long plies, drops, since, ended;
     double start;
     bool done;
@@ -1364,12 +1407,18 @@ static const char *train_checkpoint(TrainLoop *loop) {
     if (s->clamp)
         snprintf(clamped, sizeof clamped, "  clamped %.4f%%",
                  100.0 * (double)t->clamped / n_up);
+    /* With a schedule, the factor on alpha the next updates step at. */
+    char factor[32] = "";
+    if (s->schedule.kind != SCHED_CONSTANT || s->schedule.warmup > 0)
+        snprintf(factor, sizeof factor, "  rate x%.4f",
+                 net_schedule_factor(&s->schedule, s->start,
+                                     (uint64_t)s->episodes, s->games));
     log_line(stdout, "games %8llu  plies/s %6.0f  drops %5.1f%%%s  vs "
-             "random: win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f%s",
+             "random: win %5.1f%% pts %+.3f  td %.4f  step %.3f max %.3f%s%s",
              (unsigned long long)s->games, (double)loop->plies / secs,
              100.0 * (double)loop->drops / (double)since, at_db,
              100 * win_rate, ppg, sqrt(t->td_sq / n_up), t->step_sum / n_up,
-             t->step_max, clamped);
+             t->step_max, clamped, factor);
     trainer_stats_reset(t);
 
     /* The net, its training state (the slots' games and dice and the
@@ -1388,6 +1437,23 @@ static const char *train_checkpoint(TrainLoop *loop) {
     return err;
 }
 
+/* The rates at the run's games: alpha times the schedule's factor there,
+ * set before the next update. Only a schedule moves them. */
+static void schedule_rates(TrainLoop *loop) {
+    Session *s = loop->s;
+    if (s->schedule.kind == SCHED_CONSTANT && s->schedule.warmup == 0)
+        return;
+    double f = net_schedule_factor(&s->schedule, s->start,
+                                   (uint64_t)s->episodes, s->games);
+    if (f == loop->factor)
+        return;
+    loop->factor = f;
+    NetRates r = loop->base;
+    for (int k = 0; k <= NET_MAX_LAYERS; k++)
+        r.rate[k] = (float)(r.rate[k] * f);
+    lockstep_set_rates(loop->l, &r);
+}
+
 /* A game has ended. The run stops at once at its last game: no other
  * update is made, whatever the other slots were doing. */
 static bool train_game_ended(void *ctx, const Game *g, int points,
@@ -1403,10 +1469,13 @@ static bool train_game_ended(void *ctx, const Game *g, int points,
     /* A signal is checkpointed once the loop has stopped. */
     if (stopping && !last)
         return false;
-    if (loop->since < s->checkpoint_every && !last)
+    if (loop->since < s->checkpoint_every && !last) {
+        schedule_rates(loop);
         return true;
+    }
     loop->err = train_checkpoint(loop);
     loop->done = last;
+    schedule_rates(loop);
     return loop->err == NULL && !last;
 }
 
@@ -1471,6 +1540,15 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
         snprintf(with, sizeof with, ", bearoff %s %d %d by %s",
                  s->bearoff_path, s->bearoff->checkers, s->bearoff->points,
                  bearoff_training_name(s->bearoff_training));
+    char sched[96] = "";
+    if (s->schedule.kind != SCHED_CONSTANT || s->schedule.warmup > 0) {
+        char end[32];
+        format_float(s->schedule.end, end, sizeof end);
+        snprintf(sched, sizeof sched, ", %s schedule to %s from %llu, "
+                 "warmup %llu", schedule_name(s->schedule.kind), end,
+                 (unsigned long long)s->start,
+                 (unsigned long long)s->schedule.warmup);
+    }
     char slots[48] = "";
     if (s->slots > 1 || s->gpu != GPU_OFF)
         snprintf(slots, sizeof slots, ", %d slots%s", s->slots,
@@ -1478,10 +1556,11 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
                  : s->gpu == GPU_ON  ? " on the gpu"
                                      : "");
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
-             "backup %s%s, %s%s, %d threads, seed %llu%s",
+             "backup %s%s, %s%s%s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
              alpha, backup_name(s->backup), s->clamp ? " clamped" : "",
-             optimizer, slots, s->threads, (unsigned long long)s->seed, with);
+             optimizer, sched, slots, s->threads, (unsigned long long)s->seed,
+             with);
 
     /* A run's slots throw their dice from its seed and the games it starts
      * from. A resumed one then goes on from latest.state instead: its
@@ -1507,7 +1586,9 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
         return err;
     }
     TrainLoop loop = {.s = s, .t = t, .l = l, .rules = rules,
+                      .base = training.alpha, .factor = 1,
                       .start = now()};
+    schedule_rates(&loop);
     while (loop.err == NULL && !loop.done && !stopping) {
         s->net_hashed = false;
         if (!lockstep_step(l, train_game_ended, &loop, &loop.plies))
@@ -1726,6 +1807,19 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
             return "alpha needs at least one rate";
         memcpy(s->alpha, rates, sizeof rates);
         s->nalpha = count;
+    } else if (strcmp(key, "schedule") == 0) {
+        if (!schedule_parse(value, &s->schedule.kind))
+            return "schedule is constant, linear or cosine";
+    } else if (strcmp(key, "schedule end") == 0) {
+        char *end;
+        double v = strtod(value, &end);
+        if (end == value || *end != '\0' || !(v >= 0 && v <= 1))
+            return "schedule end is a factor in [0, 1]";
+        s->schedule.end = (float)v;
+    } else if (strcmp(key, "warmup") == 0) {
+        if (!parse_long(value, 0, &n))
+            return "warmup is a number of games, 0 or more";
+        s->schedule.warmup = (uint64_t)n;
     } else if (strcmp(key, "backup") == 0) {
         if (!backup_parse(value, &s->backup))
             return "backup is bellman, sextet or sampled";
@@ -2759,6 +2853,7 @@ int main(int argc, char **argv) {
                  .seed = (uint64_t)time(NULL),
                  .checkpoint_every = 10000,
                  .slots = 1,
+                 .schedule = {SCHED_CONSTANT, 0.1f, 0},
                  .sample_ply = 2,
                  .sample_play_candidates = 8,
                  .sample_play_delta = 0.16,

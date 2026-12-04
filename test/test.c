@@ -1506,6 +1506,41 @@ static void test_net_threads_with(Rules r0, const NetShape *shape,
         net_free(nets[i]);
 }
 
+/* The schedule's factor: constant is 1; linear and cosine run from 1 at a
+ * run's start to end at its last game, and stay there past it; cosine is
+ * at the midpoint of the two halfway; warmup ramps from 0.1 to 1 over its
+ * games on top of either. */
+static void test_schedule(void) {
+    NetSchedule c = {SCHED_CONSTANT, 0.1f, 0};
+    NetSchedule lin = {SCHED_LINEAR, 0.1f, 0};
+    NetSchedule cosine = {SCHED_COSINE, 0.1f, 0};
+    CHECK(net_schedule_factor(&c, 100, 1100, 600) == 1);
+    CHECK(fabs(net_schedule_factor(&lin, 100, 1100, 100) - 1) < 1e-12);
+    CHECK(fabs(net_schedule_factor(&lin, 100, 1100, 600) - 0.55) < 1e-6);
+    CHECK(fabs(net_schedule_factor(&lin, 100, 1100, 1100) - 0.1) < 1e-6);
+    CHECK(fabs(net_schedule_factor(&lin, 100, 1100, 5000) - 0.1) < 1e-6);
+    CHECK(fabs(net_schedule_factor(&cosine, 100, 1100, 100) - 1) < 1e-12);
+    CHECK(fabs(net_schedule_factor(&cosine, 100, 1100, 600) - 0.55) < 1e-6);
+    CHECK(fabs(net_schedule_factor(&cosine, 100, 1100, 1100) - 0.1) < 1e-6);
+    /* Cosine falls slower than linear early on, and faster later. */
+    CHECK(net_schedule_factor(&cosine, 0, 1000, 200) >
+          net_schedule_factor(&lin, 0, 1000, 200));
+    CHECK(net_schedule_factor(&cosine, 0, 1000, 800) <
+          net_schedule_factor(&lin, 0, 1000, 800));
+    NetSchedule warm = {SCHED_CONSTANT, 0.1f, 50};
+    CHECK(fabs(net_schedule_factor(&warm, 100, 1100, 100) - 0.1) < 1e-12);
+    CHECK(fabs(net_schedule_factor(&warm, 100, 1100, 125) - 0.55) < 1e-12);
+    CHECK(net_schedule_factor(&warm, 100, 1100, 150) == 1);
+    NetSchedule both = {SCHED_LINEAR, 0, 100};
+    CHECK(fabs(net_schedule_factor(&both, 0, 1000, 50) -
+               0.95 * 0.55) < 1e-12);
+    for (int k = 0; k <= SCHED_COSINE; k++) {
+        ScheduleKind back;
+        CHECK(schedule_parse(schedule_name((ScheduleKind)k), &back) &&
+              back == (ScheduleKind)k);
+    }
+}
+
 /* The same weights at any thread count, by sgd and by adam in batches.
  * The big net's backward pass is shared among the threads (its first dense
  * layer has 208 rows, which do not split evenly), and a pool thread makes
@@ -4968,6 +5003,7 @@ int main(void) {
     test_clamp_target();
     test_net_backup();
     test_net_threads();
+    test_schedule();
     test_lockstep();
     test_lockstep_resume();
     test_gpu();

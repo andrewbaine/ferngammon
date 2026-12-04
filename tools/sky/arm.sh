@@ -25,6 +25,10 @@
 #   EVERY      checkpoint-every, in games (default 10000)
 #   HALVINGS   how many times the run may halve its alpha after training
 #              diverges (default 3)
+#   EPISODES   optional: the games the run trains to, rather than to its
+#              hours alone; a run with set schedule needs it, since its
+#              rates fall over its games. The run ends at whichever of
+#              the two comes first, and is done either way
 #   TRAINING   optional: fern settings for a new run, separated by +, a
 #              space in one written =, as set=optimizer=adam+set=batch=1024:
 #              the optimizer, slots and gpu. A GPU VM builds fern with
@@ -72,6 +76,7 @@ HALVINGS=${HALVINGS:-3}
 FROM_RUN=${FROM_RUN:-}
 GROW=${GROW:-}
 TRAINING=${TRAINING:-}
+EPISODES=${EPISODES:-1000000000}
 REMOTE=$BUCKET/$EXP/$RUN
 D=${WORK:-$HOME/fern-run}/$RUN
 R=$D/run
@@ -275,7 +280,7 @@ while :; do
             echo "set alpha $ALPHA"
             [ -z "$TRAINING" ] || echo "$TRAINING" | tr '+=' '\n '
             echo "set backup $backup"
-            echo "set episodes 1000000000"
+            echo "set episodes $EPISODES"
             echo "set checkpoint-every $EVERY"
             echo "set threads $THREADS"
             echo "set checkpoints $R"
@@ -328,6 +333,8 @@ while :; do
         exit 1
         ;;
     esac
+    # Trained to its episodes before its hours ran out: done.
+    [ "$(newest)" != "$EPISODES" ] || break
 done
 stamp > "$D/done"
 sync_up

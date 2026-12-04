@@ -59,6 +59,9 @@ void gpu_dev_learn_step(GpuDev *d, const GameState *states,
                         const float *targets, int n, float fix1, float fix2,
                         float *before, float *after);
 
+/* The rates the learner steps at from now on, one per weight layer. */
+void gpu_dev_set_rates(GpuDev *d, const float *rate);
+
 /* Copies the device's weights into blob. */
 void gpu_dev_download(GpuDev *d, float *blob);
 

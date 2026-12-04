@@ -80,3 +80,8 @@ void gpu_dev_put_moments(GpuDev *d, const float *m1, const float *m2) {
     (void)m1;
     (void)m2;
 }
+
+void gpu_dev_set_rates(GpuDev *d, const float *rate) {
+    (void)d;
+    (void)rate;
+}

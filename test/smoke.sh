@@ -307,6 +307,26 @@ cp "$dir/st1/6.state" "$dir/st1/9.state"
 sed -i.bak 's/"episodes": 9,/"episodes": 10,/' "$dir/st1/config.json"
 if $fern --exec resume "$dir/st1" > /dev/null 2> "$dir/st1.err"; then echo "expected an error"; exit 1; fi
 grep -q "$dir/st1/9.state: the state of another checkpoint$" "$dir/st1.err"
+# A schedule: logged, recorded with the games it starts from, its factor
+# on each checkpoint's line, and read back by resume; bad values refused.
+printf 'set encoding tesauro\nset hidden 16\nset alpha 0.002\nset schedule cosine\nset schedule end 0.05\nset warmup 2\nset episodes 6\nset checkpoint-every 3\nset threads 2\nset seed 8\nset checkpoints %s/sched\ntrain\n' "$dir" |
+    $fern > "$dir/sched.out"
+grep -q "alpha 0.002, backup bellman, sgd, cosine schedule to 0.05 from 0, warmup 2, 2 threads" "$dir/sched.out"
+grep -q "^${ts}games        3 .*  rate x0.5250$" "$dir/sched.out"
+grep -q "^${ts}games        6 .*  rate x0.0500$" "$dir/sched.out"
+for kv in '"schedule": "cosine"' '"schedule end": 0.05' '"warmup": 2' '"start": 0'; do
+    grep -q "$kv" "$dir/sched/config.json"
+done
+grep -vq '"schedule"' "$dir/tes2/config.json"
+sed -i.bak 's/"episodes": 6,/"episodes": 8,/' "$dir/sched/config.json"
+$fern --exec resume "$dir/sched" > "$dir/sched2.out"
+grep -q "training to 8 games from 6, .* cosine schedule to 0.05 from 0, warmup 2," "$dir/sched2.out"
+if printf 'set schedule step\n' | $fern 2> "$dir/errsc1"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: schedule is constant, linear or cosine$" "$dir/errsc1"
+if printf 'set schedule end 2\n' | $fern 2> "$dir/errsc2"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: schedule end is a factor in \[0, 1\]$" "$dir/errsc2"
+if printf 'set warmup -1\n' | $fern 2> "$dir/errsc3"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: warmup is a number of games, 0 or more$" "$dir/errsc3"
 printf 'set slots 1\nset slots 65536\n' | $fern
 if printf 'set slots 0\n' | $fern 2> "$dir/errs1"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: slots is 1..65536 games$" "$dir/errs1"

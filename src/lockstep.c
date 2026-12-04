@@ -160,6 +160,12 @@ static void learn_step(Lockstep *l) {
     l->pending = 0;
 }
 
+void lockstep_set_rates(Lockstep *l, const NetRates *rates) {
+    trainer_set_rates(l->t, rates);
+    if (l->learn)
+        gpu_set_rates(l->gpu, rates);
+}
+
 void lockstep_sync(Lockstep *l) {
     if (!l->learn) {
         trainer_flush(l->t);

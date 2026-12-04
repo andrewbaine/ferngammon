@@ -646,3 +646,8 @@ extern "C" void gpu_dev_put_moments(GpuDev *d, const float *m1,
     if (m2 != NULL && d->m2 != NULL)
         CUDA(cudaMemcpy(d->m2, m2, bytes, cudaMemcpyHostToDevice));
 }
+
+extern "C" void gpu_dev_set_rates(GpuDev *d, const float *rate) {
+    for (int k = 0; k <= d->l.layers; k++)
+        d->cfg.rate[k] = rate[k];
+}

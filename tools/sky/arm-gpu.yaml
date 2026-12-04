@@ -30,6 +30,7 @@ envs:
   GROW: ""
   EVERY: "10000"
   TRAINING: ""
+  EPISODES: "1000000000"
   RULES: ""
   BEAROFF: ""
   BEAROFF_TRAINING: "off"

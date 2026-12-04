@@ -123,6 +123,10 @@ bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
 bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
                    char *err, size_t size);
 
+/* Sets the rates updates step at from now on, the trainer's and the GPU
+ * learner's alike: as a schedule moves them, at a game's end. */
+void lockstep_set_rates(Lockstep *l, const NetRates *rates);
+
 /* The seed of slot i's dice: slot 0's is seed itself. */
 uint64_t lockstep_slot_seed(uint64_t seed, int slot);
 

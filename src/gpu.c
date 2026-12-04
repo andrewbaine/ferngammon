@@ -119,3 +119,8 @@ void gpu_put_state(Gpu *g, const Trainer *t) {
     gpu_dev_put_moments(g->dev, t->moment1, t->moment2);
     g->steps = t->steps;
 }
+
+void gpu_set_rates(Gpu *g, const NetRates *rates) {
+    g->cfg.alpha = *rates;
+    gpu_dev_set_rates(g->dev, rates->rate);
+}
