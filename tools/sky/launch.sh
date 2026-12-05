@@ -24,7 +24,11 @@
 # set=gpu=learn+set=optimizer=adam; ARM_YAML gives it another job file,
 # as tools/sky/arm-gpu.yaml for a GPU VM; ARM_EPISODES the games it trains
 # to, arm.sh's EPISODES, which an arm with a schedule needs; all three
-# "arm:value ...". EPISODES sets it for every arm.
+# "arm:value ...". EPISODES sets it for every arm. ARM_HALVINGS gives an
+# arm its own HALVINGS: 0 for a pilot of rates, where a rate that
+# diverges is the answer, not a run to rescue. ARM_THREADS gives an arm
+# its own THREADS, as 16 on a GPU VM beside 8 on a c7i.2xlarge, and
+# ARM_EVERY its own EVERY, for arms that play games at different speeds.
 #
 # Runs from the worktree's top level, with the worktree clean and its
 # commit recorded in each run, so that what trained can be found again.
@@ -44,7 +48,7 @@ COMMIT=$(git rev-parse --short HEAD)
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
 BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= ARM_ALPHA= EVERY=10000
-ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000
+ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000 ARM_HALVINGS= ARM_THREADS= ARM_EVERY=
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
 
@@ -76,6 +80,9 @@ echo "$RUNS" | while read -r name seed phases; do
     training=$(by_arm "$ARM_TRAINING" "")
     yaml=$(by_arm "$ARM_YAML" tools/sky/arm.yaml)
     episodes=$(by_arm "$ARM_EPISODES" "$EPISODES")
+    halvings=$(by_arm "$ARM_HALVINGS" "${HALVINGS:-3}")
+    threads=$(by_arm "$ARM_THREADS" "$THREADS")
+    every=$(by_arm "$ARM_EVERY" "$EVERY")
     echo "launching $EXP/$name: seed $seed, $phases, $hidden at alpha $alpha${from_run:+ from $from_run}${grow:+ by $grow}${training:+, $training}, on $yaml${BEAROFF:+, bearoff $how}"
     spot=--use-spot
     [ "$SPOT" != no ] || spot=--no-use-spot
@@ -83,10 +90,10 @@ echo "$RUNS" | while read -r name seed phases; do
         --config jobs.bucket=s3://fern-runs/sky-tmp \
         --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
         --env PHASES="$phases" --env HIDDEN="$hidden" --env ALPHA="$alpha" \
-        --env THREADS="$THREADS" --env ENCODING="$ENCODING" \
+        --env THREADS="$threads" --env ENCODING="$ENCODING" \
         --env FROM="$FROM" --env RULES="$RULES" \
-        --env FROM_RUN="$from_run" --env GROW="$grow" --env EVERY="$EVERY" \
-        --env HALVINGS="${HALVINGS:-3}" \
+        --env FROM_RUN="$from_run" --env GROW="$grow" --env EVERY="$every" \
+        --env HALVINGS="$halvings" \
         --env TRAINING="$training" --env EPISODES="$episodes" \
         --env BEAROFF="$([ "$how" = off ] || echo "$BEAROFF")" \
         --env BEAROFF_TRAINING="$how" \

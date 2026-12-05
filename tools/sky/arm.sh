@@ -49,7 +49,8 @@
 #   train.log     fern's output; machines, each VM the run was on; commit
 #
 # A run whose training diverges goes on from its last checkpoint at half
-# its alpha, every rate of a list alike, up to HALVINGS times, as
+# its alpha, every rate of a list alike, up to HALVINGS times, then stops
+# as done, with the alpha it diverged at in diverged; as
 # tools/sky/stages.sh does: resuming at the same rate, the run diverges
 # again. halvings counts them, and config.json keeps the alpha, so a new
 # VM goes on at the rate the last one reached. No diverged update is ever
@@ -310,8 +311,13 @@ while :; do
         tail -n 5 "$D/train.log" | grep -q 'training diverged'; then
         h=$(cat "$D/halvings")
         if [ "$h" -ge "$HALVINGS" ]; then
+            # Done, not failed: a job that fails is restarted, and would
+            # only diverge again. diverged says so, for whoever scores it.
             say "diverged at alpha $(alpha_now) after $h halvings; giving up"
-            exit 1
+            echo "$(alpha_now)" > "$D/diverged"
+            stamp > "$D/done"
+            sync_up
+            exit 0
         fi
         # The time since the checkpoint was not trained into it.
         e=$(awk -F '\t' -v g="$(newest)" 'NR > 1 && $2 + 0 <= g + 0 { e = $1 }

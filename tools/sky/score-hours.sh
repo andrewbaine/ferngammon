@@ -77,6 +77,14 @@ done | sort -u)
 [ -n "$runs" ] || { echo "no runs with checkpoints in $local" >&2; exit 1; }
 
 trained() { tail -n 1 "$local/$1/timeline.tsv" | cut -f 1; }
+# A run that is done and trained to its episodes before its hours ran out
+# (tools/sky/arm.sh, EPISODES) holds its last net from then on: it is
+# scored at every hour after, as the net it finished with.
+finished() {
+    [ -f "$local/$1/done" ] || return 1
+    want=$(sed -n 's/.*"episodes": \([0-9]*\),.*/\1/p' "$local/$1/run/config.json")
+    [ "$(tail -n 1 "$local/$1/timeline.tsv" | cut -f 2)" = "$want" ]
+}
 # The checkpoint of a run trained for at most <seconds>: its games.
 at() {
     awk -F '\t' -v t="$2" 'NR > 1 && $1 + 0 <= t + 0 { g = $2 }
@@ -112,7 +120,8 @@ for h in $marks; do
     for r in $runs; do
         g=$(at "$r" "$(echo "$h * 3600" | bc -l)")
         # A run that has not yet reached this hour, or has none there.
-        if [ -z "$g" ] || [ "$(trained "$r")" -lt "$(echo "$h * 3600 / 1" | bc)" ]; then
+        if [ -z "$g" ] || { [ "$(trained "$r")" -lt "$(echo "$h * 3600 / 1" | bc)" ] &&
+            ! finished "$r"; }; then
             printf ' %9s' -
             continue
         fi

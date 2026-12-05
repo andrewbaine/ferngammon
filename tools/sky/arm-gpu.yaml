@@ -31,6 +31,7 @@ envs:
   EVERY: "10000"
   TRAINING: ""
   EPISODES: "1000000000"
+  HALVINGS: "3"
   RULES: ""
   BEAROFF: ""
   BEAROFF_TRAINING: "off"
