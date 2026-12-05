@@ -29,6 +29,8 @@
 # diverges is the answer, not a run to rescue. ARM_THREADS gives an arm
 # its own THREADS, as 16 on a GPU VM beside 8 on a c7i.2xlarge, and
 # ARM_EVERY its own EVERY, for arms that play games at different speeds.
+# ARM_RULES and ARM_FROM_NET give an arm its own RULES and FROM, a net in
+# the bucket, for an experiment whose arms train different rules.
 #
 # Runs from the worktree's top level, with the worktree clean and its
 # commit recorded in each run, so that what trained can be found again.
@@ -48,7 +50,7 @@ COMMIT=$(git rev-parse --short HEAD)
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
 BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= ARM_ALPHA= EVERY=10000
-ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000 ARM_HALVINGS= ARM_THREADS= ARM_EVERY=
+ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000 ARM_HALVINGS= ARM_THREADS= ARM_EVERY= ARM_RULES= ARM_FROM_NET=
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
 
@@ -83,6 +85,8 @@ echo "$RUNS" | while read -r name seed phases; do
     halvings=$(by_arm "$ARM_HALVINGS" "${HALVINGS:-3}")
     threads=$(by_arm "$ARM_THREADS" "$THREADS")
     every=$(by_arm "$ARM_EVERY" "$EVERY")
+    rules=$(by_arm "$ARM_RULES" "$RULES")
+    from_net=$(by_arm "$ARM_FROM_NET" "$FROM")
     echo "launching $EXP/$name: seed $seed, $phases, $hidden at alpha $alpha${from_run:+ from $from_run}${grow:+ by $grow}${training:+, $training}, on $yaml${BEAROFF:+, bearoff $how}"
     spot=--use-spot
     [ "$SPOT" != no ] || spot=--no-use-spot
@@ -91,7 +95,7 @@ echo "$RUNS" | while read -r name seed phases; do
         --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
         --env PHASES="$phases" --env HIDDEN="$hidden" --env ALPHA="$alpha" \
         --env THREADS="$threads" --env ENCODING="$ENCODING" \
-        --env FROM="$FROM" --env RULES="$RULES" \
+        --env FROM="$from_net" --env RULES="$rules" \
         --env FROM_RUN="$from_run" --env GROW="$grow" --env EVERY="$every" \
         --env HALVINGS="$halvings" \
         --env TRAINING="$training" --env EPISODES="$episodes" \
