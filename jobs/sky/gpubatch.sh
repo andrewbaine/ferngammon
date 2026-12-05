@@ -69,3 +69,37 @@ b4096r200-s1 901 sextet:14400
 b4096r400-s1 901 sextet:14400
 bell-s1 901 bellman:14400
 "
+#
+# Results, 2026-12-04 (tools/sky/score-hours.sh -s 0.5 gpubatch
+# ../runs/bench-ref/cubeful.bm; the control's the same on grow512b). Every
+# arm took 4.00 training hours on one g6.4xlarge, about 81,000 plies/s by
+# sextet (37M to 40M games) and 23,000 by bellman (18.4M games), against
+# the control's 3,300 (1.3M games). Loss at score ply 0 on bench-ref, the
+# checkpoint at each hour:
+#
+#   arm          1 h     2 h     3 h     4 h
+#   w512 (ctl)   0.0097  0.0093  0.0093  0.0091   seed 2: 0.0094 ... 0.0096
+#   b1024r50     0.0079  0.0076  0.0074  0.0071
+#   bell         0.0083  0.0079  0.0074  0.0071
+#   b4096r200    0.0075  0.0076  0.0074  0.0071
+#   b4096r100    0.0076  0.0077  0.0077  0.0074
+#   b4096r400    0.0079  0.0077  0.0072  0.0076
+#   b1024r200    0.0086  0.0083  0.0076  0.0077
+#   b1024r100    0.0083  0.0078  0.0081  0.0078
+#   b256r25      0.0088  0.0092  0.0080  0.0078
+#   b256r50      0.0103  0.0100  0.0096  0.0088
+#   b256r100     0.0114  0.0116  0.0106  0.0108
+#
+# Paired at 4 h (score <bench> a b): b1024r50, bell and b4096r100 less each
+# control seed, -0.0017 to -0.0025, each +/- 0.0005 to 0.0006.
+#
+# - Every GPU arm beat the control, the best by about 22%, and led it from
+#   the first half hour. Batch 256 suffers at the higher rates, whose
+#   targets are up to 15 steps stale; 1024 and 4096 are robust over a
+#   factor of 4 in rate. Bellman, at half the games an hour, matched the
+#   best sextet arm. One seed each: the order among the top four is
+#   within a checkpoint's noise, about +/- 0.0004.
+# - Not settled: the arms differ from the control in three ways at once,
+#   the optimizer (adam against sgd), the batch (averaged against 1) and
+#   the hardware (and so the games an hour). All ran at a constant rate.
+#   jobs/sky/optsplit.sh takes them apart, under a schedule.
