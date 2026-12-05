@@ -130,3 +130,5 @@ done
 for r in 0.6 1; do
     add gsgd gsgd $r "$GSGD" "$G" 16 26279906 500000
 done
+# gsgd 0.6 and 1 diverged inside their first 500k games, before a
+# checkpoint: 0.3 is gsgd's best rate, at the edge of stability.

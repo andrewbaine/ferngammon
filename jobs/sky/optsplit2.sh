@@ -4,7 +4,7 @@
 #
 #   arm    rate     hardware        optimizer  slots, batch
 #   gadam  1e-4     g6.4xlarge, L4  adam       4096, 1024
-#   gsgd   (below)  g6.4xlarge, L4  sgd        4096, 1024
+#   gsgd   0.3      g6.4xlarge, L4  sgd        4096, 1024
 #   cadam  1e-4     c7i.2xlarge     adam       4096, 1024
 #   csgd   0.1      c7i.2xlarge     sgd        4096, 1024
 #   csgd1  0.001    c7i.2xlarge     sgd        1, 1
@@ -58,6 +58,5 @@ add cadam 1e-4 "$SCHED+$BIG+set=optimizer=adam" cpu 8 10629906 50000
 add csgd 0.1 "$SCHED+$BIG+set=optimizer=sgd" cpu 8 10819906 50000
 add csgd1 0.001 "$SCHED+set=optimizer=sgd" cpu 8 10369906 50000
 add gcheck 1e-4 "$SCHED+$BIG+set=optimizer=adam+set=gpu=learn" "$G" 16 10629906 50000
-# gsgd at its best rate once stage 1's 0.6 and 1 are in: GSGD_RATE=<rate>.
-[ -z "${GSGD_RATE:-}" ] ||
-    add gsgd "$GSGD_RATE" "$SCHED+$BIG+set=optimizer=sgd+set=gpu=learn" "$G" 16 35879906 500000
+# gsgd at 0.3: in stage 1, 0.6 and 1 diverged inside 500k games.
+add gsgd 0.3 "$SCHED+$BIG+set=optimizer=sgd+set=gpu=learn" "$G" 16 35879906 500000
