@@ -32,6 +32,18 @@
 # ARM_RULES and ARM_FROM_NET give an arm its own RULES and FROM, a net in
 # the bucket, for an experiment whose arms train different rules.
 #
+# A run's name says the shape it trains: launch.sh names the run of an
+# experiment's "<arm>-s<k>" as <arm>-<code>-s<k>, in the bucket and as a
+# job, where the code is one hex digit a hidden layer, its width's log 2:
+# 77 is 128,128, 99 512,512, 9988 512,512,256,256 and AA 1024,1024. A
+# width that is not a power of 2 is written w and the widths by x, as
+# w208x176. The shape is the arm's HIDDEN, after any GROW, and arm.sh
+# stops a run whose net is not of it, so a name cannot misstate it. Name
+# the arm without its code in the experiment, in ARM_ lists and on this
+# command line; score-hours.sh and contrast.sh take it with its code, as
+# gadam-99. Runs launched before 2026-12-05 have no code. DRY=1 prints
+# what would be launched, and launches nothing.
+#
 # Runs from the worktree's top level, with the worktree clean and its
 # commit recorded in each run, so that what trained can be found again.
 # SkyPilot uploads the worktree through fern-runs/sky-tmp rather than
@@ -44,9 +56,24 @@ shift
 
 PATH=$HOME/.skypilot_env/bin:$PATH
 command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
-[ -z "$(git status --porcelain)" ] ||
+[ -n "${DRY:-}" ] || [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the runs record the commit they trained" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
+
+# The code of a shape, as "9988" for 512,512,256,256 (above).
+width_code() {
+    code= w=
+    for x in $(echo "$1" | tr ',' ' '); do
+        d=0 v=1
+        while [ "$v" -lt "$x" ]; do v=$((v * 2)); d=$((d + 1)); done
+        if [ "$v" -ne "$x" ] || [ "$d" -gt 15 ]; then
+            echo "w$(echo "$1" | tr ',' 'x')"
+            return
+        fi
+        code=$code$(printf '%X' "$d")
+    done
+    echo "$code"
+}
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
 BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= ARM_ALPHA= EVERY=10000
@@ -76,7 +103,15 @@ echo "$RUNS" | while read -r name seed phases; do
     }
     hidden=$(by_arm "$ARM_HIDDEN" "$HIDDEN")
     from_arm=$(by_arm "$ARM_FROM" "")
-    from_run=${from_arm:+$EXP/$from_arm-s${name##*-s}}
+    # The run, and the one it goes on from, by their names with codes.
+    run=$arm-$(width_code "$hidden")-s${name##*-s}
+    from_run=
+    if [ -n "$from_arm" ]; then
+        this=$arm
+        arm=$from_arm
+        from_run=$EXP/$from_arm-$(width_code "$(by_arm "$ARM_HIDDEN" "$HIDDEN")")-s${name##*-s}
+        arm=$this
+    fi
     grow=$(by_arm "$ARM_GROW" "")
     alpha=$(by_arm "$ARM_ALPHA" "$ALPHA")
     training=$(by_arm "$ARM_TRAINING" "")
@@ -87,12 +122,13 @@ echo "$RUNS" | while read -r name seed phases; do
     every=$(by_arm "$ARM_EVERY" "$EVERY")
     rules=$(by_arm "$ARM_RULES" "$RULES")
     from_net=$(by_arm "$ARM_FROM_NET" "$FROM")
-    echo "launching $EXP/$name: seed $seed, $phases, $hidden at alpha $alpha${from_run:+ from $from_run}${grow:+ by $grow}${training:+, $training}, on $yaml${BEAROFF:+, bearoff $how}"
+    echo "launching $EXP/$run: seed $seed, $phases, $hidden at alpha $alpha${from_run:+ from $from_run}${grow:+ by $grow}${training:+, $training}, on $yaml${BEAROFF:+, bearoff $how}"
+    [ -z "${DRY:-}" ] || continue
     spot=--use-spot
     [ "$SPOT" != no ] || spot=--no-use-spot
-    sky jobs launch -y -d -n "fern-$EXP-$name" "$yaml" $spot \
+    sky jobs launch -y -d -n "fern-$EXP-$run" "$yaml" $spot \
         --config jobs.bucket=s3://fern-runs/sky-tmp \
-        --env EXP="$EXP" --env RUN="$name" --env SEED="$seed" \
+        --env EXP="$EXP" --env RUN="$run" --env SEED="$seed" \
         --env PHASES="$phases" --env HIDDEN="$hidden" --env ALPHA="$alpha" \
         --env THREADS="$threads" --env ENCODING="$ENCODING" \
         --env FROM="$from_net" --env RULES="$rules" \

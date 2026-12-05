@@ -49,6 +49,12 @@ with one worktree per branch:
   the committing worktree's `tools/hooks/`. `git commit --no-verify` gets
   past it, for repairing main by hand only.
 - A branch can be checked out in only one worktree at a time.
+- Cloud runs launched by `tools/sky/launch.sh` are named
+  `<arm>-<code>-s<k>`, where the code is one hex digit a hidden layer, its
+  width's log 2: `99` is 512,512, `9988` 512,512,256,256, `AA` 1024,1024
+  (a width not a power of 2 is spelled out, as `w208x176`). launch.sh
+  adds it; experiments name arms without it. Runs from before 2026-12-05
+  have none.
 - Training runs go in the shared `ferngammon/runs/`, which is `../runs`
   from a worktree, so a run outlives the worktree that started it.
   `set checkpoints ../runs/<name>`. Never put runs inside a worktree.

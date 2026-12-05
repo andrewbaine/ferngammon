@@ -290,6 +290,18 @@ while :; do
     fi
     say "$backup for $left s"
 
+    # The run's name says its shape (tools/sky/launch.sh): refuse a net of
+    # another, as one loaded by FROM of other widths than HIDDEN, once fern
+    # has written its config.json.
+    check_shape() {
+        [ -f "$R/config.json" ] || return 0
+        have=$(sed -n 's/.*"hidden": \[\(.*\)\],.*/\1/p' "$R/config.json" | tr -d ' ')
+        [ "$have" = "$HIDDEN" ] && return 0
+        say "the net is $have, not $HIDDEN as the run's name says; stopping"
+        exit 1
+    }
+    check_shape
+
     # fern checkpoints and stops on SIGTERM, which timeout sends at the end
     # of the phase: status 124.
     start=$(date +%s)
@@ -300,6 +312,7 @@ while :; do
         status=$?
     kill "$tick" 2>/dev/null || :
     wait "$tick" 2>/dev/null || :
+    check_shape
     e=$((e + $(date +%s) - start))
     set_elapsed "$e"
     note "$e" "$backup"
