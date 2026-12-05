@@ -256,10 +256,14 @@ trained like any other, by the run's backup. So the net learns `hold` and
 `owned` from the turns that reach them, and every backup stays as cheap
 under the cube as without it.
 
-The cube was once decided at 1-ply, from backups over all 21 rolls. That
-gave every net a second way to decide that no other decision had, and left
-the inputs of the declined double untrained. It is gone: training, play,
-`hint`, `sample`, `rollout` and `score` all decide the cube at 0-ply.
+The cube was once decided at 1-ply, from backups over all 21 rolls,
+while the moves were chosen at 0-ply. That split each turn between two
+depths, gave every net a second way to decide that no other decision had,
+and left the inputs of the declined double untrained. It is gone. The rule
+now is that a turn is decided at one depth, its cube with its play:
+training, play, `hint`, `sample`, `rollout` and `score` at 0-ply all decide
+the cube at 0-ply, and at n-ply, as `sample` and `score` search, decide it
+at n-ply. Training at n-ply decides the cube at n-ply.
 Runs since are `config.json` version 3. `resume` refuses a cubeful run
 from before, or any run whose `config.json` says `"cube ply"`, since its
 cube was trained the other way; its checkpoints still load, and a new run

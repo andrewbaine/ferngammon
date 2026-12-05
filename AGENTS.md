@@ -139,8 +139,14 @@ one cubeful training job.
   the positions each choice leads to, as the net values them, and take the
   best. For the cube those are the position with the double declined and
   the position with the cube turned (`net_cube_0ply`). Training, play,
-  `hint`, `sample`, `rollout` and `score` all decide it so. Do not bring
-  back a 1-ply cube or a second path for it.
+  `hint`, `sample`, `rollout` and `score` at 0-ply all decide it so. Do
+  not bring back a second path for it.
+- A ply is one turn, and a turn is decided at one depth: the cube is
+  decided at the same depth as the play that follows it. Training at
+  n-ply decides the cube at n-ply, as `sample` and `score` do, by the
+  search's `En` (`src/search.h`), whose nodes each decide their own cube
+  with the depth they have left. Never split a turn, with its cube at one
+  depth and its play at another: that was the retired 1-ply cube.
 - Compare runs at equal training hours (`timeline.tsv`), on a benchmark of
   their rules.
 

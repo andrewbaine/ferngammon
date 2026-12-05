@@ -1,6 +1,6 @@
 # Training at n-ply: a spec
 
-Status: proposal, for review before any code.
+Status: approved; not yet implemented.
 
 Self-play decides each turn at 0-ply. `set train ply 2` decides each turn
 as `sample` does at `set sample ply 2`, the cube included. That play is
@@ -68,10 +68,10 @@ n-ply as a whole:
   decision at 0-ply by `net_cube_0ply` and the net's values, as AGENTS.md
   requires. The n-ply cube exists only where the whole turn is n-ply, as
   in `sample` and `score`. This is not a second way of deciding the cube
-  at 0-ply. It is the n-ply decision those two already make, and it
-  needs AGENTS.md's and README's wording ("Training decides the cube at
-  0-ply") qualified to `train ply 0`. **This is the one point that needs
-  your explicit approval**, since it touches a stated invariant.
+  at 0-ply. It is the n-ply decision those two already make. AGENTS.md,
+  the README and `docs/rollouts.md` now state the rule this way: a turn
+  is decided at one depth, and training at n-ply decides the cube at
+  n-ply.
 
 ## The proposal
 
@@ -158,8 +158,7 @@ and nothing depends on the thread count.
   `"train play-delta"`, written only when the ply is not 0, so old runs
   resume unchanged. A run changes its ply by editing `config.json` and
   resuming, as with backup. `train`'s start-up line names the ply.
-- `README.md` (Training), `HELP`, `config.json` and AGENTS.md's cube
-  wording are kept consistent.
+- `README.md` (Training), `HELP` and `config.json` are kept consistent.
 
 ## Implementation
 
@@ -236,6 +235,6 @@ evaluations.
    deepest level searched, or the database's exact value.
 2. A ply is one turn. At n >= 1 the whole turn, cube included, is
    decided at n-ply. Interior nodes decide their cubes at the depth they
-   have left. This needs approval, because of AGENTS.md's cube wording.
+   have left. Approved; AGENTS.md and the README state the rule.
 3. No training off the trajectory.
 4. The filter is configurable, with defaults of 8 and 0.16.

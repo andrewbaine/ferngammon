@@ -183,7 +183,8 @@ inputs: ND is `E0` of `s` with the double declined, the same checkers and
 cube with no double available, and DT is `2 E0(s^)`. Training makes the
 same decision and so trains those inputs on every turn that reaches them.
 Training, play, the sampler, the rollout player and the scorer at 0-ply
-all decide the cube this way. A net trained when the cube was decided at
+all decide the cube this way. At n-ply each decides it at n-ply, as
+above: a turn's cube is decided at the depth of its play. A net trained when the cube was decided at
 1-ply has seen the declined double only at the opening, and plays the
 cube badly at 0-ply.
 
