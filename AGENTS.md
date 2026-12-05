@@ -69,7 +69,7 @@ one cubeful training job.
 
 - Run `make test` after every change. Also run `make asan` after changes to
   `expand.c`, `state.c` or `net.c`, and `make tsan` after changes to the thread
-  pool, `net_pool_eval`, `lockstep.c` or `match_play`.
+  pool, `net_pool_eval`, `lockstep.c`, `lookahead.c` or `match_play`.
 - The build must stay free of warnings under `-Wall -Wextra -Wpedantic`.
 - The code needs GCC or Clang because it uses vector extensions
   (`__attribute__((vector_size))`), not intrinsics. Do not add intrinsics or
@@ -110,6 +110,7 @@ one cubeful training job.
 | `src/score.*`      | An engine's loss on a benchmark (`score`)             |
 | `src/noise.*`      | How noisy a net's TD gradient is (`noise`)            |
 | `src/lockstep.*`   | Self-play of S games a ply at a time (`set slots`)    |
+| `src/lookahead.*`  | The n-ply search batched by tree level (`train ply`)  |
 | `src/gpu.*`        | Values and learner on a GPU, under `make CUDA=1`      |
 | `src/rng.h`        | PCG32 and unbiased dice                               |
 | `src/log.*`        | `log_line`: timestamped log lines                     |

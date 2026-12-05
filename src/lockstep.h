@@ -127,6 +127,29 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
  * learner's alike: as a schedule moves them, at a game's end. */
 void lockstep_set_rates(Lockstep *l, const NetRates *rates);
 
+/* Trains at train ply n, 0 to LOOKAHEAD_MAX_PLY, with the play filter's
+ * candidates and delta (search_filter). At 0, the default, every turn is
+ * decided at 0-ply as above. At n >= 1 every turn after the opening is
+ * decided at n-ply, as sample decides it, by lookahead:
+ *
+ *   1. The cube, by Hn and Hn(^) of each slot's position (lookahead.h),
+ *      carried from the search that chose the move to it, so evaluated
+ *      for nothing; or searched now if they were not carried, as after
+ *      a resume or a change of ply. The cube update is toward En.
+ *   3. Only the thrown roll is expanded: there is no backup to draw.
+ *   4. Its plays ranked by 0-ply, the filter's candidates kept, and every
+ *      slot's candidates searched together. The ply's update is toward
+ *      the carried Hn of the position the cube left, held or turned, and
+ *      its play is the candidate of highest -En, whose Hn and Hn(^) the
+ *      slot keeps for its next turn. The backup setting is not used.
+ *
+ * A run may change its ply between a save and a load. */
+void lockstep_set_ply(Lockstep *l, int ply, int candidates, double delta);
+
+/* Puts g in slot i to go on from, between steps, its backups not carried:
+ * for tests and positions set up by hand. */
+void lockstep_set_game(Lockstep *l, int i, const Game *g);
+
 /* The seed of slot i's dice: slot 0's is seed itself. */
 uint64_t lockstep_slot_seed(uint64_t seed, int slot);
 

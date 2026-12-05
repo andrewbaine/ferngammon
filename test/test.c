@@ -17,6 +17,7 @@
 #include "net.h"
 #include "noise.h"
 #include "lockstep.h"
+#include "lookahead.h"
 #include "gpu.h"
 #include "game.h"
 #include "match.h"
@@ -1670,6 +1671,228 @@ static void test_lockstep_resume(void) {
     remove(state_path);
 }
 
+/* Counts games for the train ply tests, and keeps the last that ended. */
+typedef struct {
+    long games;
+    Game last;
+} PlyEnd;
+
+static bool ply_end(void *ctx, const Game *g, int points, bool covered) {
+    PlyEnd *c = ctx;
+    (void)points;
+    (void)covered;
+    c->games++;
+    c->last = *g;
+    return true;
+}
+
+/* What one turn of test_lockstep_ply checks the lockstep against. */
+typedef struct {
+    const Net *n;
+    Search *s;
+    Lockstep *l;
+    Trainer *t;
+    int ply;
+    PlyEnd c;
+    long plies;
+    int turns, dropped, taken, covered;
+} PlyCheck;
+
+/* Plays g's turn by the search and by the lockstep's slot 0, which must
+ * agree: the same updates, toward the same targets, and the same play.
+ * rng follows the slot's dice. Returns true if the game ended, when the
+ * slot has started another, as rng does too. */
+static bool ply_turn(PlyCheck *k, Game *g, Rng *rng) {
+    GameState plays[ROLL_PLAYS_MAX];
+    float values[ROLL_PLAYS_MAX];
+    Rules rules = g->rules;
+    long before = k->t->updates, games = k->c.games;
+    GameState at = g->state;
+    k->covered += bearoff_index(k->t->bearoff, &at) >= 0;
+    int want = 0;
+    float td[2];
+    bool over = false;
+    if (!state_is_opening(&at)) {
+        float target;
+        if (rules_has_cube(rules) && at.can_double) {
+            float nd, dt, v;
+            search_cube(k->s, &at, k->ply, &nd, &dt);
+            CubeAction a = cube_action(nd, dt, &v);
+            td[want++] = v - net_value(k->n, &at);
+            over = a == CUBE_DROPPED;
+            k->dropped += over;
+            k->taken += a == CUBE_TAKEN;
+            if (a == CUBE_TAKEN) {
+                at = state_double(&at);
+                target = dt / 2;
+            } else {
+                at.can_double = false;
+                target = nd;
+            }
+        } else {
+            target = search_hold(k->s, &at, k->ply);
+        }
+        if (!over)
+            td[want++] = target - net_value(k->n, &at);
+    }
+    GameState next = at;
+    if (!over) {
+        int roll = roll_index(g->dice[0], g->dice[1]);
+        int count = search_rank(k->s, &at, roll, plays, values);
+        int kept = search_filter(values, count, 3, 0.2);
+        float v;
+        next = plays[search_best(k->s, plays, kept, k->ply, &v)];
+    }
+    CHECK(lockstep_step(k->l, ply_end, &k->c, &k->plies));
+    k->turns++;
+    CHECK(k->t->updates - before == want);
+    for (int i = 0; i < want; i++) {
+        int j = (k->t->recent_at - want + i + TRAINER_RECENT) %
+                TRAINER_RECENT;
+        CHECK(k->t->recent_td[j] == td[i]);
+    }
+    Game fresh;
+    if (over) {
+        CHECK(k->c.games == games + 1 && k->c.last.winner == g->state.turn);
+        game_new(&fresh, rng, rules);
+        return true;
+    }
+    if (game_play(g, &next) > 0) {
+        CHECK(k->c.games == games + 1 &&
+              memcmp(&k->c.last.state, &next, sizeof next) == 0);
+        game_new(&fresh, rng, rules);
+        return true;
+    }
+    CHECK(k->c.games == games);
+    g->dice[0] = rng_die(rng);
+    g->dice[1] = rng_die(rng);
+    return false;
+}
+
+/* At train ply n, one slot plays the sampler's turns: the cube by
+ * search_cube at n, the move by search_best over search_filter's
+ * candidates of search_rank. With the rates at 0 the net stays put, so
+ * each update's delta is exactly its target less V(s): the cube's En, and
+ * the ply's Hn of the position the cube left. From the start, then in
+ * races set up by hand and played to their ends, where the cube is turned
+ * and dropped and a database covers the last positions. */
+static void test_lockstep_ply(void) {
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    NetTraining still = net_training(0.01f);
+    still.alpha = (NetRates){{0}};
+    char err[256];
+    for (int v = 0; v < 5; v++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY, CUBEFUL}[v];
+        int ply = v == 1 ? 1 : 2;
+        Bearoff *db = v == 4 ? bearoff_build(rules, 3, 6, 2, err, sizeof err)
+                             : NULL;
+        Net *n = net_new(50 + (uint64_t)v, rules, &shape);
+        Trainer *t = trainer_new(n, 3, &still);
+        trainer_use_bearoff(t, db, BEAROFF_TRAINING_BACKUP);
+        Lockstep *l = lockstep_new(t, rules, 1, 70 + (uint64_t)v);
+        lockstep_set_ply(l, ply, 3, 0.2);
+        Search *s = search_new(n);
+        search_use_bearoff(s, db);
+        PlyCheck k = {.n = n, .s = s, .l = l, .t = t, .ply = ply};
+
+        Rng rng = rng_seed(lockstep_slot_seed(70 + (uint64_t)v, 0));
+        Game g;
+        game_new(&g, &rng, rules);
+        for (int i = 0; i < 4; i++)
+            CHECK(!ply_turn(&k, &g, &rng));
+        /* The races' first dice are set by hand; the slot throws the rest
+         * from its own, which rng follows. */
+        Rng setup = rng_seed(90 + (uint64_t)v);
+        for (int race = 0; race < 6; race++) {
+            g = (Game){.rules = rules,
+                       .dice = {rng_die(&setup), rng_die(&setup)},
+                       .winner = -1};
+            g.state = (GameState){.turn = P1, .cube = CUBE_CENTERED,
+                                  .can_double = rules_has_cube(rules)};
+            /* Every other race lopsided, the opponent's checkers further
+             * back, so that some doubles are dropped. */
+            int back = race % 2 ? 12 : 0;
+            for (int i = 0; i < 4; i++) {
+                g.state.checkers[1 + rng_below(&setup, 6)]++;
+                g.state.checkers[24 - back - rng_below(&setup, 6)]--;
+            }
+            lockstep_set_game(l, 0, &g);
+            while (!ply_turn(&k, &g, &rng))
+                ;
+        }
+        if (rules_has_cube(rules))
+            CHECK(k.dropped > 0 && k.taken > 0);
+        if (db != NULL)
+            CHECK(k.covered > 0);
+        search_free(s);
+        lockstep_free(l);
+        trainer_free(t);
+        net_free(n);
+        bearoff_free(db);
+    }
+}
+
+/* At train ply 2, the same weights at any thread count, and a run saved
+ * and resumed goes on exactly as one not stopped; one resumed at another
+ * ply goes on, searching the backups it was not carried. */
+static void test_lockstep_ply_resume(void) {
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    NetTraining cfg = net_training(0.01f);
+    char net_path[] = "/tmp/fern-test-XXXXXX";
+    char state_path[] = "/tmp/fern-test-XXXXXX";
+    char err[256];
+    int fd = mkstemp(net_path);
+    CHECK(fd >= 0);
+    close(fd);
+    fd = mkstemp(state_path);
+    CHECK(fd >= 0);
+    close(fd);
+    Net *a = NULL;
+    for (int threads = 1; threads <= 3; threads += 2) {
+        Net *n = net_new(4, CUBEFUL, &shape);
+        Trainer *t = trainer_new(n, threads, &cfg);
+        Lockstep *l = lockstep_new(t, CUBEFUL, 3, 9);
+        lockstep_set_ply(l, 2, 3, 0.1);
+        LockstepSave c = {.at = 2, .wanted = 4, .l = l, .t = t,
+                          .net_path = net_path, .state_path = state_path};
+        long plies = 0;
+        while (lockstep_step(l, lockstep_save_at, &c, &plies))
+            ;
+        lockstep_sync(l);
+        CHECK(c.saved && c.games == 4);
+        lockstep_free(l);
+        trainer_free(t);
+        if (a == NULL) {
+            a = n;
+        } else {
+            CHECK(net_equal(a, n));
+            net_free(n);
+        }
+    }
+    for (int ply = 2; ply >= 1; ply--) {
+        uint64_t games, hash;
+        Net *b = net_load_hashed(net_path, &games, &hash);
+        CHECK(b != NULL && games == 2);
+        Trainer *t = trainer_new(b, 2, &cfg);
+        Lockstep *l = lockstep_new(t, CUBEFUL, 3, 12345);
+        lockstep_set_ply(l, ply, 3, 0.1);
+        CHECK(lockstep_load(l, state_path, hash, err, sizeof err));
+        LockstepSave d = {.games = 2, .wanted = 4, .l = l, .t = t};
+        long plies = 0;
+        while (lockstep_step(l, lockstep_save_at, &d, &plies))
+            ;
+        lockstep_sync(l);
+        CHECK(d.games == 4);
+        CHECK(net_equal(a, b) == (ply == 2));
+        lockstep_free(l);
+        trainer_free(t);
+        net_free(b);
+    }
+    net_free(a);
+    remove(net_path);
+    remove(state_path);
+}
+
 /* The GPU's values against net_values, on every successor of positions
  * from real games, for each rules and activation: equal to rounding, the
  * results of finished games exactly, and the same on every run. Without
@@ -3220,6 +3443,112 @@ static void test_search_plain(void) {
         }
         search_free(s);
         net_free(n);
+    }
+}
+
+/* The pool as a LookaheadEval. */
+static void eval_pool(void *ctx, const GameState *states, int n,
+                      float *values) {
+    net_pool_eval(ctx, states, n, values);
+}
+
+/* Positions along random games of random plays, and races that a small
+ * database covers or nearly covers, with the cube in each place. */
+static int lookahead_roots(Rules rules, Rng *r, GameState *out) {
+    int count = 0;
+    for (int g = 0; g < 3; g++) {
+        Game game;
+        game_new(&game, r, rules);
+        for (int ply = 0; ply < 60 && count < 40; ply++) {
+            int roll = roll_index(game.dice[0], game.dice[1]);
+            expand_roll(&game.state, roll, single);
+            int n = roll_plays(single, roll);
+            GameState next = *roll_state(single, roll,
+                                         (int)rng_below(r, (uint32_t)n));
+            if (ply % 5 == 1)
+                out[count++] = next; /* the opening's successors too */
+            if (game_play(&game, &next) > 0) {
+                out[count++] = game.state; /* a finished game */
+                break;
+            }
+            game.dice[0] = rng_die(r);
+            game.dice[1] = rng_die(r);
+        }
+    }
+    /* Races: each side's last few checkers on its first points. */
+    for (int k = 0; k < 8; k++) {
+        GameState t = {.turn = P1, .cube = CUBE_CENTERED};
+        for (int c = 0; c < 1 + k % 4; c++) {
+            t.checkers[1 + rng_below(r, 4 + (uint32_t)(k / 4))]++;
+            t.checkers[24 - rng_below(r, 4)]--;
+        }
+        out[count++] = t;
+    }
+    for (int i = 0; i < count; i++) {
+        out[i].cube_turns = 0;
+        out[i].cube = CUBE_CENTERED;
+        out[i].can_double = false;
+        if (!rules_has_cube(rules))
+            continue;
+        int place = (int)rng_below(r, 3);
+        out[i].cube = place == 0   ? CUBE_CENTERED
+                      : place == 1 ? out[i].turn
+                                   : !out[i].turn;
+        out[i].cube_turns = place != 0;
+        out[i].can_double = place != 2;
+    }
+    return count;
+}
+
+/* Lookahead gives search.c's values to the bit, many roots at once, at any
+ * thread count, with and without a database. */
+static void test_lookahead(void) {
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    GameState roots[64];
+    LookaheadResult got[64], again[64];
+    char err[256];
+    Rng r = rng_seed(31);
+    for (int k = 0; k < 4; k++) {
+        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY}[k];
+        Bearoff *db = bearoff_build(rules, 3, 4, 2, err, sizeof err);
+        CHECK(db != NULL);
+        Net *n = net_new(40 + (uint64_t)k, rules, &shape);
+        NetPool *pool1 = net_pool_new(n, 1), *pool3 = net_pool_new(n, 3);
+        Lookahead *la = lookahead_new(rules, 3);
+        Search *s = search_new(n);
+        int count = lookahead_roots(rules, &r, roots);
+        for (int with = 0; with < 2; with++) {
+            const Bearoff *b = with ? db : NULL;
+            search_use_bearoff(s, b);
+            for (int ply = 1; ply <= 2; ply++) {
+                lookahead_run(la, ply, b, pool3, eval_pool, pool3, roots,
+                              count, got);
+                lookahead_run(la, ply, b, pool1, eval_pool, pool1, roots,
+                              count, again);
+                CHECK(memcmp(got, again, (size_t)count * sizeof *got) == 0);
+                for (int i = 0; i < count; i++) {
+                    const GameState *t = &roots[i];
+                    CHECK(got[i].value == search_value(s, t, ply));
+                    if (rules_points(rules, t) > 0)
+                        continue;
+                    CHECK(got[i].hold == search_hold(s, t, ply));
+                    if (rules_has_cube(rules) && t->can_double) {
+                        float nd, dt;
+                        search_cube(s, t, ply, &nd, &dt);
+                        CHECK(got[i].hold == nd &&
+                              2 * got[i].owned == dt);
+                    } else {
+                        CHECK(got[i].owned == 0);
+                    }
+                }
+            }
+        }
+        search_free(s);
+        lookahead_free(la);
+        net_pool_free(pool1);
+        net_pool_free(pool3);
+        net_free(n);
+        bearoff_free(db);
     }
 }
 
@@ -5005,6 +5334,8 @@ int main(void) {
     test_net_threads();
     test_schedule();
     test_lockstep();
+    test_lockstep_ply();
+    test_lockstep_ply_resume();
     test_lockstep_resume();
     test_gpu();
     test_cube();
@@ -5020,6 +5351,7 @@ int main(void) {
     test_bench_round_trip();
     test_bench_refusals();
     test_search_exact();
+    test_lookahead();
     test_search_plain();
     test_search_one_ply();
     test_search_rank();

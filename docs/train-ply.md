@@ -1,6 +1,7 @@
 # Training at n-ply: a spec
 
-Status: approved; not yet implemented.
+Status: implemented (`src/lookahead.*`, `lockstep_set_ply`). Where the
+code departs from the plan below, "As built" says how.
 
 Self-play decides each turn at 0-ply. `set train ply 2` decides each turn
 as `sample` does at `set sample ply 2`, the cube included. That play is
@@ -202,12 +203,48 @@ there.
 
 Each candidate costs about `350 + 21 x 350 ~ 7,700` evaluations, up to
 twice that where doubles are available. A turn has 1 to 8 candidates.
-`bench` will report plies/s at `train ply`, and the README will give the
-measured numbers.
+
+Measured by `bench` on this laptop (Intel i9-9880H, 8 threads), 128,64:
+
+| rules    | train ply | plies/s | positions a ply |
+| -------- | --------- | ------- | --------------- |
+| cubeless | 0         | 12,800  | 390             |
+| cubeless | 1         | 1,200   | 6,100           |
+| cubeless | 2         | 97      | 89,000          |
+| cubeful  | 2         | 31      | 330,000         |
+
+At 2-ply that is 130 times slower than 0-ply without the cube and about
+400 times slower with it. Under the cube, every candidate and every best
+reply where a double is available searches its turned half too. Slots
+change little on a CPU: a step's batches are already large.
+
+A smoke run at 2-ply (`../runs/ply2-smoke/`) trained a fresh 128,64
+cubeful net for 30 games at about 90 plies/s, which then beat the random
+mover 76% of the time. It also trained `bench-ref/ref.net` (cubeful,
+256,256) for 20 games at about 30 plies/s with 16 slots, td about 0.1,
+and resumed it from its state. Doubles were turned and dropped, and the
+net still won every probe game against random.
 
 Possible later work, not in this pass: dedupe the `b` positions across
 candidates and slots, which gives the same values with fewer
 evaluations.
+
+### As built
+
+- **Where the backups live.** Each slot carries `Hn` and `Hn(^)` of its
+  position, and the depth they were made at. The training state saves
+  them, so a resumed run goes on to the bit. If they are not carried, as
+  after a resume at another ply or a game set up by hand
+  (`lockstep_set_game`), the step searches them first. That costs one
+  root per slot.
+- **Expansion.** At n >= 1 the lockstep expands only the thrown roll; the
+  candidates' successors are expanded inside the lookahead, shared by
+  node among the pool's threads, and gathered in node order.
+- **Batching.** Each level is evaluated in chunks of up to 512 nodes, so
+  that a batch stays near a million positions however many slots there
+  are.
+- **Not done:** removing duplicate `b` positions across candidates and
+  slots.
 
 ## Tests
 

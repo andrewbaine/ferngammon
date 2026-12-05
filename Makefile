@@ -25,7 +25,7 @@ FPFLAGS ?= -ffp-contract=fast -DFERN_FP_CONTRACT_FAST
 TOPS    := $(CURDIR) $(shell pwd -L)
 COMPILE  = $(CCACHE) $(CC) $(CPPFLAGS) $(CFLAGS) $(FPFLAGS) $(TOPS:%=-fdebug-prefix-map=%=.) -MMD -MP
 
-LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/noise.c src/lockstep.c src/config.c src/gui.c src/gpu.c
+LIB  := src/bearoff.c src/state.c src/expand.c src/game.c src/net.c src/table.c src/encode.c src/log.c src/match.c src/bench.c src/search.c src/sample.c src/rollout.c src/score.c src/noise.c src/lockstep.c src/lookahead.c src/config.c src/gui.c src/gpu.c
 
 # The GPU, by CUDA: make CUDA=1 compiles src/gpu.cu with nvcc and links
 # cuBLAS and the CUDA runtime. Without it src/gpu_none.c stands in, and

@@ -40,6 +40,7 @@
 #include "sample.h"
 #include "gpu.h"
 #include "lockstep.h"
+#include "lookahead.h"
 #include "noise.h"
 #include "score.h"
 #include "search.h"
@@ -126,6 +127,11 @@ static const char HELP_TRAIN[] =
     "set seed <n>                   dice and initial weights (default: time)\n"
     "set checkpoints <dir>          a new directory for the run\n"
     "set checkpoint-every <games>   (default 10000)\n"
+    "set train ply <n>              each turn's depth, cube and play, 0..2\n"
+    "                               (default 0); above 0 the target is the\n"
+    "                               search's backup, and backup is bellman\n"
+    "set train play-candidates <n>  plays its search considers (default 8)\n"
+    "set train play-delta <eq>      ... within this of the best (default 0.16)\n"
     "set slots <S>                  games trained in lockstep, each a ply\n"
     "                               a step, every evaluation of a step in one\n"
     "                               batch (default 1)\n"
@@ -251,6 +257,8 @@ typedef struct {
     char checkpoints[1024];
     long checkpoint_every;
     int slots; /* games trained in lockstep */
+    int train_ply, train_play_candidates; /* each turn's depth, and filter */
+    double train_play_delta;
     int gpu;   /* a GpuUse: their batches on a GPU, and learning there */
     Net *net;
     uint64_t games; /* that trained net */
@@ -509,7 +517,15 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     Trainer *t = trainer_new(net, threads, &training);
     t->backup = s->backup;
     t->clamp = s->clamp;
+    if (s->train_ply > 0 && s->backup != BACKUP_BELLMAN) {
+        trainer_free(t);
+        net_free(net);
+        return "train ply above 0 needs backup bellman: its targets are "
+               "the search's full backups";
+    }
     Lockstep *l = lockstep_new(t, rules, s->slots, 1);
+    lockstep_set_ply(l, s->train_ply, s->train_play_candidates,
+                     s->train_play_delta);
     Gpu *gpu = gpu_for(s, l, net, &training, &err);
     if (err != NULL) {
         lockstep_free(l);
@@ -533,9 +549,12 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
         net_free(net);
         return "bench stopped by signal";
     }
-    log_line(stdout, "%s, %s backup, %d slots%s, %d threads: %.1f us/ply, "
-             "%.0f plies/s, %ld games",
-             rules_name(rules), backup_name(s->backup), s->slots,
+    char ply[32] = "";
+    if (s->train_ply > 0)
+        snprintf(ply, sizeof ply, ", train ply %d", s->train_ply);
+    log_line(stdout, "%s, %s backup%s, %d slots%s, %d threads: "
+             "%.1f us/ply, %.0f plies/s, %ld games",
+             rules_name(rules), backup_name(s->backup), ply, s->slots,
              s->gpu == GPU_LEARN ? " learning on the gpu"
              : s->gpu == GPU_ON  ? " on the gpu"
                                  : "", threads,
@@ -952,6 +971,13 @@ static const char *write_config(const Session *s) {
         ok = fputs(",\n  \"clamp\": \"on\"", f) >= 0;
     if (ok && s->slots != 1)
         ok = fprintf(f, ",\n  \"slots\": %d", s->slots) >= 0;
+    /* Written only above 0, as runs from before it trained at 0-ply. */
+    if (ok && s->train_ply > 0)
+        ok = fprintf(f, ",\n  \"train ply\": %d,\n"
+                        "  \"train play-candidates\": %d,\n"
+                        "  \"train play-delta\": %.17g",
+                     s->train_ply, s->train_play_candidates,
+                     s->train_play_delta) >= 0;
     /* A schedule, and the games its run started from, which it is a
      * function of; written only when the rates move, as runs before it
      * kept them constant. */
@@ -1025,7 +1051,9 @@ static const char *config_types(const Config *c) {
         {"bearoff training", CONFIG_STRING}, {"slots", CONFIG_NUMBER},
         {"gpu", CONFIG_STRING}, {"schedule", CONFIG_STRING},
         {"schedule end", CONFIG_NUMBER}, {"warmup", CONFIG_NUMBER},
-        {"start", CONFIG_NUMBER}
+        {"start", CONFIG_NUMBER}, {"train ply", CONFIG_NUMBER},
+        {"train play-candidates", CONFIG_NUMBER},
+        {"train play-delta", CONFIG_NUMBER}
     };
     for (int i = 0; i < c->count; i++) {
         const ConfigField *f = &c->field[i];
@@ -1159,7 +1187,9 @@ static const char *read_config(Session *s, const char *dir) {
         {"weight-decay", "0"},       {"init", "0.1"},
         {"clamp", "off"},            {"slots", "1"},
         {"gpu", "off"},              {"schedule", "constant"},
-        {"schedule end", "0.1"},     {"warmup", "0"}};
+        {"schedule end", "0.1"},     {"warmup", "0"},
+        {"train ply", "0"},          {"train play-candidates", "8"},
+        {"train play-delta", "0.16"}};
     for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
         const char *key = optional[i][0];
         const char *err = cmd_set(s, key,
@@ -1515,6 +1545,9 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
     err = training_of(s, &s->net->shape, &training);
     if (err != NULL)
         return err;
+    if (s->train_ply > 0 && s->backup != BACKUP_BELLMAN)
+        return "train ply above 0 needs backup bellman: its targets are "
+               "the search's full backups";
     char alpha[352], optimizer[160];
     format_alpha(s, ",", alpha, sizeof alpha);
     format_optimizer(&training, optimizer, sizeof optimizer);
@@ -1555,10 +1588,14 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
                  s->gpu == GPU_LEARN ? " learning on the gpu"
                  : s->gpu == GPU_ON  ? " on the gpu"
                                      : "");
+    char ply[96] = "";
+    if (s->train_ply > 0)
+        snprintf(ply, sizeof ply, ", train ply %d over %d within %g",
+                 s->train_ply, s->train_play_candidates, s->train_play_delta);
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
-             "backup %s%s, %s%s%s, %d threads, seed %llu%s",
+             "backup %s%s%s, %s%s%s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
-             alpha, backup_name(s->backup), s->clamp ? " clamped" : "",
+             alpha, backup_name(s->backup), s->clamp ? " clamped" : "", ply,
              optimizer, sched, slots, s->threads, (unsigned long long)s->seed,
              with);
 
@@ -1568,6 +1605,8 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
      * latest.net, so that it trains exactly as it would have without the
      * stop (resume_state). */
     Lockstep *l = lockstep_new(t, rules, s->slots, s->seed ^ s->games);
+    lockstep_set_ply(l, s->train_ply, s->train_play_candidates,
+                     s->train_play_delta);
     Gpu *gpu = gpu_for(s, l, s->net, &training, &err);
     if (err != NULL) {
         lockstep_free(l);
@@ -1883,6 +1922,14 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (use != GPU_OFF && !gpu_built())
             return "gpu: this fern was built without CUDA; make CUDA=1";
         s->gpu = use;
+    } else if (strcmp(key, "train ply") == 0) {
+        if (!parse_long(value, 0, &n) || n > LOOKAHEAD_MAX_PLY)
+            return "train ply is 0..2";
+        s->train_ply = (int)n;
+    } else if (strcmp(key, "train play-candidates") == 0) {
+        if (!parse_long(value, 1, &n) || n > ROLL_PLAYS_MAX)
+            return "train play-candidates is a positive number";
+        s->train_play_candidates = (int)n;
     } else if (strcmp(key, "slots") == 0) {
         if (!parse_long(value, 1, &n) || n > 1 << 16)
             return "slots is 1..65536 games";
@@ -1946,7 +1993,8 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     } else if (strcmp(key, "sample play-delta") == 0 ||
                strcmp(key, "sample delta") == 0 ||
                strcmp(key, "sample cube-delta") == 0 ||
-               strcmp(key, "score play-delta") == 0) {
+               strcmp(key, "score play-delta") == 0 ||
+               strcmp(key, "train play-delta") == 0) {
         static char msg[64];
         char *end;
         errno = 0;
@@ -1959,6 +2007,7 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         double *to = strcmp(key, "sample play-delta") == 0 ? &s->sample_play_delta
                      : strcmp(key, "sample delta") == 0    ? &s->sample_delta
                      : strcmp(key, "score play-delta") == 0 ? &s->score_play_delta
+                     : strcmp(key, "train play-delta") == 0 ? &s->train_play_delta
                                                            : &s->sample_cube_delta;
         *to = d;
     } else {
@@ -2853,6 +2902,8 @@ int main(int argc, char **argv) {
                  .seed = (uint64_t)time(NULL),
                  .checkpoint_every = 10000,
                  .slots = 1,
+                 .train_play_candidates = 8,
+                 .train_play_delta = 0.16,
                  .schedule = {SCHED_CONSTANT, 0.1f, 0},
                  .sample_ply = 2,
                  .sample_play_candidates = 8,

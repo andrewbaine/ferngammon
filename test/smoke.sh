@@ -327,6 +327,31 @@ if printf 'set schedule end 2\n' | $fern 2> "$dir/errsc2"; then echo "expected a
 grep -q "^${ts}line 1: schedule end is a factor in \[0, 1\]$" "$dir/errsc2"
 if printf 'set warmup -1\n' | $fern 2> "$dir/errsc3"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: warmup is a number of games, 0 or more$" "$dir/errsc3"
+# Training at n-ply: logged, recorded only above 0, read back by resume,
+# and only with the Bellman backup; bad values refused.
+grep -vq '"train ply"' "$dir/tes2/config.json"
+printf 'set encoding tesauro\nset hidden 16\nset cube use on\nset train ply 2\nset train play-candidates 2\nset train play-delta 0.05\nset slots 2\nset episodes 1\nset threads 2\nset seed 5\nset checkpoints %s/ply\ntrain\n' "$dir" |
+    $fern > "$dir/ply.out"
+grep -q "backup bellman, train ply 2 over 2 within 0.05, sgd, 2 slots, 2 threads" "$dir/ply.out"
+for kv in '"train ply": 2' '"train play-candidates": 2' '"train play-delta": 0.05'; do
+    grep -q "$kv" "$dir/ply/config.json"
+done
+test -f "$dir/ply/1.net" && test -f "$dir/ply/1.state"
+sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/ply/config.json"
+$fern --exec resume "$dir/ply" > "$dir/ply2.out"
+grep -q "^${ts}resumed $dir/ply/1.state$" "$dir/ply2.out"
+grep -q "training to 2 games from 1, .* train ply 2 over 2 within 0.05, " "$dir/ply2.out"
+test -f "$dir/ply/2.net"
+printf 'set hidden 16\nset train ply 1\nbench 1 3\n' | $fern > "$dir/ply3.out"
+grep -q "^${ts}cubeless, bellman backup, train ply 1, 1 slots, 1 threads: " "$dir/ply3.out"
+if printf 'set hidden 16\nset train ply 2\nset backup sextet\nset checkpoints %s/plyx\ntrain\n' "$dir" | $fern 2> "$dir/errp1"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 5: train ply above 0 needs backup bellman: its targets are the search's full backups$" "$dir/errp1"
+if printf 'set train ply 3\n' | $fern 2> "$dir/errp2"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: train ply is 0..2$" "$dir/errp2"
+if printf 'set train play-candidates 0\n' | $fern 2> "$dir/errp3"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: train play-candidates is a positive number$" "$dir/errp3"
+if printf 'set train play-delta -1\n' | $fern 2> "$dir/errp4"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: train play-delta is an equity of at least 0$" "$dir/errp4"
 printf 'set slots 1\nset slots 65536\n' | $fern
 if printf 'set slots 0\n' | $fern 2> "$dir/errs1"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: slots is 1..65536 games$" "$dir/errs1"

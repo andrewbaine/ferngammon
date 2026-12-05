@@ -11,6 +11,8 @@
 #include "bearoff.h"
 #include "gpu.h"
 #include "log.h"
+#include "lookahead.h"
+#include "search.h"
 
 /* A slot's game and what this step has made for it. Its successors are
  * kept as an Expansion keeps them, as ranges of the step's arrays. */
@@ -31,6 +33,15 @@ typedef struct {
     int cube_at; /* its pair in the cube batch, -2 by a database, or -1 */
     float target;
     GameState next;
+    /* At train ply n >= 1, hold and owned are Hn and Hn(^) of the slot's
+     * position, carried from the search that chose the move to it, and
+     * carried is that n, or 0 if they are not: after an opening, or at
+     * ply 0. next_hold and next_owned are next's, for the next turn. */
+    int carried, next_depth;
+    float next_hold, next_owned;
+    bool taken;          /* this step's cube was doubled and taken */
+    int cand_at, ncand;  /* its candidates in the step's search */
+    int own_at;          /* its own position there, or -1 */
 } Slot;
 
 /* Where a step stands: between steps, or with the cube's or the plies'
@@ -91,6 +102,11 @@ struct Lockstep {
     int pending, batch;
     GameState *pend_states;
     float *pend_targets, *before, *after;
+    /* train ply: its depth, 0 for none, and its play filter. */
+    int ply, play_candidates;
+    double play_delta;
+    Lookahead *la;
+    Buffer roots, results, ranked, ranked_values, owner; /* its search */
 };
 
 static double now(void) {
@@ -244,7 +260,28 @@ void lockstep_free(Lockstep *l) {
     free(l->pend_targets);
     free(l->before);
     free(l->after);
+    lookahead_free(l->la);
+    free(l->roots.p);
+    free(l->results.p);
+    free(l->ranked.p);
+    free(l->ranked_values.p);
+    free(l->owner.p);
     free(l);
+}
+
+void lockstep_set_game(Lockstep *l, int i, const Game *g) {
+    Slot *s = &l->slots[i];
+    s->g = *g;
+    s->plays = false;
+    s->carried = 0;
+}
+
+void lockstep_set_ply(Lockstep *l, int ply, int candidates, double delta) {
+    l->ply = ply;
+    l->play_candidates = candidates;
+    l->play_delta = delta;
+    if (ply > 0 && l->la == NULL)
+        l->la = lookahead_new(l->rules, l->threads);
 }
 
 /* Draws a slot's rolls, as trainer_ply does, and expands them into its
@@ -255,7 +292,7 @@ static void expand_slot(Lockstep *l, Slot *s, Scratch *sc) {
     Backup backup = l->t->backup;
     s->roll = roll_index(s->g.dice[0], s->g.dice[1]);
     s->nrolls = 0;
-    if (state_is_opening(&s->g.state)) {
+    if (state_is_opening(&s->g.state) || l->ply > 0) {
         s->rolls[0] = s->roll;
         s->nrolls = 1;
         expand_roll(&s->g.state, s->roll, e);
@@ -273,7 +310,7 @@ static void expand_slot(Lockstep *l, Slot *s, Scratch *sc) {
         s->rolls[0] = s->roll;
         s->nrolls = 1;
     }
-    if (state_is_opening(&s->g.state)) {
+    if (state_is_opening(&s->g.state) || l->ply > 0) {
         /* expanded above */
     } else if (s->nrolls == 0) {
         expand(&s->g.state, e);
@@ -349,7 +386,53 @@ static bool ended(Lockstep *l, Slot *s, int points, bool covered,
     Game over = s->g;
     game_new(&s->g, &s->rng, l->rules);
     s->plays = false;
+    s->carried = 0;
     return end(ctx, &over, points, covered);
+}
+
+static void eval_states(void *ctx, const GameState *states, int n,
+                        float *values);
+
+/* 1 at train ply n >= 1: every slot's Hn and Hn(^), carried from the
+ * search that chose the move to it, or searched now where they are not,
+ * as after a resume. The cube is decided by them, as search_cube decides
+ * it, and the ply after it trained toward the one of the position the
+ * action leaves: Hn held, Hn(^) taken. */
+static void cube_search(Lockstep *l) {
+    Trainer *t = l->t;
+    bool cube = rules_has_cube(l->rules);
+    l->roots.n = l->owner.n = 0;
+    for (int i = 0; i < l->nslots; i++) {
+        Slot *s = &l->slots[i];
+        s->plays = true;
+        s->cube_at = -1;
+        s->taken = false;
+        if (state_is_opening(&s->g.state) || s->carried == l->ply)
+            continue;
+        *(GameState *)grow(&l->roots, 1, sizeof(GameState)) = s->g.state;
+        *(int *)grow(&l->owner, 1, sizeof(int)) = i;
+    }
+    int n = (int)l->roots.n;
+    if (n > 0) {
+        l->results.n = 0;
+        LookaheadResult *res = grow(&l->results, (size_t)n, sizeof *res);
+        lookahead_run(l->la, l->ply, t->bearoff, t->pool, eval_states, l,
+                      l->roots.p, n, res);
+        l->times.states += lookahead_states(l->la);
+        const int *owner = l->owner.p;
+        for (int k = 0; k < n; k++) {
+            Slot *s = &l->slots[owner[k]];
+            s->hold = res[k].hold;
+            s->owned = res[k].owned;
+            s->carried = l->ply;
+        }
+    }
+    for (int i = 0; i < l->nslots; i++) {
+        Slot *s = &l->slots[i];
+        if (cube && s->g.state.can_double &&
+            !state_is_opening(&s->g.state))
+            s->cube_at = -2;
+    }
 }
 
 /* 1. The cube's equities of every slot that may double, in one batch. */
@@ -357,10 +440,15 @@ static void cube_batch(Lockstep *l) {
     Trainer *t = l->t;
     bool cube = rules_has_cube(l->rules);
     int ncube = 0;
+    if (l->ply > 0) {
+        cube_search(l);
+        return;
+    }
     for (int i = 0; i < l->nslots; i++) {
         Slot *s = &l->slots[i];
         s->plays = true;
         s->cube_at = -1;
+        s->taken = false;
         if (!cube || !s->g.state.can_double)
             continue;
         if (bearoff_cube_equities(t->bearoff, &s->g.state, &s->hold,
@@ -387,6 +475,8 @@ static void cube_batch(Lockstep *l) {
     }
 }
 
+static void ply_search(Lockstep *l);
+
 /* 3 and 4. The rolls, expanded across the threads, then every successor
  * through the net, on the weights after the cube's updates, and each
  * slot's target and play from those values. */
@@ -403,6 +493,11 @@ static void ply_batch(Lockstep *l) {
     size_t count = gather_slots(l);
     tm->states += (long)count;
     LAP(gather);
+    if (l->ply > 0) {
+        ply_search(l);
+        LAP(eval);
+        return;
+    }
     GameState *states = l->states.p;
     /* The first slot to update does so with the weights the batch was made
      * on, so its forward pass is made with the batch, except on the GPU.
@@ -435,9 +530,110 @@ static void ply_batch(Lockstep *l) {
         int best = net_best_play_index(s->roll_start, sidx, values, s->roll);
         s->next = states[s->states_at +
                          (size_t)sidx[s->roll_start[s->roll] + best]];
+        s->next_depth = 0;
     }
     LAP(eval);
 #undef LAP
+}
+
+/* The step's evaluator for the lookahead: the GPU, or the trainer's pool. */
+static void eval_states(void *ctx, const GameState *states, int n,
+                        float *values) {
+    Lockstep *l = ctx;
+    if (l->gpu != NULL)
+        gpu_eval(l, states, n, values);
+    else
+        net_pool_eval(l->t->pool, states, n, values);
+}
+
+/* A play and its 0-ply value, for ranking as search_rank ranks. */
+typedef struct {
+    float value;
+    int index;
+} Ranked;
+
+/* Best first; the index breaks ties, as search_rank's order does. */
+static int by_value(const void *a, const void *b) {
+    const Ranked *x = a, *y = b;
+    if (x->value != y->value)
+        return x->value > y->value ? -1 : 1;
+    return (x->index > y->index) - (x->index < y->index);
+}
+
+/* 4 at train ply n >= 1: each slot's thrown roll ranked by 0-ply, its
+ * candidates kept by the play filter, and every slot's candidates searched
+ * together. Each plays the candidate of highest -En, the first of any that
+ * tie, as search_best does, and keeps its Hn and Hn(^) for its next turn.
+ * The chosen play is searched even when it is the only candidate, so that
+ * they exist. The ply's target is the backup carried to this turn: Hn of
+ * the position, or Hn(^) if the cube was turned. */
+static void ply_search(Lockstep *l) {
+    Trainer *t = l->t;
+    GameState *states = l->states.p;
+    const uint16_t *idx = l->idx.p;
+    size_t count = l->states.n;
+    l->root = -1;
+    if (count > 0) {
+        eval_states(l, states, (int)count, l->values);
+        bearoff_values(t->bearoff, states, (int)count, l->values);
+    }
+    l->roots.n = 0;
+    for (int i = 0; i < l->nslots; i++) {
+        Slot *s = &l->slots[i];
+        if (!s->plays)
+            continue;
+        s->target = s->taken ? s->owned : s->hold;
+        /* Not carried only where the ply changed in a step a resume
+         * went on with: then the position the cube left is searched for
+         * its target too. */
+        s->own_at = -1;
+        if (s->carried != l->ply && !state_is_opening(&s->g.state)) {
+            s->own_at = (int)l->roots.n;
+            *(GameState *)grow(&l->roots, 1, sizeof(GameState)) = s->g.state;
+        }
+        const uint16_t *sidx = idx + s->idx_at;
+        int from = s->roll_start[s->roll];
+        int n = s->roll_start[s->roll + 1] - from;
+        l->ranked.n = 0;
+        Ranked *ranked = grow(&l->ranked, (size_t)n, sizeof *ranked);
+        l->ranked_values.n = 0;
+        float *keep = grow(&l->ranked_values, (size_t)n, sizeof *keep);
+        for (int k = 0; k < n; k++)
+            ranked[k] = (Ranked){-l->values[s->states_at + sidx[from + k]],
+                                 k};
+        qsort(ranked, (size_t)n, sizeof *ranked, by_value);
+        for (int k = 0; k < n; k++)
+            keep[k] = ranked[k].value;
+        s->ncand = search_filter(keep, n, l->play_candidates, l->play_delta);
+        s->cand_at = (int)l->roots.n;
+        GameState *to = grow(&l->roots, (size_t)s->ncand, sizeof(GameState));
+        for (int k = 0; k < s->ncand; k++)
+            to[k] = states[s->states_at + sidx[from + ranked[k].index]];
+    }
+    int nroots = (int)l->roots.n;
+    if (nroots == 0)
+        return;
+    l->results.n = 0;
+    LookaheadResult *res = grow(&l->results, (size_t)nroots, sizeof *res);
+    lookahead_run(l->la, l->ply, t->bearoff, t->pool, eval_states, l,
+                  l->roots.p, nroots, res);
+    l->times.states += lookahead_states(l->la);
+    const GameState *roots = l->roots.p;
+    for (int i = 0; i < l->nslots; i++) {
+        Slot *s = &l->slots[i];
+        if (!s->plays)
+            continue;
+        if (s->own_at >= 0)
+            s->target = res[s->own_at].hold;
+        int best = s->cand_at;
+        for (int k = s->cand_at + 1; k < s->cand_at + s->ncand; k++)
+            if (-res[k].value > -res[best].value)
+                best = k;
+        s->next = roots[best];
+        s->next_hold = res[best].hold;
+        s->next_owned = res[best].owned;
+        s->next_depth = l->ply;
+    }
 }
 
 bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
@@ -472,6 +668,7 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
                     return false;
             } else if (action == CUBE_TAKEN) {
                 game_double(&s->g);
+                s->taken = true;
             } else {
                 s->g.state.can_double = false;
             }
@@ -497,6 +694,11 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         if (s->cube_at == -1)
             (*plies)++;
         int points = game_play(&s->g, &s->next);
+        if (l->ply > 0) {
+            s->hold = s->next_hold;
+            s->owned = s->next_owned;
+        }
+        s->carried = s->next_depth;
         if (points > 0) {
             if (!ended(l, s, points, false, end, ctx))
                 return false;
@@ -539,7 +741,9 @@ typedef struct {
     uint64_t rng;
     int32_t dice[2], plies, winner, points, cube_at;
     float hold, owned, target;
-    uint8_t plays, reserved[19];
+    uint8_t plays, taken, carried, next_depth;
+    float next_hold, next_owned;
+    uint8_t reserved[8];
 } SlotState;
 
 _Static_assert(sizeof(SlotState) == 128, "SlotState has no padding");
@@ -604,6 +808,11 @@ bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
         ss.owned = s->owned;
         ss.target = s->target;
         ss.plays = s->plays;
+        ss.taken = s->taken;
+        ss.carried = (uint8_t)s->carried;
+        ss.next_depth = (uint8_t)s->next_depth;
+        ss.next_hold = s->next_hold;
+        ss.next_owned = s->next_owned;
         ok = fwrite(&ss, sizeof ss, 1, f) == 1;
     }
     if (ok && moments >= 1)
@@ -668,6 +877,14 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
         s->owned = ss.owned;
         s->target = ss.target;
         s->next = ss.next;
+        s->taken = ss.taken != 0;
+        s->carried = ss.carried;
+        s->next_depth = ss.next_depth;
+        s->next_hold = ss.next_hold;
+        s->next_owned = ss.next_owned;
+        if (ss.carried > LOOKAHEAD_MAX_PLY ||
+            ss.next_depth > LOOKAHEAD_MAX_PLY)
+            bad = "damaged";
         if (!state_valid(&ss.state) || ss.dice[0] < 1 || ss.dice[0] > 6 ||
             ss.dice[1] < 1 || ss.dice[1] > 6 || ss.cube_at < -2 ||
             ss.cube_at >= 2 * l->nslots)

@@ -192,6 +192,7 @@ the net values them, and take the best. The cube is no exception.
 | `src/score.*`   | An engine's loss on a benchmark (`score`)           |
 | `src/noise.*`   | How noisy a net's TD gradient is (`noise`)          |
 | `src/lockstep.*` | Self-play of many games a ply at a time (`slots`)  |
+| `src/lookahead.*` | The n-ply search for many positions at once, batched |
 | `src/gpu.*`     | The net's values and learner on a GPU (`make CUDA=1`) |
 | `src/log.*`     | Log lines, stamped with the local time              |
 | `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
@@ -443,6 +444,36 @@ one per hidden layer and one for the output, input layer first: `set alpha
 0.004,0.002,0.001` for `set hidden 128,64`. The gradient flows back unscaled
 and each rate is applied only where its layer's weights move. `config.json`
 records one rate as a number and several as a list.
+
+### Training at n-ply
+
+`set train ply <n>`, 0 (the default) to 2, decides every turn of
+self-play at n-ply, as `sample` decides it (`docs/train-ply.md`): the cube
+by `Hn` and `Hn(^)`, held or turned, and the play by the n-ply value of
+each candidate the filter keeps, the best by 0-ply and up to `set train
+play-candidates` (8) others within `set train play-delta` (0.16) of it.
+A ply is one turn, so the cube is decided at the depth of the play: the
+rule is that training at n-ply decides the cube at n-ply.
+
+The search that chooses a play has already made the full backups of the
+position it leads to, `Hn` and, where the opponent may double, `Hn(^)`.
+The next turn decides its cube by them and trains toward them, so its
+target is the lowest-variance backup there is, one ply deeper than
+Bellman's at 2-ply, and evaluates nothing for it. The cube update is
+toward `En`, the ply's toward `Hn` of the position the cube left. Nothing
+off the game's path is trained. The backup setting has nothing to
+estimate, so it must be `bellman`.
+
+Every slot's candidates are searched together, a tree level at a time
+(`src/lookahead.*`), in batches of up to a few million positions for the
+pool or the GPU; the values equal `src/search.*`'s to the bit, and a run
+is the same at any thread count. `config.json` records the three
+settings when the ply is above 0, and the training state carries the
+backups, so a resumed run goes on exactly; one resumed at another ply
+searches what it was not carried. On this laptop (8 threads), 128,64
+cubeless trains at about 12,800 plies/s at 0-ply, 1,200 at 1-ply and 97
+at 2-ply, and cubeful at 2-ply at about 31, where each turn searches the
+cube's turned half too: some 330,000 positions a ply.
 
 `set clamp on` clamps every TD target to what a position can be worth
 under the run's rules with the cube at 1: 3, a backgammon, or 1 under
