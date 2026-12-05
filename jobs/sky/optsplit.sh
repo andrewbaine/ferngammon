@@ -91,3 +91,42 @@ done
 for r in 0.0005 0.001 0.002; do
     add csgd1 csgd1 $r "$CSGD1" cpu 8 10029906 50000
 done
+
+# Results of stage 1, 2026-12-04 (tools/sky/score-hours.sh -s 0.5 optsplit
+# ../runs/bench-ref/cubeful.bm). Loss at score ply 0 on bench-ref, the mean
+# of each run's last 3 checkpoints, its games an hour, and the schedule's
+# factor it ended at (0.1 is the schedule's end):
+#
+#   gadam  5e-5 0.0079  1e-4 0.0073  2e-4 0.0075     7.4M/h   x0.13
+#   gsgd   0.03 0.0092  0.1  0.0093  0.3  0.0089     7.4M/h   x0.13
+#   cadam  5e-5 0.0089  1e-4 0.0090  2e-4 0.0089     0.4-0.6M/h
+#   csgd   0.03 0.0097  0.1  0.0095  0.3  0.0101     0.45-0.48M/h
+#   csgd1  5e-4 0.0096  1e-3 0.0093  2e-3 diverged   0.27-0.37M/h
+#
+# Paired on the same decisions, last checkpoint against last:
+#
+#   optimizer, GPU   gadam 1e-4 less gsgd 0.3    -0.0016 +/- 0.0005
+#   optimizer, CPU   cadam 5e-5 less csgd 0.1    -0.0005 +/- 0.0003
+#   hardware, adam   gadam 1e-4 less cadam 5e-5  -0.0017 +/- 0.0004
+#   hardware, sgd    gsgd 0.3 less csgd 0.1      -0.0006 +/- 0.0004
+#   batch            csgd 0.1 less csgd1 1e-3    +0.0001 +/- 0.0002
+#
+# - Adam and the GPU compound: each alone gains about 5%, together about
+#   20%. Adam's lead grows with games: the GPU plays 15 to 20 times as
+#   many an hour.
+# - Averaging updates in batches of 1024, stale targets and all, costs sgd
+#   nothing against batch 1 on the CPU.
+# - Speeds: c7i.2xlarge VMs, every one a Xeon 8488C, ran the same arm at
+#   rates up to 1.6 times apart (cadam 4,300 to 6,800 plies/s). Two CPU
+#   runs ended short of their schedule (cadam 2e-4 at x0.23, csgd1 1e-3 at
+#   x0.15); every GPU run at x0.13, at 7.4M games an hour, not the 9.7M
+#   assumed. Stage 2 sets episodes from the slowest measured.
+# - gsgd's best rate, 0.3, is the edge of its grid, though its three rates
+#   are within a checkpoint's noise of each other: 0.6 and 1 are added.
+# - The check that gadam and cadam agree at equal games does not hold as
+#   designed: each schedule runs over its own arm's games, so at equal
+#   games the two are at different rates. Stage 2 adds gcheck, gadam over
+#   cadam's games, for it.
+for r in 0.6 1; do
+    add gsgd gsgd $r "$GSGD" "$G" 16 26279906 500000
+done
