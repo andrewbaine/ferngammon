@@ -812,14 +812,15 @@ at 1-ply, and are refused.
 
 ## Nets
 
-The best net of each rules on 2026-12-04, with its loss at 0-ply on the
+The best net of each rules on 2026-12-05, with its loss at 0-ply on the
 benchmarks of its rules above, all decisions (the doubles alone in
 brackets). Each is named by its key, as in "Benchmarks":
 
 | cubeful | written (UTC) | bench-ref | bench-cube0 | bench-c3m |
 | ------- | ------------- | --------- | ----------- | --------- |
-| `grow512b/w512-s1/run/14512311.net`, the best | 2026-12-04 08:31 | 0.0089 (0.0037) | 0.0086 (0.0081) | 0.0084 (0.0082) |
-| `grow512b/w512-s2/run/14549886.net`, its twin of another seed | 2026-12-04 08:32 | 0.0089 (0.0035) | 0.0083 (0.0086) | 0.0085 (0.0082) |
+| `optsplit2/gadam-s1/run/35879906.net`, the best | 2026-12-05 07:07 | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
+| `optsplit2/gadam-s3/run/35879906.net`, its twin of another seed | 2026-12-05 07:10 | 0.0070 (0.0026) | 0.0065 (0.0043) | 0.0064 (0.0045) |
+| `grow512b/w512-s1/run/14512311.net`, the best before, for comparison | 2026-12-04 08:31 | 0.0089 (0.0037) | 0.0086 (0.0081) | 0.0084 (0.0082) |
 | `cube0c/cube0-s1/run/9279906.net`, the start of both, for comparison | 2026-11-19 05:10 | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
 | `reference/cubeful256-5500000.net`, for comparison | 2026-11-17 03:45 | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
 
@@ -829,7 +830,21 @@ brackets). Each is named by its key, as in "Benchmarks":
 | `money0/mold-s1/run/14098947.net`, its twin of another seed | 2026-12-03 01:06 | 0.0114 (0.0056) | 0.0077 (0.0040) |
 | `money256/c2/money/5500000.net`, the start of both, for comparison | 2026-11-17 13:02 | 0.0142 (0.0306) | 0.0116 (0.0382) |
 
-- **cubeful: `grow512b/w512-s1/run/14512311.net`, or
+- **cubeful: `optsplit2/gadam-s1/run/35879906.net`, or `optsplit2/
+  gadam-s3`'s, alike.** 512,512 relu, tesauro: `cube0c/cube0-s1/run/
+  9279906.net` widened to 512,512 and trained cubeful on one NVIDIA L4
+  (`set gpu learn`) by adam at batch 1024 with 4096 slots, sextet, a cosine
+  schedule from alpha 1e-4 to 1e-5, over 26.6M games in 3.6 training hours
+  (`jobs/sky/optsplit2.sh`). Paired with `grow512b/w512-s1/run/
+  14512311.net`, it is ahead by 0.0019 +/- 0.0006 on `bench-ref`, 0.0027
+  +/- 0.0005 on `bench-cube0` and 0.0022 +/- 0.0006 on `bench-c3m`, 21 to
+  31%; three seeds of it agree to within 0.0005 on each, so `gadam-s1` is
+  listed for its lead on `bench-ref` and `bench-cube0`, which is within
+  noise of `gadam-s3`'s. On `bench-ref` the gain is in checker play; on
+  the other two its doubles lose half as much. `optsplit2` found the gain
+  to be adam and the GPU's games an hour together: each alone is about a
+  third of it.
+- **The best before: `grow512b/w512-s1/run/14512311.net`, or
   `grow512b/w512-s2`'s, alike.** 512,512 relu, tesauro: `cube0c/cube0-s1/run/9279906.net`
   widened to 512,512 by `widen` and trained cubeful for 16 hours, sextet,
   alpha 0.0005 (`jobs/sky/grow512b.sh`). Paired with the net it grew
@@ -877,6 +892,11 @@ in brackets):
 | 0-ply | 0.0088 (0.0051) | 0.0087 (0.0075) | 0.0077 (0.0084) |
 | 1-ply | 0.0064 (0.0033) | 0.0059 (0.0057) | 0.0059 (0.0080) |
 | 2-ply | 0.0048 (0.0020) | 0.0038 (0.0026) | 0.0035 (0.0023) |
+
+`optsplit2/gadam-s1/run/35879906.net` at 0-ply (0.0069, 0.0059, 0.0062)
+is ahead of gnubg's 0-ply on all three, by 0.0015 to 0.0028 by the
+losses alone, and level with gnubg's 1-ply on `bench-cube0`. Its doubles
+are better than gnubg 0-ply's on all three and than its 1-ply's on two.
 
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
 `cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
