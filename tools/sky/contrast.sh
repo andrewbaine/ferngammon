@@ -1,0 +1,32 @@
+#!/bin/sh
+# Two arms of an experiment compared at the end of their runs, on one
+# benchmark at score ply 0, paired by seed:
+#
+#   tools/sky/contrast.sh <exp> <bench> <a> <b>
+#   tools/sky/contrast.sh optsplit2 ../runs/bench-ref/cubeful.bm gadam gsgd
+#
+# For each of seeds 1 to 3, the paired score of a's 3 newest checkpoints
+# against b's, newest with newest, averaged; then the mean over the seeds
+# and its 95% interval by Student's t on 2 degrees of freedom. Negative is
+# a better. The runs must be in ../runs/<exp> (tools/sky/score-hours.sh
+# syncs them). Run from a worktree with build/fern built.
+set -eu
+[ $# -eq 4 ] || { echo "usage: tools/sky/contrast.sh <exp> <bench> <a> <b>" >&2; exit 2; }
+exp=$1 bench=$2 a=$3 b=$4 L=../runs/$1
+diffs=
+for k in 1 2 3; do
+    ga=$(awk -F'\t' 'NR>1 {print $2}' $L/$a-s$k/timeline.tsv | tail -3 | sort -rn)
+    gb=$(awk -F'\t' 'NR>1 {print $2}' $L/$b-s$k/timeline.tsv | tail -3 | sort -rn)
+    set -- $gb
+    sum=0; n=0
+    for x in $ga; do
+        y=$1; shift
+        d=$(printf 'set threads 8\nscore %s %s %s\n' $bench $L/$a-s$k/run/$x.net $L/$b-s$k/run/$y.net | ./build/fern 2>&1 |
+            grep 'ply 0: all' | sed -n 's/.*a-b \([-+0-9.]*\) .*/\1/p')
+        sum=$(echo "$sum + ${d#+}" | bc -l); n=$((n+1))
+    done
+    diffs="$diffs $(echo "$sum / $n" | bc -l)"
+done
+echo "$diffs" | awk -v a=$a -v b=$b '{ for (i=1;i<=NF;i++) { m+=$i } m/=NF
+    for (i=1;i<=NF;i++) v+=($i-m)^2; s=sqrt(v/(NF-1)); h=4.303*s/sqrt(NF)
+    printf "%-7s less %-6s seeds %+.4f %+.4f %+.4f   mean %+.4f  95%% [%+.4f, %+.4f]\n", a, b, $1, $2, $3, m, m-h, m+h }'
