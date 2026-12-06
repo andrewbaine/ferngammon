@@ -5,16 +5,16 @@
 #   tools/sky/contrast.sh <exp> <bench> <a> <b>
 #   tools/sky/contrast.sh optsplit2 ../runs/bench-ref/cubeful.bm gadam gsgd
 #
-# For each of seeds 1 to 3, the paired score of a's 3 newest checkpoints
+# For each seed (SEEDS, default "1 2 3"), the paired score of a's 3 newest checkpoints
 # against b's, newest with newest, averaged; then the mean over the seeds
-# and its 95% interval by Student's t on 2 degrees of freedom. Negative is
+# and its 95% interval by Student's t on seeds less one degrees of freedom. Negative is
 # a better. The runs must be in ../runs/<exp> (tools/sky/score-hours.sh
 # syncs them). Run from a worktree with build/fern built.
 set -eu
 [ $# -eq 4 ] || { echo "usage: tools/sky/contrast.sh <exp> <bench> <a> <b>" >&2; exit 2; }
 exp=$1 bench=$2 a=$3 b=$4 L=../runs/$1
 diffs=
-for k in 1 2 3; do
+for k in ${SEEDS:-1 2 3}; do
     ga=$(awk -F'\t' 'NR>1 {print $2}' $L/$a-s$k/timeline.tsv | tail -3 | sort -rn)
     gb=$(awk -F'\t' 'NR>1 {print $2}' $L/$b-s$k/timeline.tsv | tail -3 | sort -rn)
     set -- $gb
@@ -27,6 +27,10 @@ for k in 1 2 3; do
     done
     diffs="$diffs $(echo "$sum / $n" | bc -l)"
 done
-echo "$diffs" | awk -v a=$a -v b=$b '{ for (i=1;i<=NF;i++) { m+=$i } m/=NF
-    for (i=1;i<=NF;i++) v+=($i-m)^2; s=sqrt(v/(NF-1)); h=4.303*s/sqrt(NF)
-    printf "%-7s less %-6s seeds %+.4f %+.4f %+.4f   mean %+.4f  95%% [%+.4f, %+.4f]\n", a, b, $1, $2, $3, m, m-h, m+h }'
+# Student's t at 97.5% for 1 to 5 degrees of freedom.
+echo "$diffs" | awk -v a=$a -v b=$b 'BEGIN { split("12.706 4.303 3.182 2.776 2.571", t, " ") }
+    { for (i=1;i<=NF;i++) m+=$i; m/=NF
+      for (i=1;i<=NF;i++) v+=($i-m)^2; s=sqrt(v/(NF-1)); h=t[NF-1]*s/sqrt(NF)
+      printf "%-9s less %-9s seeds", a, b
+      for (i=1;i<=NF;i++) printf " %+.4f", $i
+      printf "   mean %+.4f  95%% [%+.4f, %+.4f]\n", m, m-h, m+h }'
