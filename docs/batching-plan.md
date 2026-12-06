@@ -1,6 +1,55 @@
 # Batching: a plan
 
-Status: proposal, 2026-12-01. Nothing here is built yet.
+Status, 2026-12-06: Phases 0 to 2 are built, and the experiments in
+place of Phase 3 have made a recipe that trained the best net of every
+rules. The plan below is the proposal of 2026-12-01, kept as it was
+written; this section says what came of it.
+
+**Built.**
+
+- **Phase 0:** `noise <positions>` measures the TD gradient's noise
+  under each backup and the batch each wants (results under Phase 0).
+- **Phase 1:** `set slots S` trains S games in lockstep, a ply each a
+  step, stopping at exactly the last game, deterministic at any thread
+  count; one slot trains exactly as before. The optimizer's moments and
+  the slots' games are kept in `<games>.state` beside each checkpoint,
+  so a resumed run trains as one not stopped. `set schedule` (constant,
+  linear, cosine, with an end and a warmup) sets the rate over a run.
+  It is `set slots`, not `set games` as proposed, which named the game
+  count already.
+- **Phase 2:** `make CUDA=1`, `set gpu on` (the lockstep's evaluations on
+  the GPU) and `set gpu learn` (the optimizer's steps too, a batch's mean
+  gradient a step). `test_gpu` checks the GPU against the CPU to
+  rounding. On one g6.4xlarge (an NVIDIA L4) 512,512 trains at about
+  81,000 plies/s by sextet and 23,000 by Bellman, against 3,300 on a
+  c7i.2xlarge's CPU path: the gate is passed many times over.
+- **Not built:** EMA, the in-process population (Phase 4), GPU move
+  generation, GPU rollouts.
+
+**Found** (each in its job file's results):
+
+- **`jobs/sky/gpubatch.sh`:** every GPU arm beat the CPU control by up
+  to 22% at equal hours. Batch 256 suffers at high rates, its targets up
+  to 15 steps stale; 1024 and 4096 hold over a factor of 4 in rate.
+  Bellman at half the games an hour matched the best sextet arm.
+- **`jobs/sky/optsplit.sh`, `optsplit2.sh`:** the gain taken apart, 3
+  seeds an arm, under a cosine schedule. Adam beats sgd, by more on the
+  GPU; the GPU beats the CPU, by more under adam; the two compound to 22
+  to 27% lower loss than the old recipe on all three cubeful benchmarks.
+  Batches of 1024 cost sgd nothing; the GPU learner ends level with the
+  CPU's over the same games.
+- **The recipe:** 512,512, adam, batch 1024, 4096 slots, `set gpu learn`,
+  sextet, cosine from alpha 1e-4 to a tenth, about 4 training hours on
+  one L4 (about $3 on demand).
+- **`jobs/sky/gpurules.sh`:** the recipe for money, cubeless and dmp,
+  each halving the loss of the best net of its rules before. Money
+  learns best from the best cubeful net, not from the old money line.
+  README.md's "Nets" lists all four nets.
+
+**Not yet tried:** rate against batch as a grid (Phase 3), PBT on the
+GPU (Phase 4), deeper nets such as 512,512,256,256 and a curriculum at
+that size (Phase 5), Bellman or sampled under the recipe, and adam's
+own settings, which are its defaults.
 
 The goal is strong cubeful and money (Jacoby) nets, at PureTD's
 512,512,256,256 or larger. The way there is many games advancing in

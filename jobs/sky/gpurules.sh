@@ -58,3 +58,44 @@ mold-s2 1202 sextet:14400
 cl-s2 1202 sextet:14400
 dmp-s2 1202 sextet:14400
 "
+
+# Results, 2026-12-06. Every run trained its 4 hours on demand and none
+# diverged. The money arms ended their schedules at 3.4 h; cubeless and
+# dmp ran out of time first, at 0.13 and 0.18 of the peak rate, since
+# their games without a cube are longer than cubeful's (5.9M and 5.4M
+# games an hour against the 7.4M the episodes assumed).
+#
+# Money, by tools/sky/contrast.sh with SEEDS="1 2", mgadam less mold (the
+# 3 newest checkpoints a seed, paired):
+#
+#   bench-money  seeds -0.0003 -0.0004  mean -0.0003  95% [-0.0006, -0.0001]
+#   bench-mc0    seeds -0.0003 -0.0002  mean -0.0003  95% [-0.0007, +0.0002]
+#
+# Last checkpoints at score ply 0, all decisions (doubles):
+#
+#                bench-money      bench-mc0
+#   mgadam-s2    0.0088 (0.0045)  0.0056 (0.0025)
+#   mgadam-s1    0.0090 (0.0045)  0.0054 (0.0020)
+#   mold-s1      0.0093 (0.0045)  0.0056 (0.0018)
+#   money0/mold-s2/run/14057347.net, the best money net before:
+#                0.0110 (0.0042)  0.0081 (0.0071)
+#
+# cubeless and dmp, last checkpoints paired with their starts on the
+# benchmarks their starts rolled out (bench-cl256, bench-dmp256):
+#
+#   cl-s1   0.0032 against 0.0063, -0.0032 +/- 0.0004
+#   cl-s2   0.0035,                -0.0029 +/- 0.0004
+#   dmp-s1  0.0030 against 0.0055, -0.0025 +/- 0.0004
+#   dmp-s2  0.0031,                -0.0025 +/- 0.0004
+#
+# - Money: mgadam is ahead of the best money net before by 0.0022 +/-
+#   0.0005 on bench-money and 0.0025 +/- 0.0005 on bench-mc0, 20 and 31%,
+#   and its doubles on bench-mc0 lose a third as much. It leads mold by
+#   0.0003 on both, the interval excluding 0 on bench-money only: the
+#   best cubeful net is as good a money start as the money line, or
+#   better, reversing money0's finding with weaker starts.
+# - cubeless and dmp: each halves its start's loss, both seeds alike.
+#   dmp stopped short of its schedule's end and may gain more.
+# - Each rules' best net then rolled out its best benchmark
+#   (rollouts/mgadam-money, cl-cubeless, dmp512-dmp; README.md's
+#   "Benchmarks"), on which the start of each scores twice its loss.
