@@ -159,12 +159,15 @@ static const char HELP_TRAIN[] =
     "                              10000 games each, on the dice of the seed)\n"
     "selfplay <games>               random vs random, with statistics\n"
     "bench <threads> [plies]        time training from random weights\n"
-    "match <a> <b> <games>          a against b, an even number of games in\n"
+    "match <a> <b> <games> [<every>]\n"
+    "                               a against b, an even number of games in\n"
     "                               pairs with the same dice and the sides\n"
     "                               swapped; uses seed and threads. A side\n"
     "                               is a checkpoint, gnubg or gnubg:<plies>,\n"
     "                               puretd:<export>, or pubeval; with no\n"
-    "                               checkpoint, under the session's rules\n"
+    "                               checkpoint, under the session's rules.\n"
+    "                               With <every>, a line on the games so\n"
+    "                               far after each <every> of them\n"
     "set gnubg <path>               the gnubg program (default gnubg)\n"
     "moves <id> <d1> <d2>           the legal plays of a roll\n"
     "quit | exit\n"
@@ -637,11 +640,31 @@ static const char *engine_parse(const Session *s, const char *spec,
  * reads: a's points per game and their standard error, and a's share of
  * wins. The rules are the nets', or the session's if neither side is a fern
  * net. */
+/* What a match's progress line names. */
+typedef struct {
+    const char *a, *b;
+    long games;
+    double start;
+} MatchProgress;
+
+static void match_progress(const MatchResult *r, void *ctx) {
+    const MatchProgress *p = ctx;
+    double secs = now() - p->start;
+    log_line(stdout, "match %s vs %s: %ld/%ld games  ppg %+.4f  se %.4f  "
+             "wins %.2f%%  %.1fs, %.0fs left",
+             p->a, p->b, r->games, p->games,
+             (double)r->points / (double)r->games, r->se,
+             100.0 * (double)r->wins / (double)r->games, secs,
+             secs * (double)(p->games - r->games) / (double)r->games);
+}
+
 static const char *cmd_match(Session *s, const char *path_a,
-                             const char *path_b, long games) {
+                             const char *path_b, long games, long every) {
     static char msg[1400];
     if (games % 2 != 0)
         return "match needs an even number of games";
+    if (every % 2 != 0)
+        return "match reports every even number of games";
     const char *bad = match_check(games / 2, s->threads);
     if (bad != NULL)
         return bad;
@@ -681,9 +704,11 @@ static const char *cmd_match(Session *s, const char *path_a,
     if (err == NULL) {
         double start = now();
         char why[512] = "";
+        MatchProgress progress = {path_a, path_b, games, start};
         MatchResult r = match_engines(&en[0], &en[1], rules, games / 2,
                                       s->seed, s->threads, s->bearoff,
-                                      &stopping, why, sizeof why);
+                                      &stopping, every / 2, match_progress,
+                                      &progress, why, sizeof why);
         if (r.games == 0) {
             snprintf(msg, sizeof msg, "cannot run match: %s",
                      errno == EIO ? why : strerror(errno));
@@ -2760,9 +2785,10 @@ static const char *run(Session *s, char *line) {
         return cmd_bench(s, (int)a, n == 3 ? b : 100000);
     }
     if (strcmp(cmd, "match") == 0)
-        return n == 4 && parse_long(words[3], 1, &a)
-                   ? cmd_match(s, words[1], words[2], a)
-                   : "usage: match <a> <b> <games>";
+        return (n == 4 || n == 5) && parse_long(words[3], 1, &a) &&
+                       (n == 4 || parse_long(words[4], 1, &b))
+                   ? cmd_match(s, words[1], words[2], a, n == 5 ? b : 0)
+                   : "usage: match <a> <b> <games> [<every>]";
     if (strcmp(cmd, "rollout") == 0) {
         int shard = 0, shards = 0;
         if (n == 4) {

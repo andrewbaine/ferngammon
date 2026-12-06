@@ -2947,17 +2947,31 @@ static void test_puretd(void) {
     }
     Engine a = {.kind = ENGINE_PURETD, .puretd = n};
     Engine b = {.kind = ENGINE_PUBEVAL};
-    MatchResult self = match_engines(&a, &a, DMP, 6, 3, 2, NULL, NULL,
-                                     err, sizeof err);
+    MatchResult self = match_engines(&a, &a, DMP, 6, 3, 2, NULL, NULL, 0,
+                                     NULL, NULL, err, sizeof err);
     CHECK(self.games == 12 && self.points == 0 && self.wins == 6);
-    MatchResult one = match_engines(&a, &b, DMP, 9, 3, 1, NULL, NULL, err,
-                                    sizeof err);
-    MatchResult three = match_engines(&a, &b, DMP, 9, 3, 3, NULL, NULL, err,
-                                      sizeof err);
+    MatchResult one = match_engines(&a, &b, DMP, 9, 3, 1, NULL, NULL, 0,
+                                    NULL, NULL, err, sizeof err);
+    MatchResult three = match_engines(&a, &b, DMP, 9, 3, 3, NULL, NULL, 0,
+                                      NULL, NULL, err, sizeof err);
     CHECK(one.games == 18 && one.points == three.points &&
           one.wins == three.wins && one.se == three.se);
     puretd_free(n);
     unlink(path);
+}
+
+/* The games of each report, for test_pubeval. */
+typedef struct {
+    long seen[8];
+    int reports;
+} Reports;
+
+static void test_match_report(const MatchResult *r, void *ctx) {
+    Reports *c = ctx;
+    CHECK(r->points == 0 && r->wins * 2 == r->games);
+    if (c->reports < 8)
+        c->seen[c->reports] = r->games;
+    c->reports++;
 }
 
 /* pubeval as Tesauro posted it: races are told from contact, a play that
@@ -2997,8 +3011,21 @@ static void test_pubeval(void) {
     Engine a = {.kind = ENGINE_PUBEVAL};
     char err[256];
     MatchResult self = match_engines(&a, &a, CUBEFUL, 5, 1, 2, NULL, NULL,
-                                     err, sizeof err);
+                                     0, NULL, NULL, err, sizeof err);
     CHECK(self.games == 10 && self.points == 0);
+
+    /* Reports at every 2 pairs of 7, in order, the last pairs not reported:
+     * games 4, 8 and 12 of 14, each tallied, a side against itself even. */
+    Engine n = {.kind = ENGINE_PUBEVAL};
+    for (int threads = 1; threads <= 3; threads += 2) {
+        Reports ctx = {{0}, 0};
+        MatchResult r = match_engines(&a, &n, CUBEFUL, 7, 1, threads, NULL,
+                                      NULL, 2, test_match_report, &ctx, err,
+                                      sizeof err);
+        CHECK(r.games == 14 && r.points == 0);
+        CHECK(ctx.reports == 3 && ctx.seen[0] == 4 && ctx.seen[1] == 8 &&
+              ctx.seen[2] == 12);
+    }
 }
 
 static void test_net_player(void) {

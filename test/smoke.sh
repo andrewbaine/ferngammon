@@ -419,7 +419,15 @@ grep -q "^${ts}line 1: the nets were trained under different rules" "$dir/err21"
 if printf 'match %s/nothing.net %s/9.net 2\n' "$dir" "$run" | $fern 2> "$dir/err22"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: cannot load $dir/nothing.net" "$dir/err22"
 if printf 'match a b\n' | $fern 2> "$dir/err23"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: usage: match <a> <b> <games>" "$dir/err23"
+grep -q "^${ts}line 1: usage: match <a> <b> <games> \[<every>\]" "$dir/err23"
+# Progress every 4 games of 10: at 4 and 8, then the result.
+printf 'set seed 2\nmatch pubeval pubeval 10 4\n' | $fern > "$dir/progress"
+grep -q "^${ts}match pubeval vs pubeval: 4/10 games  ppg +0.0000  se 0.0000  wins 50.00%  [0-9.]*s, [0-9]*s left" "$dir/progress"
+grep -q "^${ts}match pubeval vs pubeval: 8/10 games" "$dir/progress"
+test "$(grep -c "  ppg " "$dir/progress")" = 3
+grep -q "^${ts}match pubeval vs pubeval: cubeless, seed 2, games 10  ppg" "$dir/progress"
+if printf 'match pubeval pubeval 10 3\n' | $fern 2> "$dir/err23b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: match reports every even number of games" "$dir/err23b"
 
 # Reference engines as sides of a match. pubeval against a net, at any
 # thread count; with no net, under the session's rules.

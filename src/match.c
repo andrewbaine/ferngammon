@@ -12,6 +12,33 @@
 #include "pubeval.h"
 #include "rng.h"
 
+/* Sums over pairs, from which a result follows. */
+typedef struct {
+    long pairs, wins, points;
+    double sum, sq;
+} Tally;
+
+static void tally_add(Tally *t, int first, int second) {
+    int pair = first + second;
+    t->pairs++;
+    t->wins += (first > 0) + (second > 0);
+    t->points += pair;
+    t->sum += pair;
+    t->sq += (double)pair * pair;
+}
+
+static MatchResult tally_result(const Tally *t) {
+    MatchResult r = {.games = t->pairs * 2, .wins = t->wins,
+                     .points = t->points};
+    if (t->pairs > 1) {
+        double n = (double)t->pairs, mean = t->sum / n;
+        double var = (t->sq - n * mean * mean) / (n - 1);
+        /* A pair is two games, so a game's mean has half the pair's. */
+        r.se = sqrt(var > 0 ? var : 0) / sqrt(n) / 2;
+    }
+    return r;
+}
+
 typedef struct {
     const Engine *engine[2]; /* a, b */
     const Bearoff *bearoff;
@@ -25,6 +52,10 @@ typedef struct {
     char *err;        /* the first failure's reason */
     size_t err_size;
     int *points;      /* [pairs * 2]: a's points in each game, signed */
+    long every;       /* pairs between reports, with report */
+    MatchReport *report;
+    void *ctx;
+    Tally so_far;     /* the pairs finished, under lock, with report */
 } Match;
 
 /* One thread's instance of an engine. */
@@ -40,6 +71,20 @@ static void match_fail(Match *m, const char *why) {
     if (!atomic_load(&m->failed) && m->err != NULL)
         snprintf(m->err, m->err_size, "%s", why);
     atomic_store(&m->failed, 1);
+    pthread_mutex_unlock(&m->lock);
+}
+
+/* Counts pair k in the running tally, and reports at every every pairs
+ * but the last. The report is made under the lock, so that reports come one
+ * at a time and in order. */
+static void match_finished(Match *m, long k) {
+    pthread_mutex_lock(&m->lock);
+    tally_add(&m->so_far, m->points[2 * k], m->points[2 * k + 1]);
+    if (m->so_far.pairs % m->every == 0 && m->so_far.pairs < m->pairs &&
+        !atomic_load(&m->failed)) {
+        MatchResult r = tally_result(&m->so_far);
+        m->report(&r, m->ctx);
+    }
     pthread_mutex_unlock(&m->lock);
 }
 
@@ -120,6 +165,8 @@ static void *match_worker(void *arg) {
             if (p == 0 || !ok)
                 break;
             m->points[2 * k + side] = g.winner == side ? p : -p;
+            if (side == 1 && m->report != NULL)
+                match_finished(m, k);
         }
     }
     expansion_free(e);
@@ -148,12 +195,13 @@ MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
     Engine ea = {.kind = ENGINE_NET, .net = a};
     Engine eb = {.kind = ENGINE_NET, .net = b};
     return match_engines(&ea, &eb, rules, pairs, seed, threads, bearoff,
-                         stop, NULL, 0);
+                         stop, 0, NULL, NULL, NULL, 0);
 }
 
 MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
                           long pairs, uint64_t seed, int threads,
                           const Bearoff *bearoff, const StopFlag *stop,
+                          long every, MatchReport *report, void *ctx,
                           char *err, size_t size) {
     if (stop_requested(stop)) {
         errno = EINTR;
@@ -165,7 +213,8 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
     }
     Match m = {.engine = {a, b}, .bearoff = bearoff, .rules = rules,
                .pairs = pairs, .seed = seed, .stop = stop, .err = err,
-               .err_size = size};
+               .err_size = size, .every = every,
+               .report = every > 0 ? report : NULL, .ctx = ctx};
     atomic_init(&m.next, 0);
     atomic_init(&m.failed, 0);
     m.points = malloc((size_t)pairs * 2 * sizeof *m.points);
@@ -200,21 +249,10 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
     }
 
     /* Summed in order, so the thread count cannot change the result. */
-    MatchResult r = {.games = pairs * 2};
-    double sum = 0, sq = 0;
-    for (long k = 0; k < pairs; k++) {
-        int pair = m.points[2 * k] + m.points[2 * k + 1];
-        r.wins += (m.points[2 * k] > 0) + (m.points[2 * k + 1] > 0);
-        r.points += pair;
-        sum += pair;
-        sq += (double)pair * pair;
-    }
-    if (pairs > 1) {
-        double mean = sum / (double)pairs;
-        double var = (sq - (double)pairs * mean * mean) / (double)(pairs - 1);
-        /* A pair is two games, so a game's mean has half the pair's. */
-        r.se = sqrt(var > 0 ? var : 0) / sqrt((double)pairs) / 2;
-    }
+    Tally t = {0};
+    for (long k = 0; k < pairs; k++)
+        tally_add(&t, m.points[2 * k], m.points[2 * k + 1]);
+    MatchResult r = tally_result(&t);
     free(m.points);
     return r;
 }

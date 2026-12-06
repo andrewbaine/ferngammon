@@ -42,6 +42,12 @@ typedef struct {
     int plies;               /* ENGINE_GNUBG */
 } Engine;
 
+/* Called as a match goes, with the games finished so far: by whichever
+ * thread finishes them, one call at a time. Pairs finish out of order, so
+ * the games so far are not the first ones and their figures depend on the
+ * thread count; only the final result does not. */
+typedef void MatchReport(const MatchResult *so_far, void *ctx);
+
 /* NULL if the counts fit the score and allocation arithmetic. */
 const char *match_check(long pairs, int threads);
 
@@ -62,10 +68,13 @@ MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
 /* As match_play_stop, between any two engines. Nets use the bearoff
  * database; the other engines have their own or none. A side that cannot
  * start or fails mid-match, as gnubg can, returns games == 0 with errno
- * EIO and the reason in err. */
+ * EIO and the reason in err. With report not NULL, it is called each time
+ * another every pairs have finished, but not for the last of them, which
+ * is the result. */
 MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
                           long pairs, uint64_t seed, int threads,
                           const Bearoff *bearoff, const StopFlag *stop,
+                          long every, MatchReport *report, void *ctx,
                           char *err, size_t size);
 
 #endif

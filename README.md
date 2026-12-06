@@ -52,9 +52,12 @@ returns to the prompt; SIGTERM still exits. `load weights <file>` gives the game
 hint with, or starts a new run from its weights. `help` lists the rest:
 `save weights`, `selfplay`, `bench`, `match`, `moves`, and the game's commands.
 
-`match <a> <b> <games>` plays two engines against each other and prints
-one log line: a's points per game, its standard error, and a's share of
-wins. Games come in pairs on the same dice with the sides swapped, so most
+`match <a> <b> <games> [<every>]` plays two engines against each other
+and prints one log line: a's points per game, its standard error, and a's
+share of wins. With `<every>`, a long match also logs the same figures for
+the games finished so far after each `<every>` of them, with the time an
+even pace leaves. Those are the pairs that happen to have finished first,
+so they vary with the thread count; the final line does not. Games come in pairs on the same dice with the sides swapped, so most
 of the luck cancels: an engine against itself scores exactly 0, and 4000
 games measure a difference to about 0.02 points. The dice come from
 `seed`; the games are split across `threads` without changing the result.
