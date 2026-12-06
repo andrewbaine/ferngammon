@@ -419,7 +419,39 @@ grep -q "^${ts}line 1: the nets were trained under different rules" "$dir/err21"
 if printf 'match %s/nothing.net %s/9.net 2\n' "$dir" "$run" | $fern 2> "$dir/err22"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: cannot load $dir/nothing.net" "$dir/err22"
 if printf 'match a b\n' | $fern 2> "$dir/err23"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: usage: match <a.net> <b.net> <games>" "$dir/err23"
+grep -q "^${ts}line 1: usage: match <a> <b> <games>" "$dir/err23"
+
+# Reference engines as sides of a match. pubeval against a net, at any
+# thread count; with no net, under the session's rules.
+printf 'set seed 2\nset threads 1\nmatch %s/tes2/latest.net pubeval 6\n' "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/pub1"
+printf 'set seed 2\nset threads 3\nmatch %s/tes2/latest.net pubeval 6\n' "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/pub3"
+grep -q "^games 6  ppg" "$dir/pub1"
+cmp -s "$dir/pub1" "$dir/pub3"
+printf 'set cube use on\nset seed 2\nmatch pubeval pubeval 4\n' | $fern | grep -q "^${ts}match pubeval vs pubeval: cubeful, seed 2, games 4  ppg +0.0000  se 0.0000  wins 50.00%"
+# A PureTD export (BGNV 2) of a cubeless net of one hidden layer of 16,
+# all zero: written byte by byte, so the test needs neither torch nor
+# PureTD.
+{
+    printf 'BGNV\002\000\000\000perspective196'
+    head -c 50 /dev/zero
+    printf '\001\000\000\000\304\000\000\000\000\000\000\000\001\000\000\000\020\000\000\000'
+    head -c $(( (196 * 16 + 16 + 16 + 1) * 4 )) /dev/zero
+} > "$dir/ptd.bin"
+printf 'set seed 2\nmatch %s/tes2/latest.net puretd:%s/ptd.bin 4\n' "$dir" "$dir" | $fern | grep -q "^${ts}match $dir/tes2/latest.net vs puretd:$dir/ptd.bin: cubeless, seed 2, games 4  ppg"
+if printf 'set gammons off\nmatch puretd:%s/ptd.bin pubeval 2\n' "$dir" | $fern 2> "$dir/err24"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: puretd:$dir/ptd.bin: a PureTD cubeless net plays cubeless only, and the match is dmp" "$dir/err24"
+if printf 'match puretd:%s/tes2/latest.net pubeval 2\n' "$dir" | $fern 2> "$dir/err25"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: $dir/tes2/latest.net is not a PureTD export" "$dir/err25"
+if printf 'match gnubg:8 pubeval 2\n' | $fern 2> "$dir/err26"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: gnubg plies are 0..7, as in gnubg:2" "$dir/err26"
+if printf 'set gnubg %s/no-gnubg\nmatch gnubg pubeval 2\n' "$dir" | $fern 2> "$dir/err27"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: cannot run match: cannot start gnubg as $dir/no-gnubg" "$dir/err27"
+# gnubg itself, where it is installed: against itself it breaks even.
+if command -v gnubg > /dev/null; then
+    printf 'set seed 2\nset threads 2\nmatch gnubg gnubg 4\nmatch %s/tes2/latest.net gnubg 4\n' "$dir" | $fern > "$dir/gnubg"
+    grep -q "^${ts}match gnubg vs gnubg: cubeless, seed 2, games 4  ppg +0.0000  se 0.0000  wins 50.00%" "$dir/gnubg"
+    grep -q "^${ts}match $dir/tes2/latest.net vs gnubg: cubeless, seed 2, games 4  ppg" "$dir/gnubg"
+fi
 
 # Population based training, driven from outside by tools/pbt.sh: a tiny
 # population runs its generations, records its lineage and the winner's

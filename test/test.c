@@ -21,6 +21,8 @@
 #include "gpu.h"
 #include "game.h"
 #include "match.h"
+#include "pubeval.h"
+#include "puretd.h"
 #include "reference.h"
 #include "rng.h"
 #include "rollout.h"
@@ -2827,6 +2829,178 @@ static void test_match(void) {
     }
 }
 
+/* Writes a PureTD export (BGNV format 2) of one relu hidden layer as wide
+ * as the input, with identity weights, and an output that reads hidden
+ * unit 0. Every input is at least 0, so tests can read any input by
+ * pointing the output at its unit. */
+static void write_puretd(const char *path, const char *encoder, int inputs,
+                         int mode) {
+    FILE *f = fopen(path, "wb");
+    char name[64] = {0};
+    snprintf(name, sizeof name, "%s", encoder);
+    int32_t head[6] = {2, 0, 0, 0, 0, 0};
+    fwrite("BGNV", 1, 4, f);
+    fwrite(head, 4, 1, f);
+    fwrite(name, 1, 64, f);
+    head[0] = 1, head[1] = inputs, head[2] = 0, head[3] = mode;
+    head[4] = inputs;
+    fwrite(head, 4, 5, f);
+    for (int o = 0; o < inputs; o++)
+        for (int i = 0; i < inputs; i++) {
+            float w = o == i ? 1.0f : 0.0f;
+            fwrite(&w, 4, 1, f);
+        }
+    float zero = 0, one = 1;
+    for (int o = 0; o < inputs; o++)
+        fwrite(&zero, 4, 1, f);
+    int outs = mode == 2 ? 5 : 1;
+    for (int k = 0; k < outs; k++)
+        for (int i = 0; i < inputs; i++)
+            fwrite(i == 0 ? &one : &zero, 4, 1, f);
+    for (int k = 0; k < outs; k++)
+        fwrite(&zero, 4, 1, f);
+    fclose(f);
+}
+
+/* The output reads input i. */
+static float puretd_input(PuretdNet *n, const GameState *s, bool ica, int i) {
+    float *w = n->weight[1];
+    for (int k = 0; k < n->inputs; k++)
+        w[k] = k == i ? 1.0f : 0.0f;
+    return puretd_value(n, s, ica);
+}
+
+/* PureTD's encoding by hand: perspective196's thermometers, bars and
+ * borne-off counts from the side of the player on turn, and the cubeful
+ * encoder's cube columns. Its exports are refused when they do not fit,
+ * and its nets as sides play whole games of their rules. */
+static void test_puretd(void) {
+    char path[] = "/tmp/fern-test-puretd.XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    char err[512];
+    write_puretd(path, "cubeful_perspective196", 200, 1);
+    PuretdNet *n = puretd_load(path, err, sizeof err);
+    CHECK(n != NULL && n->kind == PURETD_CUBEFUL && n->inputs == 200);
+    CHECK(puretd_rules_check(n, JACOBY) == NULL);
+    CHECK(puretd_rules_check(n, CUBELESS) != NULL);
+
+    /* The start, P2 on turn: 5 on their 6 point, (5 - 3) / 2 in the
+     * fourth slot; 2 of the opponent's on the mover's 24 point. */
+    GameState s = state_start(P2);
+    CHECK(puretd_input(n, &s, false, 4 * 5) == 1.0f);
+    CHECK(puretd_input(n, &s, false, 4 * 5 + 3) == 1.0f);
+    CHECK(puretd_input(n, &s, false, 4 * 23 + 1) == 1.0f);
+    CHECK(puretd_input(n, &s, false, 4 * 23 + 2) == 0.0f);
+    CHECK(puretd_input(n, &s, false, 98 + 4 * 23 + 1) == 0.0f);
+    CHECK(puretd_input(n, &s, false, 98 + 4 * 0 + 1) == 1.0f);
+    CHECK(puretd_input(n, &s, false, 98 + 4 * 18 + 3) == 1.0f);
+    /* Bars and borne-off counts: three of the mover's off and one on the
+     * bar, two of the opponent's on theirs. */
+    s.checkers[6] = 1;
+    s.checkers[BAR] = 1;
+    s.checkers[OPP_BAR] = -2;
+    s.checkers[19] = -3;
+    CHECK(puretd_input(n, &s, false, 96) == 0.5f);
+    CHECK(puretd_input(n, &s, false, 97) == 3.0f / 15.0f);
+    CHECK(puretd_input(n, &s, false, 194) == 1.0f);
+    CHECK(puretd_input(n, &s, false, 195) == 0.0f);
+    /* The cube's place from the side of the player on turn. */
+    s = state_start(P2);
+    CHECK(puretd_input(n, &s, false, 196) == 1.0f);
+    CHECK(puretd_input(n, &s, true, 199) == 1.0f);
+    CHECK(puretd_input(n, &s, false, 199) == 0.0f);
+    s.cube = P2;
+    CHECK(puretd_input(n, &s, false, 197) == 1.0f);
+    s.cube = P1;
+    CHECK(puretd_input(n, &s, false, 198) == 1.0f);
+    puretd_free(n);
+
+    write_puretd(path, "perspective196", 196, 2);
+    n = puretd_load(path, err, sizeof err);
+    CHECK(n != NULL && n->kind == PURETD_PROB5);
+    CHECK(puretd_rules_check(n, CUBELESS) == NULL);
+    CHECK(puretd_rules_check(n, DMP) != NULL);
+    puretd_free(n);
+    write_puretd(path, "perspective196", 200, 1);
+    CHECK(puretd_load(path, err, sizeof err) == NULL);
+    CHECK(strstr(err, "encoder") != NULL);
+    write_puretd(path, "cubeful_perspective196", 200, 0);
+    CHECK(puretd_load(path, err, sizeof err) == NULL);
+    FILE *f = fopen(path, "ab");
+    fputc(0, f);
+    fclose(f);
+    CHECK(puretd_load(path, err, sizeof err) == NULL);
+
+    /* Games of its rules, with a random net: a dmp net against itself on
+     * paired dice breaks even, and the result does not depend on the
+     * thread count. */
+    write_puretd(path, "perspective196", 196, 0);
+    n = puretd_load(path, err, sizeof err);
+    CHECK(n != NULL && n->kind == PURETD_DMP);
+    Rng r = rng_seed(4);
+    for (int k = 0; k <= n->layers; k++) {
+        int in = k == 0 ? n->inputs : n->width[k - 1];
+        for (int i = 0; i < in * n->width[k]; i++)
+            n->weight[k][i] = (float)rng_below(&r, 2001) / 1000.0f - 1.0f;
+    }
+    Engine a = {.kind = ENGINE_PURETD, .puretd = n};
+    Engine b = {.kind = ENGINE_PUBEVAL};
+    MatchResult self = match_engines(&a, &a, DMP, 6, 3, 2, NULL, NULL,
+                                     err, sizeof err);
+    CHECK(self.games == 12 && self.points == 0 && self.wins == 6);
+    MatchResult one = match_engines(&a, &b, DMP, 9, 3, 1, NULL, NULL, err,
+                                    sizeof err);
+    MatchResult three = match_engines(&a, &b, DMP, 9, 3, 3, NULL, NULL, err,
+                                      sizeof err);
+    CHECK(one.games == 18 && one.points == three.points &&
+          one.wins == three.wins && one.se == three.se);
+    puretd_free(n);
+    unlink(path);
+}
+
+/* pubeval as Tesauro posted it: races are told from contact, a play that
+ * bears off the last checker scores best, and it beats a random mover. */
+static void test_pubeval(void) {
+    GameState s = state_start(P1);
+    CHECK(!pubeval_race(&s));
+    GameState race = {.turn = P1, .cube = CUBE_CENTERED};
+    race.checkers[6] = 2;
+    race.checkers[7] = -2;
+    CHECK(pubeval_race(&race));
+    race.checkers[8] = 1;
+    CHECK(!pubeval_race(&race));
+
+    /* The opening plays as pubeval is known to make them: 6-5 runs a back
+     * checker, 3-1 makes the 5 point. */
+    Player p = pubeval_player();
+    const char *const book[][2] = {{"65", "24/13"}, {"31", "8/5 6/5"}};
+    for (int k = 0; k < 2; k++) {
+        int d1 = book[k][0][0] - '0', d2 = book[k][0][1] - '0';
+        int roll = roll_index(d1, d2);
+        expand_roll(&s, roll, e);
+        Game g = {.rules = CUBELESS, .state = s, .dice = {d1, d2},
+                  .winner = -1};
+        char why[128];
+        CHECK(p.move(&g, e, roll, p.ctx) ==
+              play_parse(e, &s, roll, book[k][1], why, sizeof why));
+    }
+
+    GameState last = {.turn = P1, .cube = CUBE_CENTERED};
+    last.checkers[2] = 1;
+    last.checkers[20] = -15;
+    GameState off = state_next(&last);
+    off.checkers[BAR - 2] = 0;
+    CHECK(pubeval_score(&last, &off) > 1e6f);
+
+    Engine a = {.kind = ENGINE_PUBEVAL};
+    char err[256];
+    MatchResult self = match_engines(&a, &a, CUBEFUL, 5, 1, 2, NULL, NULL,
+                                     err, sizeof err);
+    CHECK(self.games == 10 && self.points == 0);
+}
+
 static void test_net_player(void) {
     Rng r = rng_seed(13);
     Expansion *scratch = expansion_new();
@@ -5344,6 +5518,8 @@ int main(void) {
     test_net_file();
     test_net_player();
     test_match();
+    test_puretd();
+    test_pubeval();
     test_net_set_rules();
     test_encode();
     test_net_encode();

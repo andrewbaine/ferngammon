@@ -29,6 +29,17 @@ was ported.
   interface and a file format is generally not copying code, but this is
   not legal advice.
 
+- **Reference engines in `match`.** `src/gnubg.c` runs the gnubg
+  program and talks to it over its documented external player socket; it
+  copies none of gnubg's code and links nothing of it, which is the usual
+  line between using a GPL program and being derived from it.
+  `src/puretd.c` reimplements PureTD's encoding and 0-ply decisions from
+  its MIT-licensed source; MIT asks that its copyright notice go with
+  copies of substantial portions, so keep the attribution if this is
+  ever distributed. `src/pubeval.c` holds Tesauro's pubeval weights,
+  posted to rec.games.backgammon in 1993 "as a public service" with no
+  license; they are widely redistributed, but that is not a grant.
+
 ## Options
 
 1. Choose a license for the project (permissive or GPL) and add a

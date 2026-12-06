@@ -52,13 +52,64 @@ returns to the prompt; SIGTERM still exits. `load weights <file>` gives the game
 hint with, or starts a new run from its weights. `help` lists the rest:
 `save weights`, `selfplay`, `bench`, `match`, `moves`, and the game's commands.
 
-`match <a.net> <b.net> <games>` plays two nets of the same rules against
-each other and prints one log line: a's points per game, its standard error,
-and a's share of wins. Games come in pairs on the same dice with the sides
-swapped, so most of the luck cancels: a net against itself scores exactly 0,
-and 4000 games measure a difference to about 0.02 points. The dice come
-from `seed`; the games are split across `threads` without changing the
-result.
+`match <a> <b> <games>` plays two engines against each other and prints
+one log line: a's points per game, its standard error, and a's share of
+wins. Games come in pairs on the same dice with the sides swapped, so most
+of the luck cancels: an engine against itself scores exactly 0, and 4000
+games measure a difference to about 0.02 points. The dice come from
+`seed`; the games are split across `threads` without changing the result.
+A side is a fern checkpoint or one of the reference engines below. Two
+nets must be of the same rules, and the match is played under them; with
+no fern net in it, under the session's.
+
+### Reference engines
+
+A net's strength means most against engines others know. `match` plays
+three, each as its own decisions would have it at the depth given, so
+that fern's numbers can be set beside published ones.
+
+- `gnubg`, or `gnubg:<plies>` for 0 to 7 plies (default 0): GNU
+  Backgammon, run as a program of its own through its external player
+  interface (`src/gnubg.c`). Each thread starts a `gnubg -t -q -r` that
+  serves a socket on the loopback, and fern sends it a FIBS board line
+  per decision; it answers with its play, or double or roll, or take or
+  drop, decided by its own nets, move filters and cube logic. Nothing of
+  gnubg is in fern. Cubeless, jacoby and cubeful games are money play
+  (cubeless with the cube off and gnubg's cubeless move choice); dmp is a
+  1-point match. No beavers, no Crawford. `set gnubg <path>` names the
+  program if it is not `gnubg` on the PATH; any 1.07 or later works.
+  0-ply runs at about 0.6 ms a decision. gnubg at 0-ply plays the same
+  for the same dice every time, so the match is as reproducible as one
+  between nets.
+- `puretd:<export>`: a net of PureTD (Alex Strehl's, MIT), the other
+  open-source engine trained by self-play alone, and the one fern is
+  most like. `src/puretd.c` runs its nets and decides as its C API
+  does at 0-ply: its perspective196 encoding, the play its net likes
+  least for the opponent, and its money cube, which doubles when twice
+  the value with the cube turned beats holding, and takes when that is
+  at most 1. Checked against PureTD's own library on positions of random
+  games, the values agree to 1e-5 and every move and cube decision is
+  the same, but for exact ties, which the two break in their own orders.
+  Its dmp nets play dmp, its cubeless and prob5 nets cubeless, and its
+  cubeful nets jacoby or cubeful. A net is read from PureTD's flat export,
+  which `tools/puretd-export.py` makes from a checkpoint with nothing but
+  Python's standard library, or PureTD's own `export_weights.py` with
+  torch, which writes the same format:
+
+      python3 -I tools/puretd-export.py \
+          ../../puretd/best_models/cubeful_money_512_512_256_256.pt \
+          ../runs/puretd/cubeful-4l.bin
+
+- `pubeval`: Tesauro's linear benchmark of 1993, the opponent of much of
+  the published work since TD-Gammon (`src/pubeval.c`). It plays the
+  checkers only: it never doubles and always takes. A weak yardstick, but
+  the one with the longest record, and it costs nothing.
+
+As a check of the plumbing, PureTD's 4-layer cubeful net scores +0.067
+(se 0.019) a game against gnubg 0-ply here over 20,000 jacoby games, and
+its prob5 net +0.058 (se 0.009) cubeless; PureTD reports +0.097 and
++0.049, by a luck-adjusted estimator over 400,000 games. gnubg 0-ply
+beats pubeval by about 0.6 points a game.
 
 The four rules make a curriculum, each adding to what the one before must
 learn: dmp (the chance of winning), cubeless (gammons too), cubeful (the
@@ -183,7 +234,10 @@ the net values them, and take the best. The cube is no exception.
 | `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
 | `src/table.*`   | The game at the prompt, as in gnubg                 |
 | `src/gui.*`     | The prompt and an animated board in a browser       |
-| `src/match.*`   | Two nets head to head on paired dice, over threads  |
+| `src/match.*`   | Two engines head to head on paired dice, over threads |
+| `src/gnubg.*`   | gnubg as a side, over its external player socket    |
+| `src/puretd.*`  | PureTD's nets as a side, decided as PureTD does     |
+| `src/pubeval.*` | Tesauro's pubeval as a side                         |
 | `src/bench.*`   | Rollout benchmark files (`docs/rollouts.md`)        |
 | `src/bearoff.*` | Bearoff databases: exact values of small races      |
 | `src/search.*`  | The n-ply search, with the cube at every node       |

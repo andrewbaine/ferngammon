@@ -101,7 +101,10 @@ one cubeful training job.
 | `src/encode.*`     | Speedy's tesauro input encoding                       |
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
 | `src/gui.*`        | `gui`: the prompt in a browser over an SVG board; `gui.html` is the page |
-| `src/match.*`      | Two nets head to head on paired dice (`match`, `compare`) |
+| `src/match.*`      | Two engines head to head on paired dice (`match`, `compare`) |
+| `src/gnubg.*`      | gnubg as a side of a match, over its external player socket |
+| `src/puretd.*`     | PureTD's nets as a side, decided as its C API does    |
+| `src/pubeval.*`    | Tesauro's pubeval as a side                           |
 | `src/bench.*`      | Rollout benchmark files, fernbm 2 (`docs/rollouts.md`) |
 | `src/bearoff.*`    | Bearoff databases: exact values of races of C checkers on P points |
 | `src/search.*`     | The n-ply search, cube decided at every node          |
@@ -126,6 +129,7 @@ one cubeful training job.
 | `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
 | `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net |
+| `tools/puretd-export.py` | A PureTD checkpoint as the export `puretd:` reads, without torch |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 
@@ -150,6 +154,12 @@ one cubeful training job.
   depth and its play at another: that was the retired 1-ply cube.
 - Compare runs at equal training hours (`timeline.tsv`), on a benchmark of
   their rules.
+- To place a net against other engines, `match` it against `gnubg`
+  (0-ply first, as for fern), `puretd:<export>` and `pubeval`, at a few
+  thousand games or more: the standard error is in the log line. These
+  are sides in a game, not a substitute for the 0-ply benchmark loss.
+- `src/gnubg.c` talks to gnubg as a separate program. Never link gnubg
+  or copy its code into fern (`docs/licensing.md`).
 
 ## Invariants: do not break these
 

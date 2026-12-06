@@ -29,9 +29,11 @@
 #include "config.h"
 #include "expand.h"
 #include "game.h"
+#include "gnubg.h"
 #include "gui.h"
 #include "match.h"
 #include "net.h"
+#include "puretd.h"
 #include "rng.h"
 #include "state.h"
 #include "table.h"
@@ -157,9 +159,13 @@ static const char HELP_TRAIN[] =
     "                              10000 games each, on the dice of the seed)\n"
     "selfplay <games>               random vs random, with statistics\n"
     "bench <threads> [plies]        time training from random weights\n"
-    "match <a.net> <b.net> <games>  a against b, an even number of games in\n"
+    "match <a> <b> <games>          a against b, an even number of games in\n"
     "                               pairs with the same dice and the sides\n"
-    "                               swapped; uses seed and threads\n"
+    "                               swapped; uses seed and threads. A side\n"
+    "                               is a checkpoint, gnubg or gnubg:<plies>,\n"
+    "                               puretd:<export>, or pubeval; with no\n"
+    "                               checkpoint, under the session's rules\n"
+    "set gnubg <path>               the gnubg program (default gnubg)\n"
     "moves <id> <d1> <d2>           the legal plays of a roll\n"
     "quit | exit\n"
     "\n";
@@ -279,6 +285,7 @@ typedef struct {
     char bearoff_path[1024];
     bool bearoff_requirement; /* a dependent net needs its database */
     BearoffTraining bearoff_training;
+    char gnubg[1024];   /* the program match runs as gnubg */
 } Session;
 
 /* set gpu: off, the batches evaluated on it, or that and the learner. */
@@ -586,11 +593,53 @@ static const char *load_error(int err) {
                            : strerror(err);
 }
 
-/* Two nets head to head (match.h), in one log line that tools/pbt.sh reads:
- * a's points per game and their standard error, and a's share of wins. */
+static bool parse_long(const char *text, long min, long *out);
+
+/* A side of a match as the command names it: gnubg, gnubg:<plies>,
+ * puretd:<file>, pubeval, or else a fern checkpoint. *puretd and *net get
+ * what was loaded, for the caller to free. */
+static const char *engine_parse(const Session *s, const char *spec,
+                                Engine *en, Net **net, PuretdNet **puretd) {
+    static char msg[1400];
+    *en = (Engine){.kind = ENGINE_NET};
+    if (strcmp(spec, "pubeval") == 0) {
+        en->kind = ENGINE_PUBEVAL;
+        return NULL;
+    }
+    if (strcmp(spec, "gnubg") == 0 || strncmp(spec, "gnubg:", 6) == 0) {
+        long plies = 0;
+        if (spec[5] == ':' &&
+            (!parse_long(spec + 6, 0, &plies) || plies > GNUBG_PLIES_MAX))
+            return "gnubg plies are 0..7, as in gnubg:2";
+        *en = (Engine){.kind = ENGINE_GNUBG, .path = s->gnubg,
+                       .plies = (int)plies};
+        return NULL;
+    }
+    if (strncmp(spec, "puretd:", 7) == 0) {
+        *puretd = puretd_load(spec + 7, msg, sizeof msg);
+        if (*puretd == NULL)
+            return msg;
+        *en = (Engine){.kind = ENGINE_PURETD, .puretd = *puretd};
+        return NULL;
+    }
+    uint64_t trained;
+    *net = net_load(spec, &trained);
+    if (*net == NULL) {
+        snprintf(msg, sizeof msg, "cannot load %s: %s", spec,
+                 load_error(errno));
+        return msg;
+    }
+    en->net = *net;
+    return NULL;
+}
+
+/* Two engines head to head (match.h), in one log line that tools/pbt.sh
+ * reads: a's points per game and their standard error, and a's share of
+ * wins. The rules are the nets', or the session's if neither side is a fern
+ * net. */
 static const char *cmd_match(Session *s, const char *path_a,
                              const char *path_b, long games) {
-    static char msg[1200];
+    static char msg[1400];
     if (games % 2 != 0)
         return "match needs an even number of games";
     const char *bad = match_check(games / 2, s->threads);
@@ -599,41 +648,58 @@ static const char *cmd_match(Session *s, const char *path_a,
 
     const char *paths[2] = {path_a, path_b};
     Net *net[2] = {NULL, NULL};
-    for (int k = 0; k < 2; k++) {
-        uint64_t trained;
-        net[k] = net_load(paths[k], &trained);
-        if (net[k] == NULL) {
-            snprintf(msg, sizeof msg, "cannot load %s: %s", paths[k],
-                     load_error(errno));
-            net_free(net[0]);
-            return msg;
+    PuretdNet *puretd[2] = {NULL, NULL};
+    Engine en[2];
+    const char *err = NULL;
+    for (int k = 0; k < 2 && err == NULL; k++)
+        err = engine_parse(s, paths[k], &en[k], &net[k], &puretd[k]);
+    Rules rules = CUBELESS;
+    if (err == NULL) {
+        if (net[0] != NULL && net[1] != NULL &&
+            net[0]->rules != net[1]->rules)
+            err = "the nets were trained under different rules";
+        else if (net[0] != NULL || net[1] != NULL)
+            rules = (net[0] != NULL ? net[0] : net[1])->rules;
+        else
+            err = rules_of(s, &rules);
+    }
+    for (int k = 0; k < 2 && err == NULL; k++) {
+        if (net[k] != NULL)
+            err = requirement_met(s, net[k], paths[k]);
+        if (puretd[k] != NULL &&
+            (err = puretd_rules_check(puretd[k], rules)) != NULL) {
+            snprintf(msg, sizeof msg, "%s: %s, and the match is %s", paths[k],
+                     err, rules_name(rules));
+            err = msg;
         }
     }
-    const char *err = NULL;
-    if (net[0]->rules != net[1]->rules)
-        err = "the nets were trained under different rules";
-    for (int k = 0; k < 2 && err == NULL; k++)
-        err = requirement_met(s, net[k], paths[k]);
     if (err == NULL && s->bearoff != NULL)
-        err = bearoff_agrees(s->bearoff, net[0]->rules, "the nets' rules");
+        err = bearoff_agrees(s->bearoff, rules,
+                             net[0] != NULL || net[1] != NULL
+                                 ? "the nets' rules"
+                                 : "the session's rules");
     if (err == NULL) {
         double start = now();
-        MatchResult r = match_play_stop(net[0], net[1], net[0]->rules,
-                                        games / 2, s->seed, s->threads,
-                                        s->bearoff, &stopping);
+        char why[512] = "";
+        MatchResult r = match_engines(&en[0], &en[1], rules, games / 2,
+                                      s->seed, s->threads, s->bearoff,
+                                      &stopping, why, sizeof why);
         if (r.games == 0) {
-            snprintf(msg, sizeof msg, "cannot run match: %s", strerror(errno));
+            snprintf(msg, sizeof msg, "cannot run match: %s",
+                     errno == EIO ? why : strerror(errno));
             err = msg;
         } else
             log_line(stdout, "match %s vs %s: %s, seed %llu, games %ld  ppg %+.4f  "
                  "se %.4f  wins %.2f%%  %.1fs",
-                 path_a, path_b, rules_name(net[0]->rules),
+                 path_a, path_b, rules_name(rules),
                  (unsigned long long)s->seed, games,
                  (double)r.points / (double)r.games, r.se,
                  100.0 * (double)r.wins / (double)r.games, now() - start);
     }
-    net_free(net[0]);
-    net_free(net[1]);
+    for (int k = 0; k < 2; k++) {
+        net_free(net[k]);
+        puretd_free(puretd[k]);
+    }
     return err;
 }
 
@@ -1686,8 +1752,6 @@ static void loaded(Session *s, Net *n, const char *path, uint64_t games,
              rules_name(n->rules), shape, (unsigned long long)games);
 }
 
-static bool parse_long(const char *text, long min, long *out);
-
 /* The loaded net replaced by one grown from it, which a train that follows
  * starts from: the same rules and encoding, and the same game count, since
  * it has learned as much. */
@@ -1959,6 +2023,10 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
     } else if (strcmp(key, "bearoff training") == 0) {
         if (!bearoff_training_parse(value, &s->bearoff_training))
             return "bearoff training is off, backup or stop";
+    } else if (strcmp(key, "gnubg") == 0) {
+        if (value[0] == '\0' || strlen(value) >= sizeof s->gnubg)
+            return "gnubg is the path of the gnubg program";
+        snprintf(s->gnubg, sizeof s->gnubg, "%s", value);
     } else if (strcmp(key, "bearoff requirement") == 0) {
         if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
             return "bearoff requirement is on or off";
@@ -2694,7 +2762,7 @@ static const char *run(Session *s, char *line) {
     if (strcmp(cmd, "match") == 0)
         return n == 4 && parse_long(words[3], 1, &a)
                    ? cmd_match(s, words[1], words[2], a)
-                   : "usage: match <a.net> <b.net> <games>";
+                   : "usage: match <a> <b> <games>";
     if (strcmp(cmd, "rollout") == 0) {
         int shard = 0, shards = 0;
         if (n == 4) {
@@ -2915,7 +2983,8 @@ int main(int argc, char **argv) {
                  .score_play_delta = 0.16,
                  .rollout_games = BENCH_BLOCK,
                  .rollout_vr = true,
-                 .bearoff_requirement = true};
+                 .bearoff_requirement = true,
+                 .gnubg = "gnubg"};
     struct sigaction action = {.sa_handler = on_signal};
     sigemptyset(&action.sa_mask);
     sigaction(SIGINT, &action, NULL);
