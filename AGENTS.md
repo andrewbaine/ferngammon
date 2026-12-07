@@ -16,6 +16,7 @@ with one worktree per branch:
       main/         the worktree of main
       <branch>/     a worktree per branch in progress
       runs/         training runs, shared by every worktree (not in git)
+      .beads/       the issue tracker, shared by every worktree (not in git)
 
 - Never edit or commit in `main/`. Make your own worktree, next to `main/`,
   from an up-to-date main:
@@ -65,8 +66,34 @@ with one worktree per branch:
 - Training runs go in the shared `ferngammon/runs/`, which is `../runs`
   from a worktree, so a run outlives the worktree that started it.
   `set checkpoints ../runs/<name>`. Never put runs inside a worktree.
+- Issues live in the shared `ferngammon/.beads/` (see Issues below), so
+  every worktree sees the same ones. Never run `bd init` in a worktree.
 - Each worktree has its own `build/`. Objects go through ccache (see below),
   so a fresh worktree builds from the cache in about a second.
+
+## Issues
+
+Work is tracked with beads (`bd`), not in markdown TODO lists or comments.
+The database is `ferngammon/.beads/`, an embedded Dolt store outside git,
+with the prefix `fg`. `bd` finds it from any worktree. Run `bd prime` at the
+start of a session for the full command reference.
+
+    bd ready                          # open issues with no blockers
+    bd show fg-xxx                    # one issue and its dependencies
+    bd create "title" -t task -p 2 -d "why, and what is to be done"
+    bd update fg-xxx --claim          # take it before starting work
+    bd close fg-xxx --reason "..."    # when its branch has landed
+    bd dep add fg-xxx fg-yyy          # fg-xxx waits on fg-yyy
+
+- Priorities are 0 to 4 (0 critical, 4 backlog). Types are `bug`,
+  `feature`, `task`, `epic` and `chore`.
+- Make an issue before writing code for anything beyond a small fix, and
+  name the branch after it where that reads well. Put the issue id in the
+  commit message that closes it.
+- File what you find but will not fix now as a new issue, rather than a
+  comment in the code.
+- Do not install bd's git hooks (`bd hooks install`): they would replace
+  `tools/hooks/pre-commit`, and the embedded store needs no sync.
 
 ## Build and test
 
