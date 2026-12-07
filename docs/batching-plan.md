@@ -40,7 +40,7 @@ written; this section says what came of it.
   CPU's over the same games.
 - **The recipe:** 512,512, adam, batch 1024, 4096 slots, `set gpu learn`,
   sextet, cosine from alpha 1e-4 to a tenth, about 4 training hours on
-  one L4 (about $3 on demand).
+  one L4 (about $5.30 on demand, at $1.32 an hour).
 - **`jobs/sky/gpurules.sh`:** the recipe for money, cubeless and dmp,
   each halving the loss of the best net of its rules before. Money
   learns best from the best cubeful net, not from the old money line.

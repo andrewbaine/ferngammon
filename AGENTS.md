@@ -49,12 +49,18 @@ with one worktree per branch:
   the committing worktree's `tools/hooks/`. `git commit --no-verify` gets
   past it, for repairing main by hand only.
 - A branch can be checked out in only one worktree at a time.
-- Cloud runs launched by `tools/sky/launch.sh` are named
-  `<arm>-<code>-s<k>`, where the code is one hex digit a hidden layer, its
-  width's log 2: `99` is 512,512, `9988` 512,512,256,256, `AA` 1024,1024
-  (a width not a power of 2 is spelled out, as `w208x176`). launch.sh
-  adds it; experiments name arms without it. Runs from before 2026-12-05
-  have none.
+- Cloud runs launched by `tools/sky/launch.sh` with an id are named
+  `<rules>-<id>-<parent>-<op><shape>-<backup>-s<k>`, as
+  `cbf-dkpbla-qocrihs1-d999-x-s1`: rules `dmp`, `cbl`, `cbf` or `jac`; a
+  six-letter id; the parent's id and seed, or `root`; `d`eepened (a layer
+  before the output), `w`idened, `c`ontinued or `n`ew; the shape, a hex
+  digit a hidden layer, its width's log 2 (`99` is 512,512, `AA`
+  1024,1024); the backups, `s`ampled, se`x`tet, `b`ellman.
+  `tools/sky/names.sh` defines them. Every id has a row in
+  `jobs/runs.tsv`, which says what the arm is and what tells it from its
+  siblings; launch.sh refuses an arm whose row is missing or disagrees.
+  Arms without an id are named `<arm>-<shape>-s<k>`, and runs before
+  2026-12-05 `<arm>-s<k>`.
 - Training runs go in the shared `ferngammon/runs/`, which is `../runs`
   from a worktree, so a run outlives the worktree that started it.
   `set checkpoints ../runs/<name>`. Never put runs inside a worktree.
@@ -132,6 +138,7 @@ one cubeful training job.
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
 | `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job        |
+| `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
 | `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net |

@@ -1,0 +1,23 @@
+# Every arm with an id, a row each, tab-separated (tools/sky/names.sh).
+# id: six lowercase letters, never reused. exp and stem: its runs are
+# s3://fern-runs/<exp>/<stem>-s<k>. rules and hidden: what it trains.
+# parent: the run it started from, by id and seed, root for random
+# weights, or for an arm from before ids a net in the bucket. what: the
+# arm in words, and what tells it from its siblings of the same name.
+# Arms from before 2026-12-07 have ids here so that they can be parents;
+# their runs keep their names. tools/sky/launch.sh launches an arm with
+# an id only if its row is here, committed, and matches what it launches.
+# id	exp	stem	rules	hidden	parent	what
+bexiwh	cube0c	cube0	cbf	256,256	reference/cubeless256-5600000.net	cubeless reference trained cubeful 8 h, cube at 0-ply, sgd (jobs/sky/cube0.sh)
+pibhyp	grow512b	w512	cbf	512,512	bexiwhs1	cube0 widened, 16 h sextet sgd alpha 0.0005; best cubeful 2026-12-04
+qocrih	optsplit2	gadam	cbf	512,512	bexiwhs1	cube0 widened, GPU adam batch 1024, 4096 slots, cosine 1e-4; best cubeful 2026-12-05
+hmuddw	money0	mold	jac	256,256	money256/c2/money/5500000.net	money256's money net, 8 h jacoby at 0-ply; best money 2026-12-03
+tgxspd	gpurules	mgadam	jac	512,512	qocrihs1	gadam-s1 on to jacoby, the GPU recipe; best money 2026-12-06
+ivmeab	gpurules	mold	jac	512,512	hmuddws2	money0/mold-s2 widened, the GPU recipe
+afulmi	gpurules	cl	cbl	512,512	reference/cubeless256-5600000.net	cubeless reference widened, the GPU recipe; best cubeless 2026-12-06
+velcfx	gpurules	dmp	dmp	512,512	reference/dmp256-5600000.net	dmp reference widened, the GPU recipe; best dmp 2026-12-06
+zfjgzs	deep3	cbf-zfjgzs-qocrihs1-c99-x	cbf	512,512	qocrihs1	control: gadam-s1 continued 8 h, the GPU recipe, alpha 1e-4
+dkpbla	deep3	cbf-dkpbla-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepened, alpha 1e-4
+gcfzth	deep3	cbf-gcfzth-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepened, alpha 5e-5
+oynmfy	deep3	cbf-oynmfy-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepened, alpha 2e-4
+vaczhi	deep3	cbf-vaczhi-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepened, alpha 1e-4, warmup 2M games

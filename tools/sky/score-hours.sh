@@ -8,7 +8,8 @@
 # The runs are synced from s3://fern-runs/<exp> into ../runs/<exp> first.
 # Hours are training hours from each run's timeline.tsv, which counts a run
 # that went on from another (tools/sky/arm.sh, FROM_RUN) from the start of
-# that one. Runs are <arm>-s<k>; naming arms scores only those.
+# that one. Runs are <arm>-s<k>; naming arms scores only those. An arm with
+# an id (tools/sky/names.sh) may be named by its id alone.
 #
 # Two tables:
 #
@@ -66,15 +67,27 @@ for r in $(cd "$local" && ls -d *-s* 2>/dev/null); do
     done
 done
 
+# The id of a run named as tools/sky/names.sh says, or nothing.
+arm_id() {
+    echo "$1" | sed -n 's/^\(dmp\|cbl\|cbf\|jac\)-\([a-z]\{6\}\)-.*/\2/p'
+}
 runs=$(cd "$local" && for r in *-s*; do
     [ -f "$r/timeline.tsv" ] && [ "$(wc -l < "$r/timeline.tsv")" -gt 1 ] || continue
     if [ $# -gt 0 ]; then
-        for a in "$@" $control; do [ "${r%-s*}" = "$a" ] && echo "$r"; done
+        for a in "$@" $control; do
+            [ "${r%-s*}" = "$a" ] || [ "$(arm_id "$r")" = "$a" ] && echo "$r"
+        done
     else
         echo "$r"
     fi
 done | sort -u)
 [ -n "$runs" ] || { echo "no runs with checkpoints in $local" >&2; exit 1; }
+# A control named by its id is the stem of its runs.
+if [ -n "$control" ]; then
+    for r in $runs; do
+        [ "$(arm_id "$r")" = "$control" ] && { control=${r%-s*}; break; }
+    done
+fi
 
 trained() { tail -n 1 "$local/$1/timeline.tsv" | cut -f 1; }
 # A run that is done and trained to its episodes before its hours ran out

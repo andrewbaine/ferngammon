@@ -13,6 +13,14 @@
 set -eu
 [ $# -eq 4 ] || { echo "usage: tools/sky/contrast.sh <exp> <bench> <a> <b>" >&2; exit 2; }
 exp=$1 bench=$2 a=$3 b=$4 L=../runs/$1
+# An arm with an id (tools/sky/names.sh) may be named by its id alone.
+stem() {
+    for r in "$L"/*-"$1"-*-s1; do
+        [ -d "$r" ] && { r=${r##*/}; echo "${r%-s1}"; return; }
+    done
+    echo "$1"
+}
+a=$(stem "$a") b=$(stem "$b")
 diffs=
 for k in ${SEEDS:-1 2 3}; do
     ga=$(awk -F'\t' 'NR>1 {print $2}' $L/$a-s$k/timeline.tsv | tail -3 | sort -rn)

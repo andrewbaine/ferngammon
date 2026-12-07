@@ -44,6 +44,15 @@
 # gadam-99. Runs launched before 2026-12-05 have no code. DRY=1 prints
 # what would be launched, and launches nothing.
 #
+# An arm given an id by ARM_ID ("arm:id ...") is named instead for what it
+# is: <rules>-<id>-<parent>-<op><shape>-<backup>-s<k>, as
+# cbf-dkpbla-qocrihs1-d999-x-s1 (tools/sky/names.sh says each part).
+# ARM_PARENT gives its parent, an id and seed or root, and ARM_FROM_NET
+# the parent's net; GROW is at most one deepen, after the last hidden
+# layer, or one widen. The id's row in jobs/runs.tsv must be there and
+# agree with the name, the rules and the shape, and its parent's too, or
+# nothing is launched.
+#
 # Runs from the worktree's top level, with the worktree clean and its
 # commit recorded in each run, so that what trained can be found again.
 # SkyPilot uploads the worktree through fern-runs/sky-tmp rather than
@@ -58,30 +67,31 @@ PATH=$HOME/.skypilot_env/bin:$PATH
 command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
 [ -n "${DRY:-}" ] || [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the runs record the commit they trained" >&2; exit 1; }
-COMMIT=$(git rev-parse --short HEAD)
+COMMIT=$(git rev-parse --short HEAD 2> /dev/null || echo none)
 
-# The code of a shape, as "9988" for 512,512,256,256 (above).
-width_code() {
-    code= w=
-    for x in $(echo "$1" | tr ',' ' '); do
-        d=0 v=1
-        while [ "$v" -lt "$x" ]; do v=$((v * 2)); d=$((d + 1)); done
-        if [ "$v" -ne "$x" ] || [ "$d" -gt 15 ]; then
-            echo "w$(echo "$1" | tr ',' 'x')"
-            return
-        fi
-        code=$code$(printf '%X' "$d")
-    done
-    echo "$code"
+. tools/sky/names.sh
+REGISTRY=jobs/runs.tsv
+
+# The field (2 exp, 3 stem, 4 rules, 5 hidden, 6 parent) of an id's row.
+registry() {
+    awk -F '\t' -v id="$1" -v f="$2" '$1 == id { print $f }' "$REGISTRY"
 }
+dup=$(grep -v '^#' "$REGISTRY" | cut -f1 | sort | uniq -d)
+[ -z "$dup" ] || { echo "$REGISTRY: ids used twice: $dup" >&2; exit 1; }
 
 HIDDEN=256,256 ALPHA=0.003 THREADS=4 ENCODING=tesauro FROM= RULES= BEAROFF=
 BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= ARM_ALPHA= EVERY=10000
-ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000 ARM_HALVINGS= ARM_THREADS= ARM_EVERY= ARM_RULES= ARM_FROM_NET=
+ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000 ARM_HALVINGS= ARM_THREADS= ARM_EVERY= ARM_RULES= ARM_FROM_NET= ARM_ID= ARM_PARENT=
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
+# Every run is named and checked before any is launched, so that a bad
+# row stops them all rather than half of them.
+if [ -z "${DRY:-}" ]; then
+    DRY=1 sh "$0" "$exp_file" "$@" > /dev/null ||
+        { echo "nothing launched" >&2; exit 1; }
+fi
 
-echo "$RUNS" | while read -r name seed phases; do
+echo "$RUNS" | { while read -r name seed phases; do
     [ -n "$name" ] || continue
     if [ $# -gt 0 ]; then
         want=false
@@ -122,6 +132,42 @@ echo "$RUNS" | while read -r name seed phases; do
     every=$(by_arm "$ARM_EVERY" "$EVERY")
     rules=$(by_arm "$ARM_RULES" "$RULES")
     from_net=$(by_arm "$ARM_FROM_NET" "$FROM")
+    id=$(by_arm "$ARM_ID" "")
+    if [ -n "$id" ]; then
+        fail() { echo "$EXP/$name: $*" >&2; exit 1; }
+        parent=$(by_arm "$ARM_PARENT" "")
+        [ -n "$parent" ] || fail "ARM_PARENT gives no parent"
+        [ -z "$from_arm" ] || fail "an arm with an id starts from ARM_FROM_NET"
+        rc=$(rules_code "$rules") || fail "no code for rules $rules"
+        op=$(op_code "$parent" "$grow") ||
+            fail "GROW $grow: one deepen or one widen, and none from root"
+        bc=$(backup_code "$phases") || fail "no code for phases $phases"
+        stem=$rc-$id-$parent-$op$(width_code "$hidden")-$bc
+        run=$stem-s${name##*-s}
+        [ "$(registry "$id" 3)" = "$stem" ] ||
+            fail "$REGISTRY: $id's stem is not $stem"
+        [ "$(registry "$id" 2)" = "$EXP" ] || fail "$REGISTRY: $id is not of $EXP"
+        [ "$(registry "$id" 4)" = "$rc" ] || fail "$REGISTRY: $id is not $rc"
+        [ "$(registry "$id" 5)" = "$hidden" ] || fail "$REGISTRY: $id is not $hidden"
+        [ "$(registry "$id" 6)" = "$parent" ] ||
+            fail "$REGISTRY: $id's parent is not $parent"
+        if [ "$parent" != root ]; then
+            pid=${parent%s*}
+            ph=$(registry "$pid" 5)
+            [ -n "$ph" ] || fail "$REGISTRY: no parent $pid"
+            [ -n "$from_net" ] || fail "ARM_FROM_NET gives no net of $parent"
+            case $from_net in
+            "$(registry "$pid" 2)/$(registry "$pid" 3)-s${parent##*s}/"*) ;;
+            *) fail "$from_net is not a net of $parent" ;;
+            esac
+            nl=$(echo "$ph" | tr ',' ' ' | wc -w | tr -d ' ')
+            case $op in
+            d) [ "$grow" = "deepen=$nl" ] ||
+                   fail "d deepens after the last hidden layer: deepen=$nl" ;;
+            c) [ "$hidden" = "$ph" ] || fail "c keeps $parent's shape, $ph" ;;
+            esac
+        fi
+    fi
     echo "launching $EXP/$run: seed $seed, $phases, $hidden at alpha $alpha${from_run:+ from $from_run}${grow:+ by $grow}${training:+, $training}, on $yaml${BEAROFF:+, bearoff $how}"
     [ -z "${DRY:-}" ] || continue
     spot=--use-spot
@@ -138,4 +184,4 @@ echo "$RUNS" | while read -r name seed phases; do
         --env BEAROFF="$([ "$how" = off ] || echo "$BEAROFF")" \
         --env BEAROFF_TRAINING="$how" \
         --env COMMIT="$COMMIT" < /dev/null
-done
+done } || exit 1
