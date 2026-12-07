@@ -34,6 +34,11 @@
 # bench-ref is of another line than every arm; bench-gadam was rolled out
 # by their common parent, and favours it.
 #
+# Chart, every checkpoint on both benchmarks, with a table every 2 hours:
+#
+#   tools/sky/chart.sh jobs/sky/deep3.sh ../runs/bench-gadam/cubeful.bm \
+#       ../runs/bench-ref/cubeful.bm
+#
 #   tools/sky/launch.sh jobs/sky/deep3.sh
 EXP=deep3
 HIDDEN=512,512
@@ -47,6 +52,7 @@ G=tools/sky/arm-gpu.yaml
 T=set=schedule=cosine+set=schedule=end=0.1+set=slots=4096+set=batch=1024+set=optimizer=adam+set=gpu=learn
 
 ARM_ID="ctl:zfjgzs d:dkpbla dlo:gcfzth dhi:oynmfy dwu:vaczhi"
+ARM_LABEL="ctl:512,512=1e-4=(control) d:512,512,512=1e-4 dlo:512,512,512=5e-5 dhi:512,512,512=2e-4 dwu:512,512,512=1e-4=warmup"
 ARM_PARENT="ctl:qocrihs1 d:qocrihs1 dlo:qocrihs1 dhi:qocrihs1 dwu:qocrihs1"
 ARM_HIDDEN="d:512,512,512 dlo:512,512,512 dhi:512,512,512 dwu:512,512,512"
 ARM_GROW="d:deepen=2 dlo:deepen=2 dhi:deepen=2 dwu:deepen=2"

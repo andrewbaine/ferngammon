@@ -139,6 +139,7 @@ one cubeful training job.
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
 | `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job        |
+| `tools/sky/chart.sh` | An experiment's losses by training hour, as a chart |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
