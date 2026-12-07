@@ -15,6 +15,8 @@ is "shape 208,176" "$(width_code 208,176)" w208x176
 is "rules jacoby" "$(rules_code jacoby)" jac
 is "rules default" "$(rules_code '')" cbl
 is "backup phases" "$(backup_code 'sampled:100 sextet:200 bellman:50')" sxb
+is "backup at 1-ply" "$(backup_code 'sextet:100 bellman:50' 1)" xb1
+is "backup at 0-ply" "$(backup_code 'bellman:50' 0)" b
 is "op root" "$(op_code root '')" n
 is "op continue" "$(op_code qocrihs1 '')" c
 is "op deepen" "$(op_code qocrihs1 deepen=2)" d

@@ -55,7 +55,8 @@ with one worktree per branch:
   six-letter id; the parent's id and seed, or `root`; `d`eepened (a layer
   before the output), `w`idened, `c`ontinued or `n`ew; the shape, a hex
   digit a hidden layer, its width's log 2 (`99` is 512,512, `AA`
-  1024,1024); the backups, `s`ampled, se`x`tet, `b`ellman.
+  1024,1024); the backups, `s`ampled, se`x`tet, `b`ellman, with the
+  train ply after `b` when not 0 (`xb1`).
   `tools/sky/names.sh` defines them. Every id has a row in
   `jobs/runs.tsv`, which says what the arm is and what tells it from its
   siblings; launch.sh refuses an arm whose row is missing or disagrees.

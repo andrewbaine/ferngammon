@@ -141,7 +141,10 @@ echo "$RUNS" | { while read -r name seed phases; do
         rc=$(rules_code "$rules") || fail "no code for rules $rules"
         op=$(op_code "$parent" "$grow") ||
             fail "GROW $grow: one deepen or one widen, and none from root"
-        bc=$(backup_code "$phases") || fail "no code for phases $phases"
+        ply=$(echo "$training" | tr '+' '\n' |
+              sed -n 's/^set=train=ply=\([0-9]*\)$/\1/p' | tail -n 1)
+        bc=$(backup_code "$phases" "${ply:-0}") ||
+            fail "no code for phases $phases"
         stem=$rc-$id-$parent-$op$(width_code "$hidden")-$bc
         run=$stem-s${name##*-s}
         [ "$(registry "$id" 3)" = "$stem" ] ||

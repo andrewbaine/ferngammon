@@ -16,7 +16,9 @@
 #   shape   one hex digit a hidden layer, its width's log 2: 77 is
 #           128,128, 99 512,512, 999 512,512,512, AA 1024,1024; a width
 #           not a power of 2 is spelled out, as w208x176
-#   backup  a letter a phase, in order: s sampled, x sextet, b bellman
+#   backup  a letter a phase, in order: s sampled, x sextet, b bellman;
+#           b with the train ply after it when that is not 0: xb1 is
+#           sextet, then bellman at 1-ply
 #   s<k>    the seed, last, so that ${name%-s*} is the arm's runs
 #
 # Arms without an id keep the names of before: <arm>-<shape>-s<k>, and
@@ -48,14 +50,17 @@ rules_code() {
     esac
 }
 
-# The backups of "backup:seconds ..." phases, a letter each.
+# The backups of "backup:seconds ..." phases, a letter each, and the run's
+# train ply, a digit after each b when it is not 0 (fern trains above
+# 0-ply only by bellman).
 backup_code() {
-    code=
+    code= ply=${2:-0}
+    [ "$ply" = 0 ] && ply=
     for p in $1; do
         case ${p%%:*} in
         sampled) code=${code}s ;;
         sextet) code=${code}x ;;
-        bellman) code=${code}b ;;
+        bellman) code=${code}b$ply ;;
         *) return 1 ;;
         esac
     done
