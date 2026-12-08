@@ -227,34 +227,74 @@ it, but not instead of it, since search hides a weak net. 0-ply means one
 thing for every decision: look at the positions each choice leads to, as
 the net values them, and take the best. The cube is no exception.
 
+## Building
+
+Everything under `build/` is generated. Each source compiles to its own
+object under `build/obj/`, `build/asan/` or `build/tsan/`, so a change
+rebuilds only what it touches, header changes included (`-MMD`).
+`make -j8` builds in parallel.
+
+The code uses compiler vector extensions (`__attribute__((vector_size))`)
+rather than intrinsics, so it needs GCC or Clang but no particular CPU.
+`-march=native` is the default, so a binary runs only on the machine that
+built it. `-DNET_LANES=16` targets AVX-512; the default is 8.
+`FPFLAGS` (default `-ffp-contract=fast`) is kept apart from `CFLAGS`, so a
+build that sets its own `CFLAGS` still fuses multiply-adds: gcc without it
+runs the net at half the speed. Rollouts record it in `build-cc`.
+
+Objects go through ccache when it is on the PATH, and every worktree of
+the repository shares the one cache, so a fresh worktree builds from it
+in about a second. Debug info would record each worktree's path and so
+miss the cache, so the Makefile maps the source directory to `.` with
+`-fdebug-prefix-map`, twice, as make and as the shell see it, which differ
+under a symlink. `make CCACHE=` builds without ccache.
+
 ## Layout
 
-| File            | What it does                                        |
-| --------------- | --------------------------------------------------- |
-| `src/state.*`   | Game state, successors, pips, win value, IDs        |
-| `src/expand.*`  | Every successor of one roll, or of all 21           |
-| `src/game.*`    | Rules, opening roll, cube actions, turn loop, scoring |
-| `src/net.*`     | Value net, thread pool, one ply of TD self-play     |
-| `src/encode.*`  | Speedy's tesauro input encoding                     |
-| `src/rng.h`     | Seeded PCG32 and unbiased dice                      |
-| `src/table.*`   | The game at the prompt, as in gnubg                 |
-| `src/gui.*`     | The prompt and an animated board in a browser       |
-| `src/match.*`   | Two engines head to head on paired dice, over threads |
-| `src/gnubg.*`   | gnubg as a side, over its external player socket    |
-| `src/puretd.*`  | PureTD's nets as a side, decided as PureTD does     |
-| `src/pubeval.*` | Tesauro's pubeval as a side                         |
-| `src/bench.*`   | Rollout benchmark files (`docs/rollouts.md`)        |
-| `src/bearoff.*` | Bearoff databases: exact values of small races      |
-| `src/search.*`  | The n-ply search, with the cube at every node       |
-| `src/sample.*`  | Self-play that writes hard decisions (`sample`)     |
-| `src/rollout.*` | Rollouts of a sample's decisions (`rollout`)        |
-| `src/score.*`   | An engine's loss on a benchmark (`score`)           |
-| `src/noise.*`   | How noisy a net's TD gradient is (`noise`)          |
-| `src/lockstep.*` | Self-play of many games a ply at a time (`slots`)  |
-| `src/lookahead.*` | The n-ply search for many positions at once, batched |
-| `src/gpu.*`     | The net's values and learner on a GPU (`make CUDA=1`) |
-| `src/log.*`     | Log lines, stamped with the local time              |
-| `src/main.c`    | Command reader: scripts, training jobs, the prompt  |
+| Path               | Contents                                              |
+| ------------------ | ----------------------------------------------------- |
+| `src/state.*`      | `GameState`, flipping, pips, win value, gnubg IDs     |
+| `src/expand.*`     | Every legal successor of one roll or all 21; play notation |
+| `src/game.*`       | Rules, opening roll, cube actions, turn loop, scoring |
+| `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
+| `src/encode.*`     | Speedy's tesauro input encoding                       |
+| `src/table.*`      | The game at the prompt, gnubg's commands and board    |
+| `src/gui.*`        | `gui`: the prompt in a browser over an SVG board; `gui.html` is the page |
+| `src/match.*`      | Two engines head to head on paired dice (`match`, `compare`) |
+| `src/gnubg.*`      | gnubg as a side of a match, over its external player socket |
+| `src/puretd.*`     | PureTD's nets as a side, decided as its C API does    |
+| `src/pubeval.*`    | Tesauro's pubeval as a side                           |
+| `src/bench.*`      | Rollout benchmark files, fernbm 2 (`docs/rollouts.md`) |
+| `src/bearoff.*`    | Bearoff databases: exact values of races of C checkers on P points |
+| `src/search.*`     | The n-ply search, cube decided at every node          |
+| `src/sample.*`     | Self-play that writes the hard decisions (`sample`)   |
+| `src/rollout.*`    | Rollouts of a sample's decisions (`rollout`)          |
+| `src/score.*`      | An engine's loss on a benchmark (`score`)             |
+| `src/noise.*`      | How noisy a net's TD gradient is (`noise`)            |
+| `src/lockstep.*`   | Self-play of S games a ply at a time (`set slots`)    |
+| `src/lookahead.*`  | The n-ply search batched by tree level (`train ply`)  |
+| `src/gpu.*`        | Values and learner on a GPU, under `make CUDA=1`      |
+| `src/config.*`     | The flat JSON of a run's `config.json`                |
+| `src/rng.h`        | Seeded PCG32 and unbiased dice                        |
+| `src/log.*`        | `log_line`: log lines stamped with the local time     |
+| `src/main.c`       | Command reader: scripts, training jobs, the prompt    |
+| `test/test.c`      | Unit tests, invariants, golden digest                 |
+| `test/reference.*` | Plain one-roll move generator, used only as an oracle |
+| `test/successors.c` | Successor goldens from speedy (`test/data/`)         |
+| `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
+| `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
+| `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
+| `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |
+| `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
+| `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
+| `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
+| `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job       |
+| `tools/sky/chart.sh` | An experiment's losses by training hour, as a chart |
+| `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs      |
+| `tools/pbt.sh`     | Population based training of the rates, driving fern  |
+| `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net |
+| `tools/puretd-export.py` | A PureTD checkpoint as the export `puretd:` reads, without torch |
+| `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 
 ## The one idea
 
@@ -836,6 +876,18 @@ written time is when training saved it, from the timestamped line its
 run's `train.log` has for that checkpoint; a copy has its source's time,
 since copying resets the date S3 shows.
 
+**Run names.** Cloud runs launched by `tools/sky/launch.sh` with an id
+are named `<rules>-<id>-<parent>-<op><shape>-<backup>-s<k>`, as
+`cbf-dkpbla-qocrihs1-d999-x-s1`: rules `dmp`, `cbl`, `cbf` or `jac`; a
+six-letter id; the parent's id and seed, or `root`; `d`eepened (a layer
+before the output), `w`idened, `c`ontinued or `n`ew; the shape, a hex
+digit a hidden layer, its width's log 2 (`99` is 512,512, `AA`
+1024,1024); the backups, `s`ampled, se`x`tet, `b`ellman, with the train
+ply after `b` when not 0 (`xb1`). `tools/sky/names.sh` defines them.
+Every id has a row in `jobs/runs.tsv`, which says what the arm is and
+what tells it from its siblings. Arms without an id are named
+`<arm>-<shape>-s<k>`, and runs before 2026-12-05 `<arm>-s<k>`.
+
 **Which judge.** Each best benchmark grades its own net a little high:
 its own net's twin of another seed scores 0.0000 to 0.0005 behind it on
 it, though on the independent ones the twins are level. So:
@@ -1193,5 +1245,4 @@ moves must read back, with `play_parse`, as the play that reaches its board.
 The tesauro encoding is checked by hand on the points, bars and borne-off
 counts, and its sparse form against its dense one on random boards.
 
-`make test` takes about 100 seconds. AGENTS.md describes how the
-repository is laid out in git worktrees and how changes reach main.
+`make test` takes about 100 seconds.

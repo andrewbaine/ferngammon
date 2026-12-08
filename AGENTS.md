@@ -32,19 +32,10 @@ your branch equals main; keep committing on it and land again later.
 - Training runs go in the shared `ferngammon/runs/`, which is `../runs`
   from a worktree, so a run outlives the worktree that started it.
   `set checkpoints ../runs/<name>`. Never put runs inside a worktree.
-- Cloud runs launched by `tools/sky/launch.sh` with an id are named
-  `<rules>-<id>-<parent>-<op><shape>-<backup>-s<k>`, as
-  `cbf-dkpbla-qocrihs1-d999-x-s1`: rules `dmp`, `cbl`, `cbf` or `jac`; a
-  six-letter id; the parent's id and seed, or `root`; `d`eepened (a layer
-  before the output), `w`idened, `c`ontinued or `n`ew; the shape, a hex
-  digit a hidden layer, its width's log 2 (`99` is 512,512, `AA`
-  1024,1024); the backups, `s`ampled, se`x`tet, `b`ellman, with the
-  train ply after `b` when not 0 (`xb1`).
-  `tools/sky/names.sh` defines them. Every id has a row in
-  `jobs/runs.tsv`, which says what the arm is and what tells it from its
-  siblings; launch.sh refuses an arm whose row is missing or disagrees.
-  Arms without an id are named `<arm>-<shape>-s<k>`, and runs before
-  2026-12-05 `<arm>-s<k>`.
+- Cloud runs are launched by `tools/sky/launch.sh` and named as README.md
+  says ("Run names"). Give every new id a row in `jobs/runs.tsv`, saying
+  what the arm is and what tells it from its siblings: launch.sh refuses
+  an arm whose row is missing or disagrees.
 
 ## Issues
 
@@ -79,78 +70,25 @@ the start of a session for the full command reference.
     make tsan       # tests under TSan
     make clean
 
-`make -j8` builds in parallel. `make test` takes about 100 s: `build/test`
-about 30 s and `test/smoke.sh` about 70 s, most of it in the smoke test's
-one cubeful training job.
+`make test` takes about 100 s: `build/test` about 30 s and `test/smoke.sh`
+about 70 s, most of it in the smoke test's one cubeful training job.
+README.md ("Building") explains the build: objects, flags, ccache.
 
 - Run `make test` after every change. Also run `make asan` after changes to
   `expand.c`, `state.c` or `net.c`, and `make tsan` after changes to the thread
   pool, `net_pool_eval`, `lockstep.c`, `lookahead.c` or `match_play`.
 - The build must stay free of warnings under `-Wall -Wextra -Wpedantic`.
-- The code needs GCC or Clang because it uses vector extensions
-  (`__attribute__((vector_size))`), not intrinsics. Do not add intrinsics or
-  any `#include <immintrin.h>`-style code that ties it to one CPU.
-- `-march=native` is the default, so binaries only run on the machine that
-  built them. `-DNET_LANES=16` targets AVX-512. The default is 8.
-- `FPFLAGS` (default `-ffp-contract=fast`) is kept apart from `CFLAGS`, so
-  a build that sets its own `CFLAGS` still fuses multiply-adds. gcc without
-  it runs the net at half the speed. Rollouts record it in `build-cc`.
-- Everything under `build/` is generated and gitignored. Each source
-  compiles to its own object under `build/obj/`, `build/asan/` or
-  `build/tsan/`, so a change rebuilds only what it touches, header changes
-  included (`-MMD`).
-- Objects go through ccache when it is on the PATH, and every worktree
-  shares the one cache, so a fresh worktree's own `build/` fills from it
-  in about a second. Debug info would record each worktree's path and so
-  miss the cache, so the Makefile maps the source directory to `.` with
-  `-fdebug-prefix-map`, always twice (as make and as the shell see it, which
-  differ under a symlink). Keep the map flags the same in every worktree, or
-  the cache stops being shared. `make CCACHE=` builds without ccache.
+- Use vector extensions (`__attribute__((vector_size))`), not intrinsics. Do
+  not add any `#include <immintrin.h>`-style code that ties it to one CPU.
+- Keep `FPFLAGS` apart from `CFLAGS`, so a build with its own `CFLAGS`
+  still fuses multiply-adds.
+- Keep the Makefile's `-fdebug-prefix-map` flags the same in every
+  worktree, or the shared ccache stops being shared.
 
 ## Layout
 
-| Path               | Contents                                              |
-| ------------------ | ----------------------------------------------------- |
-| `src/state.*`      | `GameState`, flipping, pips, win value, gnubg IDs     |
-| `src/expand.*`     | Every legal successor of one roll or all 21; play notation |
-| `src/game.*`       | Rules variants, opening roll, cube actions, turn loop |
-| `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
-| `src/encode.*`     | Speedy's tesauro input encoding                       |
-| `src/table.*`      | The game at the prompt, gnubg's commands and board    |
-| `src/gui.*`        | `gui`: the prompt in a browser over an SVG board; `gui.html` is the page |
-| `src/match.*`      | Two engines head to head on paired dice (`match`, `compare`) |
-| `src/gnubg.*`      | gnubg as a side of a match, over its external player socket |
-| `src/puretd.*`     | PureTD's nets as a side, decided as its C API does    |
-| `src/pubeval.*`    | Tesauro's pubeval as a side                           |
-| `src/bench.*`      | Rollout benchmark files, fernbm 2 (`docs/rollouts.md`) |
-| `src/bearoff.*`    | Bearoff databases: exact values of races of C checkers on P points |
-| `src/search.*`     | The n-ply search, cube decided at every node          |
-| `src/sample.*`     | Self-play that writes the hard decisions (`sample`)   |
-| `src/rollout.*`    | Rollouts of a sample's decisions (`rollout`)          |
-| `src/score.*`      | An engine's loss on a benchmark (`score`)             |
-| `src/noise.*`      | How noisy a net's TD gradient is (`noise`)            |
-| `src/lockstep.*`   | Self-play of S games a ply at a time (`set slots`)    |
-| `src/lookahead.*`  | The n-ply search batched by tree level (`train ply`)  |
-| `src/gpu.*`        | Values and learner on a GPU, under `make CUDA=1`      |
-| `src/rng.h`        | PCG32 and unbiased dice                               |
-| `src/log.*`        | `log_line`: timestamped log lines                     |
-| `src/main.c`       | Command reader (`set`, `train`, `resume`, the game)   |
-| `test/test.c`      | Unit tests, invariants, golden digest                 |
-| `test/reference.*` | Plain one-roll move generator, used only as an oracle |
-| `test/successors.c` | Successor goldens from speedy (`test/data/`)       |
-| `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern` |
-| `tools/hooks/`     | Git hooks; `tools/install-hooks.sh` installs them     |
-| `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
-| `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
-| `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job        |
-| `tools/sky/chart.sh` | An experiment's losses by training hour, as a chart |
-| `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
-| `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs |
-| `tools/pbt.sh`     | Population based training of the rates, driving fern  |
-| `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net |
-| `tools/puretd-export.py` | A PureTD checkpoint as the export `puretd:` reads, without torch |
-| `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
-| `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
+README.md ("Layout") has a table of every source file and tool. Keep it
+up to date when you add, remove or rename one.
 
 ## Benchmarking
 
