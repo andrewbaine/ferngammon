@@ -729,23 +729,35 @@ static const char *cmd_match(Session *s, const char *path_a,
 }
 
 /* The net against a random mover, as both sides in turn. A weak yardstick,
- * but a cheap one that shows a run going wrong. */
-static void probe(const Net *net, const Bearoff *bearoff, Rules rules,
-                  int games, double *win_rate, double *points_per_game) {
-    Rng rng = rng_seed(99);
-    NetPlayer *np = net_player_new(net);
-    net_player_use_bearoff(np, bearoff);
+ * but a cheap one that shows a run going wrong. Game i has its own dice,
+ * from 99 and i, and the threads take every threads'th game and sum whole
+ * numbers, so the result does not depend on how many threads play. */
+enum { THREADS_MAX = 1024 }; /* set threads' bound */
+
+typedef struct {
+    const Net *net;
+    const Bearoff *bearoff;
+    Rules rules;
+    int games;
+    long wins[THREADS_MAX], points[THREADS_MAX];
+} Probe;
+
+static void probe_slice(void *ctx, int index, int threads) {
+    Probe *pr = ctx;
+    NetPlayer *np = net_player_new(pr->net);
+    net_player_use_bearoff(np, pr->bearoff);
     Expansion *e = expansion_new();
     long wins = 0, points = 0;
 
-    for (int i = 0; i < games; i++) {
+    for (int i = index; i < pr->games; i += threads) {
+        Rng rng = rng_seed(99 ^ ((uint64_t)i * 0x9E3779B97F4A7C15ULL));
         int side = i % 2;
         Player players[2];
         players[side] = net_player(np);
         players[!side] = random_player(&rng);
 
         Game g;
-        game_new(&g, &rng, rules);
+        game_new(&g, &rng, pr->rules);
         int p = game_run_stop(&g, &rng, players, e, &stopping);
         if (p == 0)
             break;
@@ -758,6 +770,22 @@ static void probe(const Net *net, const Bearoff *bearoff, Rules rules,
     }
     expansion_free(e);
     net_player_free(np);
+    pr->wins[index] = wins;
+    pr->points[index] = points;
+}
+
+static void probe(NetPool *pool, const Net *net, const Bearoff *bearoff,
+                  Rules rules, int games, double *win_rate,
+                  double *points_per_game) {
+    static Probe pr;
+    pr = (Probe){.net = net, .bearoff = bearoff, .rules = rules,
+                 .games = games};
+    net_pool_run(pool, probe_slice, &pr);
+    long wins = 0, points = 0;
+    for (int i = 0; i < net_pool_threads(pool); i++) {
+        wins += pr.wins[i];
+        points += pr.points[i];
+    }
     *win_rate = (double)wins / games;
     *points_per_game = (double)points / games;
 }
@@ -1514,7 +1542,8 @@ static const char *train_checkpoint(TrainLoop *loop) {
     double secs = now() - loop->start;
     double win_rate = 0, ppg = 0;
     if (!stopping)
-        probe(s->net, s->bearoff, loop->rules, 200, &win_rate, &ppg);
+        probe(t->pool, s->net, s->bearoff, loop->rules, 200, &win_rate,
+              &ppg);
     /* td is the rms TD error and step how far each update moved V(s), as a
      * fraction of td (net_update): over 1 overshoots. */
     double n_up = t->updates > 0 ? (double)t->updates : 1;
@@ -1984,7 +2013,7 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (!init_parse(value, &s->init))
             return "init is a scale in (0, 1], he or xavier";
     } else if (strcmp(key, "threads") == 0) {
-        if (!parse_long(value, 1, &n) || n > 1024)
+        if (!parse_long(value, 1, &n) || n > THREADS_MAX)
             return "threads is 1..1024";
         s->threads = (int)n;
     } else if (strcmp(key, "seed") == 0) {

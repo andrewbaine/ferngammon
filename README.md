@@ -127,7 +127,9 @@ writing a `-tes` run so that it does not collide with the retired
 tesauro+derived runs of the same name in `../runs/`.
 
 Once a net beats the random mover every time, the probe in the progress
-lines stops saying anything. `compare <file|dir> <n> [games]` plays a
+lines stops saying anything. It plays 200 games at each checkpoint on the
+training threads, each game on its own dice, so its figures are the same
+at any thread count. `compare <file|dir> <n> [games]` plays a
 checkpoint against the `n` numbered checkpoints before it in its directory,
 newest first, or a run's newest when given the directory, 10000 games each
 by default. Games are in pairs on the same dice with the sides swapped, so

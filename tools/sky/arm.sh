@@ -22,7 +22,8 @@
 #              it trains, separated by +, a space in one written =, as
 #              widen=256+deepen=1: Net2Net (README.md). After set seed,
 #              which widen draws from
-#   EVERY      checkpoint-every, in games (default 10000)
+#   EVERY      checkpoint-every, in games (default 10000); a GPU run at
+#              512,512 plays 100000 in about a minute
 #   HALVINGS   how many times the run may halve its alpha after training
 #              diverges (default 3)
 #   EPISODES   optional: the games the run trains to, rather than to its
@@ -87,9 +88,23 @@ CPUS=$(nproc --all 2>/dev/null || sysctl -n hw.ncpu)
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 say() { echo "$(stamp) $RUN: $*"; }
 
+# Resume needs only latest.net's state, which is the newest or, if the VM
+# went between <g>.state and latest.net, the one before (fern writes them
+# in that order). Each is the size of the net and its moments over again,
+# so older ones are deleted here and in the bucket, and the nets kept.
+prune_states() {
+    ls "$R" 2>/dev/null | sed -n 's/^\([0-9][0-9]*\)\.state$/\1/p' |
+        sort -rn | tail -n +3 | while read -r g; do rm -f "$R/$g.state"; done
+}
+
 sync_up() {
+    prune_states
     aws s3 sync "$D/" "$REMOTE/" --exclude '*.tmp' --only-show-errors ||
         say "sync to $REMOTE failed"
+    [ ! -d "$R" ] ||
+        aws s3 sync "$R/" "$REMOTE/run/" --delete --exclude '*' \
+            --include '*.state' --only-show-errors ||
+        say "pruning states in $REMOTE failed"
 }
 
 # The backup of the phase at elapsed seconds and the second it ends, or

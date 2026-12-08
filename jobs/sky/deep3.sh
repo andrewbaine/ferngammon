@@ -46,7 +46,7 @@ RULES=cubeful
 ALPHA=1e-4
 THREADS=16
 SPOT=no
-EVERY=500000
+EVERY=500000 # launched so; 100000 for new GPU runs (tools/sky/arm.sh)
 FROM=optsplit2/gadam-s1/run/35879906.net
 G=tools/sky/arm-gpu.yaml
 T=set=schedule=cosine+set=schedule=end=0.1+set=slots=4096+set=batch=1024+set=optimizer=adam+set=gpu=learn
