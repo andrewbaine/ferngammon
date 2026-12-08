@@ -834,6 +834,20 @@ printf 'set threads 2\nscore-run %s/m.bm %s/run2\n' "$dir" "$dir" | $fern > "$di
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: *1  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0$" "$dir/score3"
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: *2  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0  vs 1 +0.0000 +/- 0.0000$" "$dir/score3"
 grep -q "^${ts}score $dir/m.bm: 2 checkpoints of $dir/run2  [0-9.]*s$" "$dir/score3"
+# A PureTD net as a side: against itself it differs by nothing; against a
+# fern net it is scored; a dmp one is refused on a cubeless benchmark.
+printf 'score %s/m.bm puretd:%s/ptd.bin puretd:%s/ptd.bin\n' "$dir" "$dir" "$dir" | $fern > "$dir/score4"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-9.]*  b [0-9.]*  a-b +0.0000 +/- 0.0000  differ 0  missed [0-9]* [0-9]*  (1 games)$" "$dir/score4"
+printf 'score %s/m.bm puretd:%s/ptd.bin %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern > "$dir/score5"
+grep -q "^${ts}score $dir/m.bm: a puretd:$dir/ptd.bin, b $dir/tes2/latest.net  [0-9.]*s$" "$dir/score5"
+{
+    printf 'BGNV\002\000\000\000perspective196'
+    head -c 50 /dev/zero
+    printf '\001\000\000\000\304\000\000\000\000\000\000\000\000\000\000\000\020\000\000\000'
+    head -c $(( (196 * 16 + 16 + 16 + 1) * 4 )) /dev/zero
+} > "$dir/ptd-dmp.bin"
+if printf 'score %s/m.bm puretd:%s/ptd-dmp.bin %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern 2> "$dir/err45"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: a PureTD dmp net plays dmp only, the benchmark is of cubeless$" "$dir/err45"
 if printf 'score %s/m.bm %s/none.net %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern 2> "$dir/err42"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: cannot load $dir/none.net: " "$dir/err42"
 if printf 'score-run %s/m.bm %s/none\n' "$dir" "$dir" | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi

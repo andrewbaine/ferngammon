@@ -67,6 +67,16 @@ const char *puretd_rules_check(const PuretdNet *n, Rules rules);
  * encoder's cube decision input; other nets ignore it. */
 float puretd_value(const PuretdNet *n, const GameState *s, bool ica);
 
+/* PureTD's choices at 0-ply, as its side makes them, for scoring it on a
+ * benchmark as well as for play. puretd_pick returns the position in the
+ * roll of its play from the expanded state; puretd_offers is whether the
+ * player on turn of s doubles, and puretd_takes whether the opponent takes
+ * that double, s still having the doubler on turn. */
+int puretd_pick(const PuretdNet *n, Rules rules, const Expansion *e,
+                int roll);
+bool puretd_offers(const PuretdNet *n, Rules rules, const GameState *s);
+bool puretd_takes(const PuretdNet *n, const GameState *s);
+
 /* A side of one thread. */
 typedef struct PuretdPlayer PuretdPlayer;
 

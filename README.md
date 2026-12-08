@@ -218,7 +218,8 @@ benchmark of its rules: the mean equity it gives up per decision, for moves,
 doubles and takes, with standard errors over whole games when the sample's
 provenance is beside the benchmark. `score <bench> <a.net> <b.net>`
 compares two nets on the same decisions, with the much smaller error of
-their paired difference, and `score-run <bench> <dir> [<every>]` scores a
+their paired difference; either may be `puretd:<export>`, a PureTD net
+deciding as it does in play, at 0-ply. And `score-run <bench> <dir> [<every>]` scores a
 run's checkpoints, each against the one before.
 
 The loss at 0-ply, the default `set score ply 0`, is fern's key metric:

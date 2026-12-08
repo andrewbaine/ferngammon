@@ -2,7 +2,8 @@
  * rollout benchmark's decisions.
  *
  * The engine is a net at n-ply (search.h), of the benchmark's rules but not
- * necessarily its net. On a move decision it plays the legal play with the
+ * necessarily its net, or a PureTD net (puretd.h), which decides as it
+ * does in play, at 0-ply. On a move decision it plays the legal play with the
  * highest n-ply value among those its play filter keeps by 0-ply, and loses
  * the rollout's best equity less its pick's; a pick outside the record's
  * candidates was not rolled out, so it is charged the record's worst loss
@@ -24,9 +25,11 @@
 
 #include "bearoff.h"
 #include "net.h"
+#include "puretd.h"
 
 typedef struct {
-    const Net *net;
+    const Net *net;         /* the engine, or NULL for puretd */
+    const PuretdNet *puretd; /* used when net is NULL */
     int ply;             /* the engine's search depth, cube and checkers */
     int play_candidates; /* its play filter */
     double play_delta;
@@ -76,7 +79,8 @@ long score_bench_records(const ScoreBench *b);
 typedef struct ScoreRun ScoreRun;
 
 /* Plays the engine on every record of the benchmark, whose rules it must
- * have been trained under. NULL with err set otherwise. */
+ * have been trained under (or, for PureTD, play under). NULL with err set
+ * otherwise. */
 ScoreRun *score_bench_run(const ScoreBench *b, const ScoreSettings *set,
                           char *err, size_t size);
 void score_run_free(ScoreRun *r);

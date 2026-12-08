@@ -316,22 +316,21 @@ static bool may_offer(const GameState *s) {
 /* The best play: the successor the net values least for the opponent, now
  * on turn there. A play that ends the game scores its result: the
  * opponent's value is minus what it won, or 0 for a dmp net's P(win). */
-static int puretd_move(const Game *g, const Expansion *e, int roll,
-                       void *ctx) {
-    const PuretdPlayer *p = ctx;
+int puretd_pick(const PuretdNet *net, Rules rules, const Expansion *e,
+                int roll) {
     int n = roll_plays(e, roll), best = 0;
     if (n == 1)
         return 0;
     float best_v = 0;
     for (int i = 0; i < n; i++) {
         const GameState *s = roll_state(e, roll, i);
-        int won = rules_points(g->rules, s);
+        int won = rules_points(rules, s);
         float v;
         if (won > 0)
-            v = p->net->kind == PURETD_DMP ? 0.0f : (float)-won;
+            v = net->kind == PURETD_DMP ? 0.0f : (float)-won;
         else
-            v = puretd_value(p->net, s,
-                             p->net->kind == PURETD_CUBEFUL && may_offer(s));
+            v = puretd_value(net, s,
+                             net->kind == PURETD_CUBEFUL && may_offer(s));
         if (i == 0 || v < best_v) {
             best = i;
             best_v = v;
@@ -348,26 +347,40 @@ static double double_take(const PuretdNet *n, const GameState *s) {
     return 2.0 * (double)puretd_value(n, &turned, false);
 }
 
-static bool puretd_offer(const Game *g, void *ctx) {
-    const PuretdPlayer *p = ctx;
-    if (p->net->kind != PURETD_CUBEFUL || !may_offer(&g->state))
+bool puretd_offers(const PuretdNet *n, Rules rules, const GameState *s) {
+    if (n->kind != PURETD_CUBEFUL || !may_offer(s))
         return false;
-    double hold = (double)puretd_value(p->net, &g->state, false);
-    double dt = double_take(p->net, &g->state);
+    double hold = (double)puretd_value(n, s, false);
+    double dt = double_take(n, s);
     if (dt > 1.0) {
-        if (g->rules == JACOBY && g->state.cube == CUBE_CENTERED)
+        if (rules == JACOBY && s->cube == CUBE_CENTERED)
             return true;
         return 1.0 >= hold;
     }
     return dt > hold;
 }
 
+bool puretd_takes(const PuretdNet *n, const GameState *s) {
+    if (n->kind != PURETD_CUBEFUL)
+        return true;
+    return double_take(n, s) <= 1.0;
+}
+
+static int puretd_move(const Game *g, const Expansion *e, int roll,
+                       void *ctx) {
+    const PuretdPlayer *p = ctx;
+    return puretd_pick(p->net, g->rules, e, roll);
+}
+
+static bool puretd_offer(const Game *g, void *ctx) {
+    const PuretdPlayer *p = ctx;
+    return puretd_offers(p->net, g->rules, &g->state);
+}
+
 /* The doubler is on turn. */
 static bool puretd_take(const Game *g, void *ctx) {
     const PuretdPlayer *p = ctx;
-    if (p->net->kind != PURETD_CUBEFUL)
-        return true;
-    return double_take(p->net, &g->state) <= 1.0;
+    return puretd_takes(p->net, &g->state);
 }
 
 Player puretd_player(PuretdPlayer *p) {

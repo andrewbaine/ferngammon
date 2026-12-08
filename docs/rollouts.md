@@ -941,7 +941,10 @@ and contribute no difference at all, so the paired error is much smaller
 than either score's own: on 2,040 dmp decisions two neighbouring
 checkpoints scored 0.0055 and 0.0060, each +/- 0.0004, and their paired
 difference was -0.0005 +/- 0.0002. It also says how many decisions the two
-chose differently, and each one's misses.
+chose differently, and each one's misses. Either side may be
+`puretd:<export>`, a PureTD net (`src/puretd.h`), which decides as it does
+in play, at 0-ply whatever `set score ply` says; gnubg is scored by
+`tools/gnubg/` instead.
 
 `score-run <bench> <dir> [<every>]` scores every numbered checkpoint of a
 run, or those at multiples of `every` games and the newest, oldest first,

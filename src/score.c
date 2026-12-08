@@ -39,6 +39,7 @@ typedef struct {
     const ScoreSettings *set;
     const Decision *dec;
     long n;
+    Rules rules; /* the benchmark's */
     Outcome *out;
     atomic_long next;
 } Job;
@@ -108,8 +109,68 @@ static void score_cube(const ScoreSettings *set, Search *s, const Decision *d,
     }
 }
 
+/* PureTD's choices, as its side makes them in play (puretd.h). */
+static void score_puretd(const ScoreSettings *set, Rules rules, Expansion *e,
+                         const Decision *d, Outcome *o) {
+    const PuretdNet *n = set->puretd;
+    if (d->type == BENCH_MOVE) {
+        int roll = roll_index(d->dice[0], d->dice[1]);
+        expand_roll(&d->state, roll, e);
+        int pick = puretd_pick(n, rules, e, roll);
+        GameState play = *roll_state(e, roll, pick);
+        state_to_id(&play, o->choice);
+        int c = 0;
+        while (c < d->ncand && !state_equal(&d->cand[c], &play))
+            c++;
+        if (c < d->ncand) {
+            o->loss[SCORE_MOVE] = d->loss[c];
+            o->best[SCORE_MOVE] = c == 0;
+        } else {
+            double worst = 0;
+            for (int i = 1; i < d->ncand; i++)
+                if (d->loss[i] > worst)
+                    worst = d->loss[i];
+            o->loss[SCORE_MOVE] = worst;
+            o->miss = true;
+        }
+        return;
+    }
+    bool offers = puretd_offers(n, rules, &d->state);
+    bool takes = puretd_takes(n, &d->state);
+    snprintf(o->choice, sizeof o->choice, "%s",
+             !offers ? "nd" : takes ? "dt" : "dp");
+    double offered = d->dt < 1 ? d->dt : 1;
+    double right = d->nd > offered ? d->nd : offered;
+    o->loss[SCORE_DOUBLE] = right - (offers ? offered : d->nd);
+    o->best[SCORE_DOUBLE] = offers == (offered > d->nd);
+    if (d->action != BENCH_ND) {
+        bool should = d->dt < 1;
+        double take = -d->dt, drop = -1;
+        double best = take > drop ? take : drop;
+        o->loss[SCORE_TAKE] = best - (takes ? take : drop);
+        o->best[SCORE_TAKE] = takes == should;
+        snprintf(o->take, sizeof o->take, "%s", takes ? "take" : "drop");
+    }
+}
+
+static void *puretd_worker(Job *j) {
+    Expansion *e = expansion_new();
+    for (;;) {
+        long i = atomic_fetch_add(&j->next, 1);
+        if (i >= j->n)
+            break;
+        Outcome *o = &j->out[i];
+        o->loss[0] = o->loss[1] = o->loss[2] = NAN;
+        score_puretd(j->set, j->rules, e, &j->dec[i], o);
+    }
+    expansion_free(e);
+    return NULL;
+}
+
 static void *score_worker(void *arg) {
     Job *j = arg;
+    if (j->set->net == NULL)
+        return puretd_worker(j);
     Search *s = search_new(j->set->net);
     search_use_bearoff(s, j->set->bearoff);
     GameState *plays = must(aligned_alloc(32, ROLL_PLAYS_MAX * sizeof *plays));
@@ -351,14 +412,22 @@ ScoreBench *score_bench_load(const char *path, const char *games, char *err,
 
 ScoreRun *score_bench_run(const ScoreBench *b, const ScoreSettings *set,
                           char *err, size_t size) {
-    if (b->h.rules != set->net->rules) {
+    if (set->net == NULL) {
+        const char *bad = puretd_rules_check(set->puretd, b->h.rules);
+        if (bad != NULL) {
+            snprintf(err, size, "%s, the benchmark is of %s", bad,
+                     rules_name(b->h.rules));
+            return NULL;
+        }
+    } else if (b->h.rules != set->net->rules) {
         snprintf(err, size, "the net was trained under %s, the benchmark is "
                  "of %s", rules_name(set->net->rules), rules_name(b->h.rules));
         return NULL;
     }
     ScoreRun *r = must(malloc(sizeof *r));
     r->out = must(calloc((size_t)b->n, sizeof *r->out));
-    Job job = {.set = set, .dec = b->dec, .n = b->n, .out = r->out};
+    Job job = {.set = set, .dec = b->dec, .n = b->n, .rules = b->h.rules,
+               .out = r->out};
     atomic_init(&job.next, 0);
     int threads = set->threads < 1 ? 1 : set->threads;
     if (threads > b->n)

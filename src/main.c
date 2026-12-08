@@ -225,7 +225,8 @@ static const char HELP_BENCH[] =
     "                               one before by the paired difference\n"
     "score <bench> <a.net> <b.net>  two nets on the same decisions: a's loss\n"
     "                               less b's, with the error of the paired\n"
-    "                               difference; the session's net is left be\n"
+    "                               difference; the session's net is left be.\n"
+    "                               Either may be puretd:<export>, at 0-ply\n"
     "score <bench> [<details>]      the equity the loaded net gives up on a\n"
     "                               benchmark, at set score ply, by kind of\n"
     "                               decision; with <bench>.games, which\n"
@@ -2441,7 +2442,9 @@ static void provenance_of(const char *bench, char *games, size_t size) {
 
 /* Two nets on one benchmark, decision by decision (score.h): for each kind,
  * a's mean loss less b's and the error of that difference, and how often
- * they chose differently. The session's net is left alone. */
+ * they chose differently. Either may be puretd:<export>, a PureTD net,
+ * which decides at 0-ply whatever set score ply says. The session's net is
+ * left alone. */
 static const char *cmd_score_pair(Session *s, const char *bench,
                                   const char *path_a, const char *path_b) {
     static char msg[2400];
@@ -2449,6 +2452,7 @@ static const char *cmd_score_pair(Session *s, const char *bench,
     provenance_of(bench, games, sizeof games);
     const char *paths[2] = {path_a, path_b};
     Net *net[2] = {NULL, NULL};
+    PuretdNet *puretd[2] = {NULL, NULL};
     ScoreBench *b = NULL;
     ScoreRun *run[2] = {NULL, NULL};
     ScoreResult res[2];
@@ -2457,6 +2461,12 @@ static const char *cmd_score_pair(Session *s, const char *bench,
 
     for (int k = 0; k < 2 && err == NULL; k++) {
         uint64_t trained;
+        if (strncmp(paths[k], "puretd:", 7) == 0) {
+            puretd[k] = puretd_load(paths[k] + 7, msg, sizeof msg);
+            if (puretd[k] == NULL)
+                err = msg;
+            continue;
+        }
         net[k] = load_quiet(paths[k], &trained, msg, sizeof msg);
         if (net[k] == NULL)
             err = msg;
@@ -2469,6 +2479,7 @@ static const char *cmd_score_pair(Session *s, const char *bench,
         err = msg;
     for (int k = 0; k < 2 && err == NULL; k++) {
         ScoreSettings set = {.net = net[k],
+                             .puretd = puretd[k],
                              .ply = s->score_ply,
                              .play_candidates = s->score_play_candidates,
                              .play_delta = s->score_play_delta,
@@ -2505,6 +2516,8 @@ static const char *cmd_score_pair(Session *s, const char *bench,
     score_bench_free(b);
     net_free(net[0]);
     net_free(net[1]);
+    puretd_free(puretd[0]);
+    puretd_free(puretd[1]);
     return err;
 }
 
