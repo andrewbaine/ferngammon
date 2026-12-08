@@ -5,51 +5,31 @@ move generation, the cube, a TD-trained value net, and a command reader
 (`fern`). Read `README.md` first. It is the design document and explains the
 state layout, the cube maths, the net and the checkpoint format.
 
-## Worktrees
+## Your worktree
 
-All development happens in git worktrees. The checkout is a bare repository
-with one worktree per branch:
+You work in a git worktree of your own, on its own branch, beside the
+others in `ferngammon/`, and `main/` is the worktree of main. Commit on
+your branch, each commit passing `make test`. Never edit or commit in
+`main/`: a pre-commit hook refuses commits on main.
 
-    ferngammon/
-      .bare/        the repository (bare)
-      .git          "gitdir: ./.bare", so git works from the top level too
-      main/         the worktree of main
-      <branch>/     a worktree per branch in progress
-      runs/         training runs, shared by every worktree (not in git)
-      .beads/       the issue tracker, shared by every worktree (not in git)
+You land your own work. Merges to main are fast-forward only, so main's
+history is a straight line of commits that each passed `make test`. When
+`make test` passes on your branch, rebase it onto main and fast-forward
+main:
 
-- Never edit or commit in `main/`. Make your own worktree, next to `main/`,
-  from an up-to-date main:
+    git rebase main
+    make test
+    git -C ../main merge --ff-only <branch>
 
-      cd ferngammon
-      git worktree add <name> -b <name> main
-      cd <name>
+If the merge fails, main has moved on: rebase again and retry. Never use
+`--no-ff` or a plain merge that would make a merge commit. Your branch
+then equals main; keep committing on it and land again later.
 
-- Merges to main are fast-forward only: no merge commits, so main's
-  history is a straight line of commits that each passed `make test`.
-  When your branch is done and `make test` passes in it, rebase it onto
-  main, then fast-forward main from the `main/` worktree:
+## Runs
 
-      git rebase main                       # in your worktree
-      git -C ../main merge --ff-only <name> # fails unless a fast-forward
-      git worktree remove <name>            # from the top level, then
-      git branch -d <name>
-
-  If the merge fails, main has moved on: rebase again and retry. Never
-  use `--no-ff` or a plain merge that would make a merge commit.
-  Don't remove a worktree from inside it: the agent there loses its
-  working directory.
-- Once per clone, from any worktree, set up what enforces this. Both live
-  in the repository's shared config and hooks, so every worktree gets them:
-
-      git config branch.main.mergeoptions --ff-only  # any merge into main
-      sh tools/install-hooks.sh                      # the pre-commit hook
-
-  The first makes even a plain `git merge` into main fast-forward only.
-  The hook refuses commits made on main; the one that runs is the copy in
-  the committing worktree's `tools/hooks/`. `git commit --no-verify` gets
-  past it, for repairing main by hand only.
-- A branch can be checked out in only one worktree at a time.
+- Training runs go in the shared `ferngammon/runs/`, which is `../runs`
+  from a worktree, so a run outlives the worktree that started it.
+  `set checkpoints ../runs/<name>`. Never put runs inside a worktree.
 - Cloud runs launched by `tools/sky/launch.sh` with an id are named
   `<rules>-<id>-<parent>-<op><shape>-<backup>-s<k>`, as
   `cbf-dkpbla-qocrihs1-d999-x-s1`: rules `dmp`, `cbl`, `cbf` or `jac`; a
@@ -63,20 +43,14 @@ with one worktree per branch:
   siblings; launch.sh refuses an arm whose row is missing or disagrees.
   Arms without an id are named `<arm>-<shape>-s<k>`, and runs before
   2026-12-05 `<arm>-s<k>`.
-- Training runs go in the shared `ferngammon/runs/`, which is `../runs`
-  from a worktree, so a run outlives the worktree that started it.
-  `set checkpoints ../runs/<name>`. Never put runs inside a worktree.
-- Issues live in the shared `ferngammon/.beads/` (see Issues below), so
-  every worktree sees the same ones. Never run `bd init` in a worktree.
-- Each worktree has its own `build/`. Objects go through ccache (see below),
-  so a fresh worktree builds from the cache in about a second.
 
 ## Issues
 
 Work is tracked with beads (`bd`), not in markdown TODO lists or comments.
 The database is `ferngammon/.beads/`, an embedded Dolt store outside git,
-with the prefix `fg`. `bd` finds it from any worktree. Run `bd prime` at the
-start of a session for the full command reference.
+with the prefix `fg`. `bd` finds it from any worktree, so every worktree
+sees the same issues. Never run `bd init` in a worktree. Run `bd prime` at
+the start of a session for the full command reference.
 
     bd ready                          # open issues with no blockers
     bd show fg-xxx                    # one issue and its dependencies
@@ -124,7 +98,8 @@ one cubeful training job.
   `build/tsan/`, so a change rebuilds only what it touches, header changes
   included (`-MMD`).
 - Objects go through ccache when it is on the PATH, and every worktree
-  shares the one cache. Debug info would record each worktree's path and so
+  shares the one cache, so a fresh worktree's own `build/` fills from it
+  in about a second. Debug info would record each worktree's path and so
   miss the cache, so the Makefile maps the source directory to `.` with
   `-fdebug-prefix-map`, always twice (as make and as the shell see it, which
   differ under a symlink). Keep the map flags the same in every worktree, or
