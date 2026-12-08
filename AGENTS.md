@@ -13,8 +13,10 @@ your branch, each commit passing `make test`. Never edit or commit in
 `main/`: a pre-commit hook refuses commits on main.
 
 You land your own work. Merges to main are fast-forward only, so main's
-history is a straight line of commits that each passed `make test`. When
-`make test` passes on your branch, rebase it onto main and fast-forward
+history is a straight line of commits that each passed `make test`. Land
+when the work is done, or when a piece of it stands on its own and is
+worth having on main; passing tests alone is not a reason to land.
+Rebase onto main, check `make test` still passes there, and fast-forward
 main:
 
     git rebase main
@@ -22,8 +24,8 @@ main:
     git -C ../main merge --ff-only <branch>
 
 If the merge fails, main has moved on: rebase again and retry. Never use
-`--no-ff` or a plain merge that would make a merge commit. Your branch
-then equals main; keep committing on it and land again later.
+`--no-ff` or a plain merge that would make a merge commit. Once landed,
+your branch equals main; keep committing on it and land again later.
 
 ## Runs
 
