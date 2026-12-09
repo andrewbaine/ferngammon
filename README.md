@@ -74,6 +74,22 @@ A side is a fern checkpoint or one of the reference engines below. Two
 nets must be of the same rules, and the match is played under them; with
 no fern net in it, under the session's.
 
+`set match reference <net>`, a checkpoint or `puretd:<export>` of the
+match's rules, takes the luck of the dice out as well, the estimator of
+PureTD's `experiments/head_to_head/variance.py` with beta 1. Every roll
+but the opening one is worth, to the player on roll, the reference's
+value of its best play less the mean of that over the 21 rolls, times
+the cube, with the cube as it stands for the roll (after a take). A
+game's luck is the sum from a's side; its adjusted score is its points
+less its luck. The luck has mean 0 whoever plays, so the adjusted ppg
+estimates the same thing with a smaller error, the more so the better
+the reference values positions: a final line gives a's luck a game and
+the adjusted ppg, each with its error by pairs, and the progress lines
+the adjusted ppg too. Both games of a pair are valued, so a match takes
+about twice as long with a 512,512 reference. `set match reference off`
+(the default) turns it off. PureTD's published head-to-head figures are
+adjusted so, with its 4-layer net of the rules as the reference.
+
 ### Reference engines
 
 A net's strength means most against engines others know. `match` plays
@@ -142,8 +158,13 @@ that fern's numbers can be set beside published ones.
 As a check of the plumbing, PureTD's 4-layer cubeful net scores +0.067
 (se 0.019) a game against gnubg 0-ply here over 20,000 jacoby games, and
 its prob5 net +0.058 (se 0.009) cubeless; PureTD reports +0.097 and
-+0.049, by a luck-adjusted estimator over 400,000 games. gnubg 0-ply
-beats pubeval by about 0.6 points a game.
++0.049, by a luck-adjusted estimator over 400,000 games. With that
+estimator here (`set match reference`, each net its own reference;
+fern as fg-7xk.3 left it, seed 21, 4,000 games), the cubeful net
+scores +0.0996 (se 0.0045) jacoby, raw +0.131 (se 0.046), and prob5
++0.0510 (se 0.0018) cubeless, raw +0.049 (se 0.020): both within 1.3
+errors of PureTD's, and each error a tenth of the raw one, worth 100
+times the games. gnubg 0-ply beats pubeval by about 0.6 points a game.
 
 The four rules make a curriculum, each adding to what the one before must
 learn: dmp (the chance of winning), cubeless (gammons too), cubeful (the

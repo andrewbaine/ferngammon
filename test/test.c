@@ -2866,6 +2866,35 @@ static void test_match(void) {
         if (!rules_has_cube(rules))
             CHECK(one.ends[0][MATCH_DROP] + one.ends[1][MATCH_DROP] == 0 &&
                   one.cubed_points == 0);
+        CHECK(!one.adjusted);
+
+        /* With a reference, the luck of the dice by it: the same games,
+         * and the same figures at any thread count. A pair's games are
+         * one game with the seats swapped, so a net against itself has
+         * no luck, and its adjusted score is 0 too. The adjusted ppg is
+         * the raw one less the luck, and seen from b both change sign. */
+        Net *ref = net_new(10, rules, &NET_DEFAULT_SHAPE);
+        Engine ea = {.kind = ENGINE_NET, .net = a};
+        Engine eb = {.kind = ENGINE_NET, .net = b};
+        MatchResult l1 = match_engines(&ea, &eb, rules, 15, 3, 1, NULL, ref,
+                                       NULL, 0, NULL, NULL, NULL, 0);
+        MatchResult l3 = match_engines(&ea, &eb, rules, 15, 3, 3, NULL, ref,
+                                       NULL, 0, NULL, NULL, NULL, 0);
+        MatchResult lb = match_engines(&eb, &ea, rules, 15, 3, 2, NULL, ref,
+                                       NULL, 0, NULL, NULL, NULL, 0);
+        MatchResult ls = match_engines(&ea, &ea, rules, 15, 3, 2, NULL, ref,
+                                       NULL, 0, NULL, NULL, NULL, 0);
+        CHECK(l1.adjusted && l1.points == one.points && l1.se == one.se);
+        CHECK(l1.adjusted_ppg == l3.adjusted_ppg &&
+              l1.adjusted_se == l3.adjusted_se && l1.luck == l3.luck &&
+              l1.luck_se == l3.luck_se);
+        CHECK(fabs(l1.adjusted_ppg -
+                   ((double)l1.points / (double)l1.games - l1.luck)) < 1e-9);
+        CHECK(fabs(lb.luck + l1.luck) < 1e-9 &&
+              fabs(lb.adjusted_ppg + l1.adjusted_ppg) < 1e-9);
+        CHECK(l1.luck != 0 && l1.luck_se > 0 && l1.adjusted_se > 0);
+        CHECK(ls.luck == 0 && ls.adjusted_ppg == 0 && ls.adjusted_se == 0);
+        net_free(ref);
         net_free(a);
         net_free(b);
     }
@@ -2989,12 +3018,12 @@ static void test_puretd(void) {
     }
     Engine a = {.kind = ENGINE_PURETD, .puretd = n};
     Engine b = {.kind = ENGINE_PUBEVAL};
-    MatchResult self = match_engines(&a, &a, DMP, 6, 3, 2, NULL, NULL, 0,
+    MatchResult self = match_engines(&a, &a, DMP, 6, 3, 2, NULL, NULL, NULL, 0,
                                      NULL, NULL, err, sizeof err);
     CHECK(self.games == 12 && self.points == 0 && self.wins == 6);
-    MatchResult one = match_engines(&a, &b, DMP, 9, 3, 1, NULL, NULL, 0,
+    MatchResult one = match_engines(&a, &b, DMP, 9, 3, 1, NULL, NULL, NULL, 0,
                                     NULL, NULL, err, sizeof err);
-    MatchResult three = match_engines(&a, &b, DMP, 9, 3, 3, NULL, NULL, 0,
+    MatchResult three = match_engines(&a, &b, DMP, 9, 3, 3, NULL, NULL, NULL, 0,
                                       NULL, NULL, err, sizeof err);
     CHECK(one.games == 18 && one.points == three.points &&
           one.wins == three.wins && one.se == three.se);
@@ -3121,7 +3150,7 @@ static void test_pubeval(void) {
     Engine a = {.kind = ENGINE_PUBEVAL};
     char err[256];
     MatchResult self = match_engines(&a, &a, CUBEFUL, 5, 1, 2, NULL, NULL,
-                                     0, NULL, NULL, err, sizeof err);
+                                     NULL, 0, NULL, NULL, err, sizeof err);
     CHECK(self.games == 10 && self.points == 0);
 
     /* Reports at every 2 pairs of 7, in order, the last pairs not reported:
@@ -3130,7 +3159,7 @@ static void test_pubeval(void) {
     for (int threads = 1; threads <= 3; threads += 2) {
         Reports ctx = {{0}, 0};
         MatchResult r = match_engines(&a, &n, CUBEFUL, 7, 1, threads, NULL,
-                                      NULL, 2, test_match_report, &ctx, err,
+                                      NULL, NULL, 2, test_match_report, &ctx, err,
                                       sizeof err);
         CHECK(r.games == 14 && r.points == 0);
         CHECK(ctx.reports == 3 && ctx.seen[0] == 4 && ctx.seen[1] == 8 &&

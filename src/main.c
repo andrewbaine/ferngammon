@@ -162,7 +162,10 @@ static const char HELP_TRAIN[] =
     "                               the n before it in its directory (default\n"
     "                              10000 games each, on the dice of the seed)\n"
     "selfplay <games>               random vs random, with statistics\n"
-    "bench <threads> [plies]        time training from random weights\n"
+    "bench <threads> [plies]        time training from random weights\n";
+
+/* The third part's matches, kept apart for C's limit on a string's length. */
+static const char HELP_MATCH[] =
     "match <a> <b> <games> [<every>]\n"
     "                               a against b, an even number of games in\n"
     "                               pairs with the same dice and the sides\n"
@@ -174,6 +177,10 @@ static const char HELP_TRAIN[] =
     "                               far after each <every> of them. Lines\n"
     "                               follow on how each side's wins ended\n"
     "set gnubg <path>               the gnubg program (default gnubg)\n"
+    "set match reference <net>|off  a checkpoint or puretd:<export> of the\n"
+    "                               match's rules whose luck of each roll\n"
+    "                               match takes out, for a luck-adjusted\n"
+    "                               ppg with a smaller se (default off)\n"
     "moves <id> <d1> <d2>           the legal plays of a roll\n"
     "quit | exit\n"
     "\n";
@@ -295,6 +302,7 @@ typedef struct {
     bool bearoff_requirement; /* a dependent net needs its database */
     BearoffTraining bearoff_training;
     char gnubg[1024];   /* the program match runs as gnubg */
+    char match_reference[1024]; /* its luck adjusts match, or "" */
 } Session;
 
 /* set gpu: off, the batches evaluated on it, or that and the learner. */
@@ -656,12 +664,17 @@ typedef struct {
 static void match_progress(const MatchResult *r, void *ctx) {
     const MatchProgress *p = ctx;
     double secs = now() - p->start;
+    char adjusted[64] = "";
+    if (r->adjusted)
+        snprintf(adjusted, sizeof adjusted, "  adjusted %+.4f  se %.4f",
+                 r->adjusted_ppg, r->adjusted_se);
     log_line(stdout, "match %s vs %s: %ld/%ld games  ppg %+.4f  se %.4f  "
-             "wins %.2f%%  %.1fs, %.0fs left",
+             "wins %.2f%%  %.1fs, %.0fs left%s",
              p->a, p->b, r->games, p->games,
              (double)r->points / (double)r->games, r->se,
              100.0 * (double)r->wins / (double)r->games, secs,
-             secs * (double)(p->games - r->games) / (double)r->games);
+             secs * (double)(p->games - r->games) / (double)r->games,
+             adjusted);
 }
 
 /* How a match's games ended, a line a side: games won by drops, singles,
@@ -685,6 +698,50 @@ static void match_ends(const char *path_a, const char *path_b,
     }
     log_line(stdout, "match %s vs %s: a's ppg from games with the cube "
              "turned %+.4f", path_a, path_b, (double)r->cubed_points / n);
+}
+
+/* The net of set match reference, for a match under rules, into *out:
+ * NULL there if it is off. A PureTD export stands in as net_puretd. */
+static const char *reference_load(const Session *s, Rules rules, Net **out) {
+    static char msg[1400];
+    const char *spec = s->match_reference;
+    *out = NULL;
+    if (spec[0] == '\0')
+        return NULL;
+    if (strncmp(spec, "puretd:", 7) == 0) {
+        PuretdNet *p = puretd_load(spec + 7, msg, sizeof msg);
+        if (p == NULL)
+            return msg;
+        char why[256];
+        *out = net_puretd(p, rules, why, sizeof why);
+        if (*out == NULL) {
+            puretd_free(p);
+            snprintf(msg, sizeof msg, "match reference %s: %s, and the match "
+                     "is %s", spec, why, rules_name(rules));
+            return msg;
+        }
+        return NULL;
+    }
+    uint64_t trained;
+    Net *n = net_load(spec, &trained);
+    if (n == NULL) {
+        snprintf(msg, sizeof msg, "cannot load %s: %s", spec,
+                 load_error(errno));
+        return msg;
+    }
+    if (n->rules != rules) {
+        snprintf(msg, sizeof msg, "match reference %s is %s, and the match "
+                 "is %s", spec, rules_name(n->rules), rules_name(rules));
+        net_free(n);
+        return msg;
+    }
+    const char *bad = requirement_met(s, n, spec);
+    if (bad != NULL) {
+        net_free(n);
+        return bad;
+    }
+    *out = n;
+    return NULL;
 }
 
 static const char *cmd_match(Session *s, const char *path_a,
@@ -730,12 +787,15 @@ static const char *cmd_match(Session *s, const char *path_a,
                              net[0] != NULL || net[1] != NULL
                                  ? "the nets' rules"
                                  : "the session's rules");
+    Net *ref = NULL;
+    if (err == NULL)
+        err = reference_load(s, rules, &ref);
     if (err == NULL) {
         double start = now();
         char why[512] = "";
         MatchProgress progress = {path_a, path_b, games, start};
         MatchResult r = match_engines(&en[0], &en[1], rules, games / 2,
-                                      s->seed, s->threads, s->bearoff,
+                                      s->seed, s->threads, s->bearoff, ref,
                                       &stopping, every / 2, match_progress,
                                       &progress, why, sizeof why);
         if (r.games == 0) {
@@ -751,7 +811,14 @@ static const char *cmd_match(Session *s, const char *path_a,
                  100.0 * (double)r.wins / (double)r.games, now() - start);
         if (r.games > 0)
             match_ends(path_a, path_b, &r);
+        if (r.games > 0 && r.adjusted)
+            /* Not "ppg ... se", which tools read from the line above. */
+            log_line(stdout, "match %s vs %s: luck by %s %+.4f  se %.4f, "
+                     "adjusted %+.4f  se %.4f", path_a, path_b,
+                     s->match_reference, r.luck, r.luck_se, r.adjusted_ppg,
+                     r.adjusted_se);
     }
+    net_free(ref);
     for (int k = 0; k < 2; k++) {
         net_free(net[k]);
         puretd_free(puretd[k]);
@@ -2164,6 +2231,11 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (value[0] == '\0' || strlen(value) >= sizeof s->gnubg)
             return "gnubg is the path of the gnubg program";
         snprintf(s->gnubg, sizeof s->gnubg, "%s", value);
+    } else if (strcmp(key, "match reference") == 0) {
+        if (value[0] == '\0' || strlen(value) >= sizeof s->match_reference)
+            return "match reference is a checkpoint, puretd:<export> or off";
+        snprintf(s->match_reference, sizeof s->match_reference, "%s",
+                 strcmp(value, "off") == 0 ? "" : value);
     } else if (strcmp(key, "bearoff requirement") == 0) {
         if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
             return "bearoff requirement is on or off";
@@ -2826,6 +2898,7 @@ static const char *run(Session *s, char *line) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
         fputs(HELP_TRAIN, stdout);
+        fputs(HELP_MATCH, stdout);
         fputs(HELP_BENCH, stdout);
         fputs(HELP_BEAROFF, stdout);
         return NULL;
@@ -3164,6 +3237,7 @@ int main(int argc, char **argv) {
         fputs(HELP, stdout);
         fputs(HELP_NET, stdout);
         fputs(HELP_TRAIN, stdout);
+        fputs(HELP_MATCH, stdout);
         fputs(HELP_BENCH, stdout);
         fputs(HELP_BEAROFF, stdout);
         goto done;

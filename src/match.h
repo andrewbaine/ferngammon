@@ -7,7 +7,16 @@
  * swapping between its two games. The dice then stay the same until the
  * plays differ, so luck cancels out to that extent. Pairs are spread
  * across threads, and every pair's dice come from the seed and its index
- * alone, so the result does not depend on the thread count. */
+ * alone, so the result does not depend on the thread count.
+ *
+ * With a reference net, the luck of the dice is also taken out, as
+ * PureTD's experiments/head_to_head/variance.py does with beta 1: each
+ * roll but the opening one is worth, to the player on roll, the
+ * reference's value of its best play less the mean of that over the 21
+ * rolls, times the cube. A game's luck is the sum from a's side, and its
+ * adjusted score its points less its luck. The luck has mean 0 whoever
+ * plays, so the adjusted figure estimates the same ppg with a smaller
+ * error, the better the reference values the positions. */
 #ifndef FERN_MATCH_H
 #define FERN_MATCH_H
 
@@ -32,6 +41,10 @@ typedef struct {
      * a's net points from games where the cube was turned. */
     long ends[2][MATCH_ENDS], end_points[2][MATCH_ENDS];
     long cubed_points;
+    /* With a reference: a's points per game less its luck, and a's luck
+     * per game, each with its standard error by pairs. */
+    bool adjusted;
+    double adjusted_ppg, adjusted_se, luck, luck_se;
 } MatchResult;
 
 /* A side of a match. */
@@ -74,15 +87,17 @@ MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
                             const Bearoff *bearoff, const StopFlag *stop);
 
 /* As match_play_stop, between any two engines. Nets use the bearoff
- * database; the other engines have their own or none. A side that cannot
+ * database; the other engines have their own or none. reference, if not
+ * NULL, is a net of rules, valued with the bearoff database as the sides
+ * are, whose luck terms give the adjusted figures. A side that cannot
  * start or fails mid-match, as gnubg can, returns games == 0 with errno
  * EIO and the reason in err. With report not NULL, it is called each time
  * another every pairs have finished, but not for the last of them, which
  * is the result. */
 MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
                           long pairs, uint64_t seed, int threads,
-                          const Bearoff *bearoff, const StopFlag *stop,
-                          long every, MatchReport *report, void *ctx,
+                          const Bearoff *bearoff, const Net *reference,
+                          const StopFlag *stop, long every, MatchReport *report, void *ctx,
                           char *err, size_t size);
 
 #endif

@@ -457,6 +457,26 @@ if printf 'match gnubg:8 pubeval 2\n' | $fern 2> "$dir/err26"; then echo "expect
 grep -q "^${ts}line 1: gnubg plies are 0..7, as in gnubg:2" "$dir/err26"
 if printf 'set gnubg %s/no-gnubg\nmatch gnubg pubeval 2\n' "$dir" | $fern 2> "$dir/err27"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: cannot run match: cannot start gnubg as $dir/no-gnubg" "$dir/err27"
+# A reference net takes the luck of the dice out: a line of its luck and
+# the adjusted ppg after the result, the same at any thread count, on
+# the progress lines too; a PureTD export may be the reference; off
+# turns it off. A reference of other rules is refused.
+printf 'set seed 2\nset threads 1\nset match reference %s/tes2/latest.net\nmatch %s/tes2/latest.net pubeval 8 4\n' "$dir" "$dir" | $fern > "$dir/vr1"
+printf 'set seed 2\nset threads 3\nset match reference %s/tes2/latest.net\nmatch %s/tes2/latest.net pubeval 8 4\n' "$dir" "$dir" | $fern > "$dir/vr3"
+grep -q "^${ts}match .* vs pubeval: 4/8 games  ppg [-+0-9.]*  se [0-9.]*  wins [0-9.]*%  [0-9.]*s, [0-9]*s left  adjusted [-+0-9.]*  se [0-9.]*$" "$dir/vr1"
+grep -q "^${ts}match .* vs pubeval: luck by $dir/tes2/latest.net [-+0-9.]*  se [0-9.]*, adjusted [-+0-9.]*  se [0-9.]*$" "$dir/vr1"
+grep 'luck by' "$dir/vr1" | sed 's/^[^ ]* //' > "$dir/vr1.luck"
+grep 'luck by' "$dir/vr3" | sed 's/^[^ ]* //' > "$dir/vr3.luck"
+test -s "$dir/vr1.luck" && cmp -s "$dir/vr1.luck" "$dir/vr3.luck"
+printf 'set seed 2\nset match reference puretd:%s/ptd.bin\nset match reference off\nmatch pubeval pubeval 2\n' "$dir" | $fern > "$dir/vr4"
+if grep -q 'luck by' "$dir/vr4"; then echo "expected no luck line"; exit 1; fi
+printf 'set seed 2\nset match reference puretd:%s/ptd.bin\nmatch pubeval pubeval 2\n' "$dir" | $fern | grep -q "^${ts}match pubeval vs pubeval: luck by puretd:$dir/ptd.bin +0.0000  se 0.0000, adjusted +0.0000  se 0.0000$"
+if printf 'set match reference %s/9.net\nmatch pubeval pubeval 2\n' "$run" | $fern 2> "$dir/err27b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: match reference $run/9.net is [a-z]*, and the match is cubeless$" "$dir/err27b"
+if printf 'set gammons off\nset match reference puretd:%s/ptd.bin\nmatch pubeval pubeval 2\n' "$dir" | $fern 2> "$dir/err27c"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 3: match reference puretd:$dir/ptd.bin: a PureTD cubeless net plays cubeless only, and the match is dmp$" "$dir/err27c"
+if printf 'set match reference %s/nothing.net\nmatch pubeval pubeval 2\n' "$dir" | $fern 2> "$dir/err27d"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: cannot load $dir/nothing.net" "$dir/err27d"
 # gnubg itself, where it is installed: against itself it breaks even.
 if command -v gnubg > /dev/null; then
     printf 'set seed 2\nset threads 2\nmatch gnubg gnubg 4\nmatch %s/tes2/latest.net gnubg 4\n' "$dir" | $fern > "$dir/gnubg"

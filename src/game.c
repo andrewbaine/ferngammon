@@ -74,6 +74,11 @@ int game_run(Game *g, Rng *r, const Player players[2], Expansion *e) {
 
 int game_run_stop(Game *g, Rng *r, const Player players[2], Expansion *e,
                   const StopFlag *stop) {
+    return game_run_watch(g, r, players, e, stop, NULL, NULL);
+}
+
+int game_run_watch(Game *g, Rng *r, const Player players[2], Expansion *e,
+                   const StopFlag *stop, GameWatch *watch, void *ctx) {
     while (!stop_requested(stop)) {
         int turn = g->state.turn;
         const Player *p = &players[turn], *opp = &players[!turn];
@@ -85,6 +90,8 @@ int game_run_stop(Game *g, Rng *r, const Player players[2], Expansion *e,
             game_double(g);
         }
 
+        if (watch != NULL)
+            watch(g, ctx);
         int roll = roll_index(g->dice[0], g->dice[1]);
         expand_roll(&g->state, roll, e);
 

@@ -17,13 +17,15 @@
 typedef struct {
     long pairs, wins, points;
     double sum, sq;
+    double adj_sum, adj_sq, luck_sum, luck_sq; /* with a reference */
     long ends[2][MATCH_ENDS], end_points[2][MATCH_ENDS], cubed_points;
 } Tally;
 
-/* One game's outcome: a's points, signed, how it ended, and whether the
- * cube was turned. */
+/* One game's outcome: a's points, signed, how it ended, whether the
+ * cube was turned, and a's luck by the reference. */
 typedef struct {
     int points;
+    double luck;
     signed char end;
     bool cubed;
 } Outcome;
@@ -35,6 +37,11 @@ static void tally_add(Tally *t, const Outcome game[2]) {
     t->points += pair;
     t->sum += pair;
     t->sq += (double)pair * pair;
+    double luck = game[0].luck + game[1].luck, adj = pair - luck;
+    t->adj_sum += adj;
+    t->adj_sq += adj * adj;
+    t->luck_sum += luck;
+    t->luck_sq += luck * luck;
     for (int i = 0; i < 2; i++) {
         const Outcome *o = &game[i];
         int by = o->points < 0;
@@ -45,16 +52,30 @@ static void tally_add(Tally *t, const Outcome game[2]) {
     }
 }
 
-static MatchResult tally_result(const Tally *t) {
+/* The standard error of a game's mean, from the sum and sum of squares
+ * of n pairs' totals. A pair is two games, so a game's mean has half the
+ * pair's. */
+static double pair_se(double sum, double sq, long pairs) {
+    if (pairs < 2)
+        return 0;
+    double n = (double)pairs, mean = sum / n;
+    double var = (sq - n * mean * mean) / (n - 1);
+    return sqrt(var > 0 ? var : 0) / sqrt(n) / 2;
+}
+
+static MatchResult tally_result(const Tally *t, bool adjusted) {
     MatchResult r = {.games = t->pairs * 2, .wins = t->wins,
                      .points = t->points, .cubed_points = t->cubed_points};
     memcpy(r.ends, t->ends, sizeof r.ends);
     memcpy(r.end_points, t->end_points, sizeof r.end_points);
-    if (t->pairs > 1) {
-        double n = (double)t->pairs, mean = t->sum / n;
-        double var = (t->sq - n * mean * mean) / (n - 1);
-        /* A pair is two games, so a game's mean has half the pair's. */
-        r.se = sqrt(var > 0 ? var : 0) / sqrt(n) / 2;
+    r.se = pair_se(t->sum, t->sq, t->pairs);
+    if (adjusted && t->pairs > 0) {
+        double games = (double)r.games;
+        r.adjusted = true;
+        r.adjusted_ppg = t->adj_sum / games;
+        r.adjusted_se = pair_se(t->adj_sum, t->adj_sq, t->pairs);
+        r.luck = t->luck_sum / games;
+        r.luck_se = pair_se(t->luck_sum, t->luck_sq, t->pairs);
     }
     return r;
 }
@@ -62,6 +83,7 @@ static MatchResult tally_result(const Tally *t) {
 typedef struct {
     const Engine *engine[2]; /* a, b */
     const Bearoff *bearoff;
+    const Net *reference; /* or NULL */
     Rules rules;
     long pairs;
     uint64_t seed;
@@ -102,7 +124,7 @@ static void match_finished(Match *m, long k) {
     tally_add(&m->so_far, &m->games[2 * k]);
     if (m->so_far.pairs % m->every == 0 && m->so_far.pairs < m->pairs &&
         !atomic_load(&m->failed)) {
-        MatchResult r = tally_result(&m->so_far);
+        MatchResult r = tally_result(&m->so_far, m->reference != NULL);
         m->report(&r, m->ctx);
     }
     pthread_mutex_unlock(&m->lock);
@@ -157,12 +179,51 @@ static void side_stop(Side *s) {
     puretd_player_free(s->puretd);
 }
 
+/* One thread's luck of a game by the reference, from a's side. */
+typedef struct {
+    const Net *net;
+    const Bearoff *bearoff;
+    Expansion *e;
+    float *values; /* [PLAYS_MAX] */
+    int side;      /* a's seat in this game */
+    double luck;
+} Luck;
+
+/* The luck of the roll about to be played: the reference's value of its
+ * best play less the mean of that over the 21 rolls, times the cube, as
+ * PureTD's bgc_play_game_vr has it. The opening roll is not counted: it
+ * is never a double, so it has another mean, and PureTD leaves it out. */
+static void luck_watch(const Game *g, void *ctx) {
+    Luck *l = ctx;
+    if (g->plies == 0)
+        return;
+    expand(&g->state, l->e);
+    net_values_exact(l->net, l->bearoff, l->e->states, l->e->nstates,
+                     l->values);
+    float mean = net_backup(l->e, l->values);
+    int roll = roll_index(g->dice[0], g->dice[1]);
+    int best = net_best_play(l->e, l->values, roll);
+    float top = -l->values[roll_state_index(l->e, roll, best)];
+    double luck = ((double)top - (double)mean) *
+                  (double)(1 << g->state.cube_turns);
+    l->luck += g->state.turn == l->side ? luck : -luck;
+}
+
 static void *match_worker(void *arg) {
     Match *m = arg;
     Side sides[2] = {{0}};
     bool ok = side_start(m, m->engine[0], &sides[0]);
     ok = ok && side_start(m, m->engine[1], &sides[1]);
     Expansion *e = expansion_new();
+    Luck luck = {.net = m->reference, .bearoff = m->bearoff};
+    if (m->reference != NULL) {
+        luck.e = expansion_new();
+        luck.values = malloc(PLAYS_MAX * sizeof *luck.values);
+        if (luck.values == NULL) {
+            match_fail(m, "cannot allocate the reference's values");
+            ok = false;
+        }
+    }
 
     while (ok && !stop_requested(m->stop) && !atomic_load(&m->failed)) {
         long k = atomic_fetch_add(&m->next, 1);
@@ -175,7 +236,11 @@ static void *match_worker(void *arg) {
             Rng rng = rng_seed(m->seed + 0x9e3779b97f4a7c15ULL * (uint64_t)k);
             Game g;
             game_new(&g, &rng, m->rules);
-            int p = game_run_stop(&g, &rng, players, e, m->stop);
+            luck.side = side;
+            luck.luck = 0;
+            int p = game_run_watch(&g, &rng, players, e, m->stop,
+                                   m->reference != NULL ? luck_watch : NULL,
+                                   &luck);
             const char *why = side_error(&sides[0]);
             why = why != NULL ? why : side_error(&sides[1]);
             if (why != NULL) {
@@ -188,6 +253,7 @@ static void *match_worker(void *arg) {
             int kind = state_win_value(&g.state);
             m->games[2 * k + side] = (Outcome){
                 .points = g.winner == side ? p : -p,
+                .luck = luck.luck,
                 .end = (signed char)(kind == 0 ? MATCH_DROP : kind),
                 .cubed = g.state.cube_turns > 0};
             if (side == 1 && m->report != NULL)
@@ -195,6 +261,9 @@ static void *match_worker(void *arg) {
         }
     }
     expansion_free(e);
+    if (luck.e != NULL)
+        expansion_free(luck.e);
+    free(luck.values);
     side_stop(&sides[0]);
     side_stop(&sides[1]);
     return NULL;
@@ -220,14 +289,15 @@ MatchResult match_play_stop(const Net *a, const Net *b, Rules rules,
     Engine ea = {.kind = ENGINE_NET, .net = a};
     Engine eb = {.kind = ENGINE_NET, .net = b};
     return match_engines(&ea, &eb, rules, pairs, seed, threads, bearoff,
-                         stop, 0, NULL, NULL, NULL, 0);
+                         NULL, stop, 0, NULL, NULL, NULL, 0);
 }
 
 MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
                           long pairs, uint64_t seed, int threads,
-                          const Bearoff *bearoff, const StopFlag *stop,
-                          long every, MatchReport *report, void *ctx,
-                          char *err, size_t size) {
+                          const Bearoff *bearoff, const Net *reference,
+                          const StopFlag *stop, long every,
+                          MatchReport *report, void *ctx, char *err,
+                          size_t size) {
     if (stop_requested(stop)) {
         errno = EINTR;
         return (MatchResult){0};
@@ -236,7 +306,8 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
         errno = EINVAL;
         return (MatchResult){0};
     }
-    Match m = {.engine = {a, b}, .bearoff = bearoff, .rules = rules,
+    Match m = {.engine = {a, b}, .bearoff = bearoff,
+               .reference = reference, .rules = rules,
                .pairs = pairs, .seed = seed, .stop = stop, .err = err,
                .err_size = size, .every = every,
                .report = every > 0 ? report : NULL, .ctx = ctx};
@@ -277,7 +348,7 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
     Tally t = {0};
     for (long k = 0; k < pairs; k++)
         tally_add(&t, &m.games[2 * k]);
-    MatchResult r = tally_result(&t);
+    MatchResult r = tally_result(&t, reference != NULL);
     free(m.games);
     return r;
 }

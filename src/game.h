@@ -78,4 +78,12 @@ int game_run(Game *g, Rng *r, const Player players[2], Expansion *e);
 int game_run_stop(Game *g, Rng *r, const Player players[2], Expansion *e,
                   const StopFlag *stop);
 
+/* Called before each roll is played, with the cube settled for the turn
+ * and g->dice the roll; g->plies is 0 on the opening roll. */
+typedef void GameWatch(const Game *g, void *ctx);
+
+/* As game_run_stop, calling watch (which may be NULL) before each roll. */
+int game_run_watch(Game *g, Rng *r, const Player players[2], Expansion *e,
+                   const StopFlag *stop, GameWatch *watch, void *ctx);
+
 #endif
