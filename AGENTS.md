@@ -116,6 +116,12 @@ up to date when you add, remove or rename one.
 
 ## Benchmarking
 
+- **Measure, and say how.** Every claim of speed or strength comes with
+  its error, its conditions and what makes it again (README
+  "Measuring"). Speed: `bench` at least three times on an idle machine,
+  median and spread, before and after in one sitting. Strength: the
+  paired score, at least two errors, over checkpoints and seeds, on
+  every benchmark of the rules, PureTD's included once they exist.
 - **The key metric is the net's loss at 0-ply.** Always score a model at
   `set score ply 0` (the default) and report that number first, whatever
   it was trained with. A 1-ply or 2-ply score may go beside it as another

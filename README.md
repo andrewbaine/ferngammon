@@ -9,6 +9,12 @@ default), double match point (no cube, gammons off), money play with the
 Jacoby rule (gammons count only once the cube is turned), or cubeful with
 gammons always counting. There are no beavers.
 
+**Measure first.** Every change to fern is kept or dropped on a number:
+how fast it trains and plays, or how well its nets decide. A number
+without its error, its conditions and a way to make it again is not a
+measurement, and a claim without one is not a result. "Measuring" below
+says how each is taken and when a difference is real.
+
     make            # build/fern
     make test       # tests, including a scripted training job
     make asan       # tests under ASan and UBSan
@@ -256,6 +262,84 @@ every model is benchmarked there first. Deeper scores may be shown beside
 it, but not instead of it, since search hides a weak net. 0-ply means one
 thing for every decision: look at the positions each choice leads to, as
 the net values them, and take the best. The cube is no exception.
+
+## Measuring
+
+fern is built by experiment: a change of code, recipe or shape is worth
+what it measurably buys. Two things are measured, speed and strength, and
+both must be reliable (the same experiment gives the same number, within
+a known error) and predictable (the error is known before the result, so
+the size of a run can be chosen to resolve the difference sought).
+Everything fern does is deterministic for a seed at any thread count, so
+any number can be made again exactly but for the clock.
+
+**Speed.** `bench <threads> [plies]` trains from random weights for a
+fixed number of plies under the session's settings and logs plies a
+second and where the time went. The work is the same every time, so only
+the clock varies, and how much depends on the machine:
+
+- One thread repeats closely: five runs of 256,256 Bellman on this
+  laptop (i9-9880H) gave 1,099 to 1,107 plies/s, +/- 0.4%. Many threads
+  on a shared machine do not: the same at 8 threads, with a load of 3,
+  gave 4,143 to 4,953, +/- 9%. Time on an idle machine, or on a VM of
+  one's own (`tools/sky/bench.sh`, `tools/sky/gpu-learn-rate.yaml`).
+- Run each figure at least three times and give the median and the
+  spread. Compare before and after on the same machine in the same
+  sitting, alternating them, never against a figure from another day or
+  another VM. The first run on a fresh VM can be low (the GPU table's
+  warm-up).
+- Give the conditions with the figure: the CPU or GPU, threads, shape,
+  backup, cube, slots, `gpu`, and the commit. The build is part of them:
+  `-march=native`, `NET_LANES`, and `FPFLAGS`, without which gcc runs
+  the net at half speed. Rollouts record their build in `build-cc`.
+- A speed-up must change no result: training, sampling and rollouts give
+  the same bits as before, or the change says why not (`make test`).
+
+Speed matters to strength because runs are compared at equal training
+hours (`timeline.tsv`), not equal games: a faster trainer is a stronger
+recipe if it learns as much a game.
+
+**Strength.** The key measure is a net's loss at 0-ply on a rollout
+benchmark of its rules, by `score` ("Benchmarks"): the equity it gives
+up a decision against the rollout's best choice. 0-ply first, always;
+search hides a weak net. A benchmark is only as fair as who made it:
+its decisions come from one engine's self-play and its equities from
+that engine's rollouts, so it favours that engine and its line of
+training. So there are three kinds of judge, each stronger than the
+last:
+
+- the best benchmark of the rules, rolled out by fern's best net, which
+  grades its own net and line up to 0.0005 high;
+- fern's older benchmarks, from other lines of training;
+- other engines' benchmarks: positions from PureTD's self-play rolled
+  out by PureTD's 4-layer net of the rules (fg-7xk.5), and from gnubg's
+  rolled out by gnubg (fg-7xk.2). These lean away from fern, so a lead
+  there is a lead.
+
+The error is known in advance. A net's loss on a benchmark of about
+2,000 decisions has a standard error of 0.0002 to 0.0010; two nets
+compared by `score <bench> <a> <b>` on the same decisions, a paired
+error of 0.0002 to 0.0006. Training adds its own noise: checkpoints of
+one run 25k games apart differ by more than the paired error, and twin
+runs of another seed by up to 0.0005. So a difference is real when:
+
+- it is paired, on the same benchmark, at 0-ply;
+- it is at least two paired errors;
+- it holds over several checkpoints (`tools/sky/score-hours.sh -k`) and
+  over seeds;
+- it has the same sign on every benchmark of the rules, the independent
+  ones included.
+
+In play, `match` gives points a game on paired dice. It is a game
+result, beside the loss and never in place of it: 40,000 games resolve
+about 0.013 points a game under money and 0.005 at dmp ("Against gnubg
+and PureTD").
+
+**Records.** Write down with every figure what makes it again: the
+commit, the command or job, the seed, the nets by key and hash, and the
+benchmark by name. A benchmark names its net by hash and its build in
+its header, and its `.games` file gives errors over whole games; keep
+both beside it in `s3://fern-runs/rollouts/`.
 
 ## Building
 
@@ -782,6 +866,16 @@ judge a candidate first on the best benchmark of its rules, and put an
 older benchmark from another line beside it. When a net becomes the best
 of its rules, roll out a benchmark from it, and it becomes the best
 benchmark; the older ones stay as independent judges and as a record.
+
+**PureTD's benchmarks** (fg-7xk.5, `jobs/sky/puretd-bench.sh`) are the
+first not of fern's making: for each rules, 2,000 hard decisions from
+the self-play of PureTD's strongest net, its 512,512,256,256 of the
+rules (`cubeful-4l` for jacoby and cubeful, `prob5-4l` for cubeless,
+`dmp-4l`), sampled at 2-ply and rolled out by the same net under the
+settings below, loaded as `puretd:<export>`. They go to
+`s3://fern-runs/rollouts/puretd-<rules>/`. Once they are in, fern's
+nets, PureTD's and gnubg at 0, 1 and 2-ply are scored on them, and a
+fern net is judged ahead of PureTD only if it is ahead there too.
 
 A net is measured by `score` on a rollout benchmark (`docs/rollouts.md`):
 a file of hard decisions, each with every candidate's equity rolled out.
