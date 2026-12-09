@@ -21,15 +21,19 @@
 # rest wait their turn.
 #
 #   sh jobs/sky/puretd-bench.sh sample     # the four samples
-#   sh jobs/sky/puretd-bench.sh rollout    # once each sample is done
+#   sh jobs/sky/puretd-bench.sh rollout cubeless   # once its sample is done
 #
 # Then, per run: aws s3 sync s3://fern-runs/rollouts/<run>/ ../runs/<run>/,
 # merge, and score gnubg 0/1/2-ply, PureTD and fern's nets on it.
 set -eu
 P=../runs/puretd
-what=${1:?usage: puretd-bench.sh sample|rollout}
+what=${1:?usage: puretd-bench.sh sample|rollout [rules ...]}
+shift
 for r in jacoby:cubeful-4l:3710 cubeful:cubeful-4l:3720 cubeless:prob5-4l:3730 dmp:dmp-4l:3740; do
     rules=${r%%:*} rest=${r#*:}
+    if [ $# -gt 0 ]; then
+        case " $* " in *" $rules "*) ;; *) continue ;; esac
+    fi
     net=$P/${rest%%:*}.bin seed=${r##*:}
     run=puretd-$rules
     s=$(mktemp -d)
