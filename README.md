@@ -1344,6 +1344,14 @@ of PureTD's lead in checker play where neither missed: -0.0009 to
 +0.0001 a move, where its parent `optsplit2/gadam-s1` trailed by 0.0010
 to 0.0014;
 whether depth does the same for money and cubeless is fg-t36.3.
+It is not that fern's values are off in gammonish positions: on
+`bench-cl512`'s 2,024 positions after each move record's best play,
+`cl-s1`'s 0-ply equity is as close to the benchmark's rollout as
+PureTD `prob5-4l`'s (rms 0.027 to 0.031, mean +0.005 to +0.004), and
+against 200 games played out from each it is as close at every share of
+gammons; PureTD's five probabilities are also on the mark, within 0.001
+of the frequencies played out. So the cubeless gap is in which plays the
+values pick, not in their level (fg-f61).
 
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
 `cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
