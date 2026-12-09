@@ -134,9 +134,7 @@ changed.
 Every bead gets a branch of its own, named after its id, made from main
 inside your worktree. Switch only from a clean tree whose branch has
 landed or is left for later. Commit on the bead's branch, each commit
-passing `make test`, and put the bead's id in the commit messages. The
-`commit-msg` hook refuses a commit whose message names no bead in
-progress under your worktree's actor.
+passing `make test`, and put the bead's id in the commit messages.
 
 You land your own work. Merges to main are fast-forward only, so main's
 history is a straight line of commits that each passed `make test`. Land
