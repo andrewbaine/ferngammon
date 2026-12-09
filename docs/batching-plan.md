@@ -445,6 +445,47 @@ What they say:
   worth a half to a third of independent ones, so lockstep games are the
   right way to batch. Under the cube the effect is near 1.5 for cube0.
 
+**At batch 1024 on the GPU: is Bellman needed? Is sextet?** (fg-v6e,
+step 1, 2026-12-09.) `noise 200000`, seed 11, on the best net of each
+rules, all trained by the GPU recipe (adam, batch 1024, sextet), so late
+in a run. Noise scale `tr Σ / |G|²` of the whole net:
+
+| net | Bellman | sextet | sampled | sextet / Bellman | sampled / Bellman |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `gpurules/dmp-s1`, 512,512 | 1,721 | 8,525 | 154,700 | 5.0 | 90 |
+| `gpurules/cl-s1`, 512,512 | 549 | 2,387 | 41,760 | 4.3 | 76 |
+| `optsplit2/gadam-s1`, 512,512 cubeful | 3,171 | 12,470 | 196,100 | 3.9 | 62 |
+| `deep3` dlo-s1, 512,512,512 cubeful | 472 | 2,600 | 44,630 | 5.5 | 95 |
+| `gpurules/mgadam-s2`, 512,512 jacoby | 1,544 | 6,628 | 108,500 | 4.3 | 70 |
+
+The ratios are larger than the 256,256 nets' above (sextet 2.3, sampled
+30): these nets are further on, and their mean gradient smaller.
+
+In the critical-batch model, the time to a given loss at batch B is
+about the cost of a ply times `1 + B_noise / B`. At B = 1024:
+
+- **Sampled against Bellman.** The GPU's cost ratio is 9.2 (215,000
+  against 23,300 plies/s, "The GPU" in README.md). Sampled needs 27 to
+  57 times as many plies here, so it reaches the same loss 3 to 6 times
+  slower than Bellman. The batch does not cover sampled's dice noise: it
+  would break even only at B of 4,500 to 20,000.
+- **Sextet against Bellman.** Sextet needs 2.2 to 3.5 times Bellman's
+  plies at B = 1024, the most at dmp. Its cost ratio on the GPU is not measured
+  (README's table has no `gpu learn` figure for it); by evaluations it
+  is about 3.5 (6 rolls to 21). At 3.5 sextet and Bellman cost about the
+  same, sextet 0.6 to 1.0 of Bellman's time; at 2, Bellman is 1.1 to 1.7
+  times faster. Sextet's break-even batch at 3.5 is 190 to 1,000, so at
+  1024 they are level.
+
+So the prediction is that at batch 1024 late in a run, **Bellman is
+needed over sampled** (3 to 6 times), and **sextet is about as good as
+Bellman**, the choice resting on sextet's GPU plies/s, which is the
+first thing to measure (`bench` with `set backup sextet`, `gpu learn`,
+on an L4). Early in a run, when the noise scale is 16 to 500 (the table
+above), sampled at 1024 is already past its critical batch and is the
+cheapest. This is the model's answer, not an experiment's; step 2 of
+fg-v6e, paired arms at equal hours, would check it.
+
 ### Phase 1: lockstep engine (CPU, reference)
 
 - **Changes:**
