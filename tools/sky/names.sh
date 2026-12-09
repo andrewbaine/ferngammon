@@ -11,7 +11,7 @@
 #           in jobs/runs.tsv says what the arm is
 #   parent  the run it starts from, its id and seed (qocrihs1), or root
 #   op      d (deepened: a layer added before the output, as wide as the
-#           last), w (widened), c (continued, the shape kept, the rules
+#           last or narrower), w (widened), c (continued, the shape kept, the rules
 #           perhaps changed) or n (new, from random weights)
 #   shape   one hex digit a hidden layer, its width's log 2: 77 is
 #           128,128, 99 512,512, 999 512,512,512, AA 1024,1024; a width

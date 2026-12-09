@@ -49,7 +49,7 @@
 # cbf-dkpbla-qocrihs1-d999-x-s1 (tools/sky/names.sh says each part).
 # ARM_PARENT gives its parent, an id and seed or root, and ARM_FROM_NET
 # the parent's net; GROW is at most one deepen, after the last hidden
-# layer, or one widen. The id's row in jobs/runs.tsv must be there and
+# layer (deepen=2, or deepen=2=256 for a narrower one), or one widen. The id's row in jobs/runs.tsv must be there and
 # agree with the name, the rules and the shape, and its parent's too, or
 # nothing is launched.
 #
@@ -165,8 +165,10 @@ echo "$RUNS" | { while read -r name seed phases; do
             esac
             nl=$(echo "$ph" | tr ',' ' ' | wc -w | tr -d ' ')
             case $op in
-            d) [ "$grow" = "deepen=$nl" ] ||
-                   fail "d deepens after the last hidden layer: deepen=$nl" ;;
+            d) case $grow in
+               "deepen=$nl" | "deepen=$nl="[1-9]*) ;;
+               *) fail "d deepens after the last hidden layer: deepen=$nl" ;;
+               esac ;;
             c) [ "$hidden" = "$ph" ] || fail "c keeps $parent's shape, $ph" ;;
             esac
         fi

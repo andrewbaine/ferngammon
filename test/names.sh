@@ -20,6 +20,8 @@ is "backup at 0-ply" "$(backup_code 'bellman:50' 0)" b
 is "op root" "$(op_code root '')" n
 is "op continue" "$(op_code qocrihs1 '')" c
 is "op deepen" "$(op_code qocrihs1 deepen=2)" d
+is "op deepen narrower" "$(op_code qocrihs1 deepen=2=256)" d
+is "shape 512,512,256" "$(width_code 512,512,256)" 998
 is "op widen" "$(op_code qocrihs1 widen=512,512)" w
 op_code qocrihs1 'widen=512+deepen=1' > /dev/null 2>&1 &&
     { echo "names: deepen and widen together were taken"; fail=1; }
@@ -70,6 +72,10 @@ echo "$out" | grep -q 'launching deep3/cbf-dkpbla-qocrihs1-d999-x-s1:' ||
     { echo "names: deepened arm misnamed: $out"; fail=1; }
 echo "$out" | grep -q 'launching deep3/cbf-zfjgzs-qocrihs1-c99-x-s1:' ||
     { echo "names: continued arm misnamed: $out"; fail=1; }
+out=$(exp deepen=2=512)
+echo "$out" | grep -q 'launching deep3/cbf-dkpbla-qocrihs1-d999-x-s1:.* by deepen=2=512' ||
+    { echo "names: deepen with a width refused: $out"; fail=1; }
+out=$(exp deepen=1=256) && { echo "names: deepen=1=256 of 2 layers was taken"; fail=1; }
 out=$(exp deepen=1) && { echo "names: deepen=1 of 2 layers was taken"; fail=1; }
 echo "$out" | grep -q 'd deepens after the last hidden layer: deepen=2' ||
     { echo "names: wrong message for deepen=1: $out"; fail=1; }

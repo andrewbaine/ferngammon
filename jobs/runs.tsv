@@ -21,3 +21,7 @@ dkpbla	deep3	cbf-dkpbla-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepen
 gcfzth	deep3	cbf-gcfzth-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepened, alpha 5e-5
 oynmfy	deep3	cbf-oynmfy-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepened, alpha 2e-4
 vaczhi	deep3	cbf-vaczhi-qocrihs1-d999-x	cbf	512,512,512	qocrihs1	gadam-s1 deepened, alpha 1e-4, warmup 2M games
+oscnlr	deep256	cbf-oscnlr-qocrihs1-d998-x	cbf	512,512,256	qocrihs1	gadam-s1 deepened to PureTD's 3-layer shape by deepen 2 256, alpha 5e-5
+zijkoi	deep256	jac-zijkoi-tgxspds2-d998-x	jac	512,512,256	tgxspds2	mgadam-s2 deepened to PureTD's 3-layer shape by deepen 2 256, alpha 5e-5
+rqqydw	deep256	cbl-rqqydw-afulmis1-d998-x	cbl	512,512,256	afulmis1	cl-s1 deepened to PureTD's 3-layer shape by deepen 2 256, alpha 5e-5
+wgrofl	deep256	dmp-wgrofl-velcfxs1-d998-x	dmp	512,512,256	velcfxs1	dmp-s1 deepened to PureTD's 3-layer shape by deepen 2 256, alpha 5e-5
