@@ -1056,31 +1056,87 @@ by its key, as in "Benchmarks":
   found the reverse with the much stronger `optsplit2/gadam-s1` as the
   cubeful start.
 
-**Against gnubg.** gnubg 1.07, scored the same way on the same decisions
-(`tools/gnubg/`, `docs/rollouts.md`), all decisions (the doubles alone
-in brackets):
+**Against gnubg and PureTD.** Every benchmark has gnubg 1.07 at 0, 1
+and 2-ply scored on it by `tools/gnubg/`, and PureTD's published nets
+(`best_models/`) by `score <bench> puretd:<export> <net>`, each as it
+plays, the same way and on the same decisions as fern's nets. PureTD
+decides at 0-ply. All decisions, the doubles alone in brackets; gnubg's
+choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 
-| gnubg | bench-ref | bench-cube0 | bench-c3m |
-| ----- | --------- | ----------- | --------- |
-| 0-ply | 0.0088 (0.0051) | 0.0087 (0.0075) | 0.0077 (0.0084) |
-| 1-ply | 0.0064 (0.0033) | 0.0059 (0.0057) | 0.0059 (0.0080) |
-| 2-ply | 0.0048 (0.0020) | 0.0038 (0.0026) | 0.0035 (0.0023) |
+| cubeful | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
+| ------- | ----------- | --------- | ----------- | --------- |
+| `optsplit2/gadam-s1/run/35879906.net`, fern's best | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
+| PureTD `cubeful_money_512_512_256_256` | 0.0043 (0.0073) | 0.0062 (0.0034) | 0.0056 (0.0047) | 0.0052 (0.0047) |
+| PureTD `cubeful_money_512_512_256` | 0.0049 (0.0083) | 0.0079 (0.0037) | 0.0070 (0.0099) | 0.0058 (0.0072) |
+| gnubg 0-ply | 0.0068 (0.0094) | 0.0088 (0.0051) | 0.0087 (0.0075) | 0.0077 (0.0084) |
+| gnubg 1-ply | 0.0043 (0.0071) | 0.0064 (0.0033) | 0.0059 (0.0057) | 0.0059 (0.0080) |
+| gnubg 2-ply | 0.0023 (0.0030) | 0.0048 (0.0020) | 0.0038 (0.0026) | 0.0035 (0.0023) |
 
-`optsplit2/gadam-s1/run/35879906.net` at 0-ply (0.0069, 0.0059, 0.0062)
-is ahead of gnubg's 0-ply on all three, by 0.0015 to 0.0028 by the
-losses alone, and level with gnubg's 1-ply on `bench-cube0`. Its doubles
-are better than gnubg 0-ply's on all three and than its 1-ply's on two.
+| money | bench-mgadam | bench-money | bench-mc0 |
+| ----- | ------------ | ----------- | --------- |
+| `gpurules/mgadam-s2/run/26640000.net`, fern's best | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
+| PureTD `cubeful_money_512_512_256_256` | 0.0022 (0.0010) | 0.0076 (0.0037) | 0.0038 (0.0010) |
+| PureTD `cubeful_money_512_512_256` | 0.0037 (0.0015) | 0.0081 (0.0040) | 0.0057 (0.0015) |
+| gnubg 0-ply | 0.0073 (0.0126) | 0.0110 (0.0049) | 0.0083 (0.0126) |
+| gnubg 1-ply | 0.0052 (0.0123) | 0.0086 (0.0049) | 0.0070 (0.0162) |
+| gnubg 2-ply | 0.0023 (0.0019) | 0.0067 (0.0033) | 0.0033 (0.0013) |
+
+| cubeless | bench-cl512 | bench-cl256 |
+| -------- | ----------- | ----------- |
+| `gpurules/cl-s1/run/29350937.net`, fern's best | 0.0030 | 0.0032 |
+| PureTD `cubeless_prob5_512_512_256_256` | 0.0015 | 0.0025 |
+| PureTD `cubeless_money_512_512_256_256` | 0.0019 | 0.0029 |
+| PureTD `cubeless_money_512_512_256` | 0.0025 | 0.0033 |
+| gnubg 0-ply | 0.0040 | 0.0048 |
+| gnubg 1-ply | 0.0026 | 0.0031 |
+| gnubg 2-ply | 0.0011 | 0.0017 |
+
+| dmp | bench-dmp512 | bench-dmp256 |
+| --- | ------------ | ------------ |
+| `gpurules/dmp-s1/run/27070609.net`, fern's best | 0.0021 | 0.0030 |
+| PureTD `dmp_512_512_256_256` | 0.0019 | 0.0031 |
+| PureTD `dmp_512_512_256` | 0.0028 | 0.0035 |
+| gnubg 0-ply | 0.0037 | 0.0043 |
+| gnubg 1-ply | 0.0020 | 0.0031 |
+| gnubg 2-ply | 0.0012 | 0.0020 |
+
+At 0-ply, PureTD's 4-layer nets are fern's equal or better on every
+benchmark, though every one was made by a fern net. Paired decision by
+decision with fern's best net, its 4-layer net less fern's is:
+
+- cubeful: +0.0002 +/- 0.0010 on `bench-gadam`, -0.0008 +/- 0.0005 on
+  `bench-ref`, -0.0003 +/- 0.0005 on `bench-cube0` and -0.0010 +/-
+  0.0005 on `bench-c3m`. The gain is in checker play; its doubles are
+  level, but for `bench-gadam`, where they lose 0.0045 +/- 0.0044 more.
+- money: -0.0018 +/- 0.0003 on `bench-mgadam`, -0.0012 +/- 0.0006 on
+  `bench-money` and -0.0018 +/- 0.0004 on `bench-mc0`: 14 to 45% less.
+  Most of it is checker play; its doubles and takes are ahead too, but
+  within two errors.
+- cubeless: -0.0015 +/- 0.0002 on `bench-cl512` and -0.0007 +/- 0.0003
+  on `bench-cl256` for its prob5 net, and -0.0011 and -0.0003 (+/-
+  0.0002) for its equity net.
+- dmp: -0.0002 +/- 0.0001 on `bench-dmp512` and +0.0001 +/- 0.0002 on
+  `bench-dmp256`, level.
+
+PureTD's 3-layer nets are behind its 4-layer ones everywhere. Against
+fern's best they are behind on cubeful but for `bench-c3m`, and on dmp;
+level on money; and on cubeless ahead on `bench-cl512` (-0.0005 +/-
+0.0002) and level on `bench-cl256`. gnubg at 0-ply is behind fern's best
+on every benchmark, by 0.0010 to 0.0033 by the losses alone, and its
+doubles are worse on every benchmark with a cube. gnubg at 1-ply is
+about level with fern's best at 0-ply, but behind on `bench-mgadam` and
+`bench-mc0`; at 2-ply it is ahead on every benchmark. The benchmarks are
+fern's own self-play rolled out by fern, so the comparison leans fern's
+way, which makes PureTD's lead the more telling.
 
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
 `cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
 0.0007 over all decisions: level on moves (-0.0000 +/- 0.0007), and
 ahead on doubles (-0.0031 +/- 0.0025) and takes (-0.0068 +/- 0.0048). On
 `bench-ref` gnubg is ahead of `reference/cubeful256-5500000.net`, the
-benchmark's own, by -0.0031 +/- 0.0008, nearly all of it doubles. The
-benchmarks are fern's own self-play rolled out by fern, so the
-comparison leans fern's way. On the fernbm 1 `bench256` files,
-which `score` refuses but whose moves still stand, gnubg at 2-ply loses
-0.0015 on cubeless and 0.0021 on dmp.
+benchmark's own, by -0.0031 +/- 0.0008, nearly all of it doubles. On
+the fernbm 1 `bench256` files, which `score` refuses but whose moves
+still stand, gnubg at 2-ply loses 0.0015 on cubeless and 0.0021 on dmp.
 
 The other `reference/` nets in the bucket are copies of money256's
 first two stages: `dmp256-5600000.net` of `money256/c2/dmp/5600000.net`
