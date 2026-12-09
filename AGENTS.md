@@ -7,10 +7,25 @@ state layout, the cube maths, the net and the checkpoint format.
 
 ## Your worktree
 
-You work in a git worktree of your own, on its own branch, beside the
-others in `ferngammon/`, and `main/` is the worktree of main. Commit on
-your branch, each commit passing `make test`. Never edit or commit in
-`main/`: a pre-commit hook refuses commits on main.
+You are started in a git worktree of your own, beside the others in
+`ferngammon/`, and `main/` is the worktree of main. The worktree is the
+session's: aoe makes it before you start and removes it after. Never add,
+move or remove a worktree, and never edit, build or commit in another
+one, `main/` included: a pre-commit hook refuses commits on main. Keep
+searches inside your own worktree; `..` holds other branches and the runs.
+
+Each issue gets a branch of its own, named after it, made from main
+inside your worktree. Work on one issue at a time: claim it, branch,
+land, close, and only then take the next.
+
+    bd update fg-xxx --claim
+    git switch -c fg-xxx main         # git switch fg-xxx to resume one
+    ...                               # commit, land (below)
+    bd close fg-xxx --reason "landed in <commit>"
+
+A small fix with no issue gets a short branch named for what it does.
+Switch only from a clean tree whose branch has landed or is left for
+later. Commit on the issue's branch, each commit passing `make test`.
 
 You land your own work. Merges to main are fast-forward only, so main's
 history is a straight line of commits that each passed `make test`. Land
@@ -24,8 +39,17 @@ main:
     git -C ../main merge --ff-only <branch>
 
 If the merge fails, main has moved on: rebase again and retry. Never use
-`--no-ff` or a plain merge that would make a merge commit. Once landed,
-your branch equals main; keep committing on it and land again later.
+`--no-ff` or a plain merge that would make a merge commit. Once the
+issue's work has all landed, close it and delete its branch
+(`git branch -d fg-xxx`, which refuses a branch that has not landed;
+do not force it).
+
+If you stop before an issue is done, leave it where the next agent can
+find it: commit what you have on its branch (it need not land), record
+what is done and what is left with `bd update fg-xxx --append-notes`,
+and `bd unclaim fg-xxx` if you are giving it up. The branch name is the
+issue id, so whoever takes it next resumes with `git switch fg-xxx` in
+their own worktree.
 
 ## Runs
 
@@ -55,10 +79,10 @@ the start of a session for the full command reference.
 - Priorities are 0 to 4 (0 critical, 4 backlog). Types are `bug`,
   `feature`, `task`, `epic` and `chore`.
 - Make an issue before writing code for anything beyond a small fix, and
-  name the branch after it where that reads well. Put the issue id in the
-  commit message that closes it.
+  name its branch after its id, as "Your worktree" above says. Put the
+  issue id in the commit message that closes it.
 - File what you find but will not fix now as a new issue, rather than a
-  comment in the code.
+  comment in the code or more commits on the branch you are on.
 - Do not install bd's git hooks (`bd hooks install`): they would replace
   `tools/hooks/pre-commit`, and the embedded store needs no sync.
 

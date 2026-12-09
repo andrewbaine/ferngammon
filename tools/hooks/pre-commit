@@ -1,12 +1,12 @@
 #!/bin/sh
-# main moves only by fast-forward from a branch that was developed in its own
-# worktree (AGENTS.md, "Worktrees"), so a commit made on main is refused.
+# main moves only by fast-forward from an issue's branch (AGENTS.md, "Your
+# worktree"), so a commit made on main is refused.
 # Merges are not commits for this hook, so `git merge --ff-only` still works.
 # Installed for every worktree at once by tools/install-hooks.sh. To commit
 # on main anyway, as when fixing a broken main by hand: git commit --no-verify
 branch=$(git symbolic-ref --short -q HEAD)
 if [ "$branch" = main ]; then
-    echo "pre-commit: no commits on main; work on a branch in its own worktree" >&2
-    echo "  git worktree add ../<name> -b <name> main" >&2
+    echo "pre-commit: no commits on main; commit in your own worktree," >&2
+    echo "  on the issue's branch: git switch -c <issue-id> main" >&2
     exit 1
 fi
