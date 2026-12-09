@@ -25,3 +25,6 @@ oscnlr	deep256	cbf-oscnlr-qocrihs1-d998-x	cbf	512,512,256	qocrihs1	gadam-s1 deep
 zijkoi	deep256	jac-zijkoi-tgxspds2-d998-x	jac	512,512,256	tgxspds2	mgadam-s2 deepened to PureTD's 3-layer shape by deepen 2 256, alpha 5e-5
 rqqydw	deep256	cbl-rqqydw-afulmis1-d998-x	cbl	512,512,256	afulmis1	cl-s1 deepened to PureTD's 3-layer shape by deepen 2 256, alpha 5e-5
 wgrofl	deep256	dmp-wgrofl-velcfxs1-d998-x	dmp	512,512,256	velcfxs1	dmp-s1 deepened to PureTD's 3-layer shape by deepen 2 256, alpha 5e-5
+oegffl	deep3r	jac-oegffl-tgxspds2-d999-x	jac	512,512,512	tgxspds2	mgadam-s2 deepened, the dlo recipe (alpha 5e-5)
+ivcsvj	deep3r	cbl-ivcsvj-afulmis1-d999-x	cbl	512,512,512	afulmis1	cl-s1 deepened, the dlo recipe (alpha 5e-5)
+zowvcw	deep3r	dmp-zowvcw-velcfxs1-d999-x	dmp	512,512,512	velcfxs1	dmp-s1 deepened, the dlo recipe (alpha 5e-5)

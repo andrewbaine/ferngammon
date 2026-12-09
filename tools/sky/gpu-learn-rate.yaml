@@ -1,0 +1,42 @@
+# The learner on the GPU's speed by backup and shape (fg-mo6): bench of
+# each backup under set gpu learn, adam, batch 1024, 4096 slots, at
+# 512,512, 512,512,256, 512,512,512 and 512,512,256,256, on one
+# g6.4xlarge (an L4 and 16 vCPUs), the VM the training runs use. It
+# fills in README's GPU table, which had no figure for sextet. Run it as a
+# cluster that takes itself down:
+#
+#   sky launch -y -c fern-gpu-rate --down -i 15 tools/sky/gpu-learn-rate.yaml
+name: fern-gpu-rate
+
+resources:
+  any_of:
+    - {infra: aws/us-east-1, instance_type: g6.4xlarge, use_spot: false}
+    - {infra: aws/us-east-2, instance_type: g6.4xlarge, use_spot: false}
+
+workdir: .
+
+envs:
+  SHAPES: "512,512 512,512,256 512,512,512 512,512,256,256"
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential > /dev/null
+
+run: |
+  set -e
+  export PATH=/usr/local/cuda/bin:$PATH
+  cpus=$(nproc --all)
+  echo "== $(nvidia-smi --query-gpu=name --format=csv,noheader), $cpus cpus"
+  make CUDA=1 -j"$cpus" build/fern 2>&1 | grep -E 'warning|error' || :
+  for h in $SHAPES; do
+      for backup in sampled sextet bellman; do
+          case $backup in sampled) p=200000 ;; sextet) p=80000 ;; *) p=40000 ;; esac
+          for cube in on off; do
+              r=$(printf 'set hidden %s\nset seed 1\nset cube use %s\nset backup %s\nset slots 4096\nset gpu learn\nset optimizer adam\nset batch 1024\nset alpha 0.0001\nbench %s %s\n' \
+                  "$h" "$cube" "$backup" "$cpus" "$p" | ./build/fern | sed -n 's/.* \([0-9]*\) plies\/s.*/\1/p')
+              printf 'rate\t%s\t%s\tcube %s\t%s plies/s\n' "$h" "$backup" "$cube" "$r"
+          done
+      done
+  done
+  echo "== done"
