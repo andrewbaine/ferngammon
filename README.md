@@ -537,6 +537,22 @@ Measured on a g6.4xlarge (an NVIDIA L4 and 16 vCPUs), 512,512,256,256,
 | sextet  | 2,800 to 4,500 | 6,100  | —           |
 | bellman | 1,300 to 1,600 | 5,200  | 23,300      |
 
+Measured again on 2026-12-09 (fg-mo6, `tools/sky/gpu-learn-rate.yaml`,
+main 18aa1e4), `gpu learn` only, the same settings, by shape, with the
+cube on and off:
+
+| shape           | sampled           | sextet          | bellman         | sextet / bellman |
+| --------------- | ----------------: | --------------: | --------------: | ---------------: |
+| 512,512         | 147,000 / 345,000 | 60,700 / 63,100 | 16,600 / 17,400 | 3.7              |
+| 512,512,256     | 251,000 / 286,000 | 54,700 / 57,200 | 17,000 / 17,700 | 3.2              |
+| 512,512,512     | 192,000 / 227,000 | 40,500 / 42,000 | 11,700 / 12,100 | 3.5              |
+| 512,512,256,256 | 221,000 / 262,000 | 46,100 / 51,000 | 14,500 / 15,400 | 3.2              |
+
+Bellman's 14,500 at 512,512,256,256 is well below the 23,300 above, of
+an older build; sampled's agrees. Sampled's first figure, 512,512's
+147,000 with the cube, is lower than its others and may be the bench's
+warm-up.
+
 With `gpu on` the CPU's updates, about 150 µs a ply, are the limit; with
 `learn`, under Bellman, the GPU's evaluation is, at about 75 ns a
 position. `bench` logs where each step's time went.

@@ -481,7 +481,16 @@ So the prediction is that at batch 1024 late in a run, **Bellman is
 needed over sampled** (3 to 6 times), and **sextet is about as good as
 Bellman**, the choice resting on sextet's GPU plies/s, which is the
 first thing to measure (`bench` with `set backup sextet`, `gpu learn`,
-on an L4). Early in a run, when the noise scale is 16 to 500 (the table
+on an L4).
+
+Measured (fg-mo6, README's "The GPU", 2026-12-09): under `gpu learn`
+sextet runs 3.2 to 3.7 times Bellman's plies a second (3.5 at
+512,512,512, 3.2 at 512,512,256,256), which puts sextet at 0.6 to 1.0
+of Bellman's time to the same loss: level, or a little ahead, so the
+GPU recipe's sextet stays. Bellman itself measured 14,500 plies/s at
+512,512,256,256, not 23,300, so sampled's cost ratio is about 15, not
+9.2, and sampled is 1.8 to 3.8 times slower than Bellman late in a run
+rather than 3 to 6: still behind, and further behind sextet. Early in a run, when the noise scale is 16 to 500 (the table
 above), sampled at 1024 is already past its critical batch and is the
 cheapest. This is the model's answer, not an experiment's; step 2 of
 fg-v6e, paired arms at equal hours, would check it.
