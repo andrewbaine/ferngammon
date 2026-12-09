@@ -29,8 +29,8 @@ run=$1 net=$2 settings=$3
 for f in "$net" "$settings"; do
     [ -f "$f" ] || { echo "$f: no such file" >&2; exit 1; }
 done
-grep -v '^ *\(#\|$\)' "$settings" | grep -qv '^set \(seed\|sample\) ' &&
-    { echo "$settings: only set seed and set sample lines" >&2; exit 1; }
+grep -v '^ *\(#\|$\)' "$settings" | grep -qv '^set \(seed\|sample\|jacoby\|cube use\|gammons\) ' &&
+    { echo "$settings: only set seed, sample, and the rules (jacoby, cube use, gammons) for a PureTD net" >&2; exit 1; }
 
 PATH=$HOME/.skypilot_env/bin:$PATH
 command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }

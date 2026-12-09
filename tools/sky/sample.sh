@@ -51,7 +51,15 @@ echo "$(stamp) $(uname -m), $CPUS cpus, lanes $lanes, $(grep -m1 'model name' /p
 aws s3 cp "$D/machines" "$REMOTE/machines" --only-show-errors
 
 {
-    echo "load weights $D/net.net"
+    # A PureTD export (BGNN or BGNV) loads as puretd:, under the rules
+    # its first line of settings may set before it: set jacoby off and
+    # set cube use on for a cubeful net played without jacoby.
+    case $(head -c 3 "$D/net.net") in
+    BGN)
+        grep '^set \(jacoby\|cube use\|gammons\) ' "$D/settings" || :
+        echo "load weights puretd:$D/net.net" ;;
+    *) echo "load weights $D/net.net" ;;
+    esac
     cat "$D/settings"
     echo "set threads $THREADS"
     echo "sample $GAMES $D/sample.bm"

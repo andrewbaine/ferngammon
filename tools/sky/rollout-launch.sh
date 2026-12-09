@@ -33,8 +33,8 @@ for f in "$net" "$sample" "$settings"; do
     [ -f "$f" ] || { echo "$f: no such file" >&2; exit 1; }
 done
 case $k in '' | *[!0-9]* | 0) echo "k is a positive number" >&2; exit 2 ;; esac
-grep -v '^ *\(#\|$\)' "$settings" | grep -qv '^set \(seed\|rollout\) ' &&
-    { echo "$settings: only set seed and set rollout lines" >&2; exit 1; }
+grep -v '^ *\(#\|$\)' "$settings" | grep -qv '^set \(seed\|rollout\|jacoby\|cube use\|gammons\) ' &&
+    { echo "$settings: only set seed, rollout, and the rules (jacoby, cube use, gammons) for a PureTD net" >&2; exit 1; }
 
 PATH=$HOME/.skypilot_env/bin:$PATH
 command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
