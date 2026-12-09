@@ -2979,7 +2979,72 @@ static void test_puretd(void) {
                                       NULL, NULL, err, sizeof err);
     CHECK(one.games == 18 && one.points == three.points &&
           one.wins == three.wins && one.se == three.se);
+
+    /* As fern's net (net_puretd): its values are PureTD's, a dmp net's
+     * as 2 P(win) - 1, and it plays as PureTD picks; a finished game is
+     * worth its result. Widths need not be multiples of 16. */
+    char why[256];
+    CHECK(net_puretd(n, CUBELESS, why, sizeof why) == NULL);
+    Net *pn = net_puretd(n, DMP, why, sizeof why);
+    CHECK(pn != NULL && pn->shape.encoding == ENC_PURETD &&
+          pn->shape.layers == 1 && pn->shape.width[0] == 196);
+    Expansion *e = expansion_new();
+    s = state_start(P1);
+    Rng dice = rng_seed(11);
+    for (int ply = 0; ply < 40; ply++) {
+        int roll = roll_index(rng_die(&dice), rng_die(&dice));
+        expand_roll(&s, roll, e);
+        int count = roll_plays(e, roll);
+        float v[ROLL_PLAYS_MAX];
+        GameState plays[ROLL_PLAYS_MAX];
+        for (int i = 0; i < count; i++)
+            plays[i] = *roll_state(e, roll, i);
+        net_values(pn, plays, count, v);
+        int best = 0;
+        for (int i = 0; i < count; i++) {
+            float want = rules_points(DMP, &plays[i]) > 0
+                             ? -1.0f
+                             : 2.0f * puretd_value(n, &plays[i], false) - 1;
+            CHECK(v[i] == want && net_value(pn, &plays[i]) == want);
+            if (v[i] < v[best])
+                best = i;
+        }
+        /* The same play, or one fern values the same: 2 p - 1 rounds
+         * probabilities below about 1e-7 together, which a random net
+         * makes often. */
+        CHECK(v[puretd_pick(n, DMP, e, roll)] == v[best]);
+        if (rules_points(DMP, &plays[best]) > 0)
+            s = state_start(P1);
+        else
+            s = plays[best];
+    }
+    expansion_free(e);
+    pn->puretd = NULL; /* n is freed below */
+    net_free(pn);
     puretd_free(n);
+
+    /* A cubeful one: the cube decision input is set where the player on
+     * turn may double, as PureTD sets it, so the cube at 0-ply is decided
+     * on PureTD's own values. */
+    write_puretd(path, "cubeful_perspective196", 200, 1);
+    n = puretd_load(path, err, sizeof err);
+    for (int k = 0; k <= n->layers; k++) {
+        int in = k == 0 ? n->inputs : n->width[k - 1];
+        for (int i = 0; i < in * n->width[k]; i++)
+            n->weight[k][i] = (float)rng_below(&r, 2001) / 1000.0f - 1.0f;
+    }
+    pn = net_puretd(n, JACOBY, why, sizeof why);
+    CHECK(pn != NULL);
+    s = state_start(P1);
+    s.can_double = true;
+    float hold, owned;
+    net_cube_0ply(pn, NULL, &s, &hold, &owned);
+    GameState held = s, turned = state_double(&s);
+    held.can_double = false;
+    CHECK(hold == puretd_value(n, &held, false));
+    CHECK(owned == puretd_value(n, &turned, false));
+    CHECK(net_value(pn, &s) == puretd_value(n, &s, true));
+    net_free(pn); /* and n with it */
     unlink(path);
 }
 

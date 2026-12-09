@@ -42,7 +42,7 @@ typedef enum {
     PURETD_CUBEFUL   /* linear equity per unit of the cube */
 } PuretdKind;
 
-typedef struct {
+typedef struct PuretdNet {
     PuretdKind kind;
     int inputs; /* 196, or 200 with the cube */
     int layers; /* hidden */

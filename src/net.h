@@ -46,13 +46,14 @@ enum {
 /* The values are what checkpoints store. Retired values are refused and
  * never reused: 0 was a learned table per point and count, and 1 was
  * tesauro+derived, which added gnubg's hand-crafted contact features. */
-typedef enum { ENC_TESAURO = 2 } Encoding;
+typedef enum { ENC_TESAURO = 2, ENC_PURETD = 3 } Encoding;
 enum { ENC_RETIRED_TABLE = 0, ENC_RETIRED_TPD = 1 };
 
-/* "tesauro". */
+/* "tesauro", or "puretd" for a PureTD net loaded as the net (net_puretd),
+ * which no checkpoint holds and no run trains. */
 const char *encoding_name(Encoding e);
 
-/* Reads "tesauro". */
+/* Reads "tesauro" or "puretd". */
 bool encoding_parse(const char *name, Encoding *e);
 
 typedef enum { ACT_RELU, ACT_SIGMOID, ACT_TANH } Activation;
@@ -93,10 +94,15 @@ typedef struct {
     uint8_t checkers, points;
 } NetRequirement;
 
+struct PuretdNet;
+
 typedef struct {
     Rules rules;
     NetShape shape;
     NetRequirement requires; /* stored in its checkpoint */
+    /* A PureTD net standing in for fern's (net_puretd), or NULL. Its
+     * values replace the layers below, which are empty. */
+    struct PuretdNet *puretd;
     float *table;                  /* [net_input_rows][width[0]] */
     float *bias[NET_MAX_LAYERS];   /* [width[k]] */
     float *weight[NET_MAX_LAYERS]; /* [width[k-1]][width[k]], k >= 1 */
@@ -193,6 +199,17 @@ uint64_t net_file_hash(const Net *n, uint64_t games);
 /* Also returns FNV-1a of the exact checkpoint bytes loaded, so replacing
  * the path concurrently cannot give these weights another net's identity. */
 Net *net_load_hashed(const char *path, uint64_t *games, uint64_t *hash);
+
+/* A PureTD net (puretd.h) as a fern net of rules, which it must fit, to
+ * play, search, sample and roll out with: its value of a position is
+ * PureTD's, in fern's terms, an equity for the player on turn with the cube
+ * at 1 (2 P(win) - 1 for a dmp net), its cube decision input set when the
+ * player on turn may double, as PureTD sets it. The cube is decided by
+ * fern's 0-ply rule on those values. The net takes p over; it has no
+ * weights of fern's, so it cannot be trained, grown, saved or put on a GPU.
+ * shape is PureTD's widths and activation with encoding ENC_PURETD. NULL
+ * with the reason in err if it cannot stand in. */
+Net *net_puretd(struct PuretdNet *p, Rules rules, char *err, size_t size);
 
 /* V(s), or the actual result if s ends the game. */
 float net_value(const Net *n, const GameState *s);

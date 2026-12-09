@@ -103,6 +103,24 @@ that fern's numbers can be set beside published ones.
           ../../puretd/best_models/cubeful_money_512_512_256_256.pt \
           ../runs/puretd/cubeful-4l.bin
 
+  `load weights puretd:<export>` makes one the session's net, so that it
+  plays at the prompt, hints, samples and rolls out benchmarks of its own,
+  and is scored, with fern's search and rollouts on its values: an
+  equity for the player on turn at cube 1 (2 P(win) - 1 for a dmp net),
+  with its cube decision input set where that player may double, as
+  PureTD sets it. It takes the session's rules if it plays them, else
+  its own (a cubeful export jacoby, as PureTD's were trained). The cube
+  is then decided by fern's 0-ply rule on its values, which differs from
+  PureTD's own only at exact ties (it takes at 1, fern drops) and in
+  jacoby's too-good doubles from the centre; and it gives successors its
+  cube input without fern's cube cap. A benchmark made so names it
+  `net.file puretd:<export>`, `net.encoding puretd`, and `net.hash` hashes
+  the export's bytes. With no weights of fern's it cannot be trained,
+  grown, saved, put on the GPU or measured by `noise`. Its forward pass is
+  PureTD's, one position at a time: about 40,000 values a second on one
+  laptop core at 512,512,256,256, against 100,000 for fern's batched
+  512,512, so its rollouts take about 2.5 times as long.
+
 - `pubeval`: Tesauro's linear benchmark of 1993, the opponent of much of
   the published work since TD-Gammon (`src/pubeval.c`). It plays the
   checkers only: it never doubles and always takes. A weak yardstick, but

@@ -801,11 +801,11 @@ The keys:
 
 | key                        | value                                                          |
 | -------------------------- | -------------------------------------------------------------- |
-| `net.file`                 | the checkpoint as `sample` was given it, for people only       |
-| `net.hash`                 | FNV-1a 64 of the checkpoint's bytes; the only check of the net |
+| `net.file`                 | the checkpoint as `sample` was given it, for people only; `puretd:<export>` for a PureTD net |
+| `net.hash`                 | FNV-1a 64 of the checkpoint's (or export's) bytes; the only check of the net |
 | `net.games`                | games the net was trained on                                   |
 | `net.rules`                | `dmp`, `cubeless`, `cubeful` or `jacoby`                       |
-| `net.encoding`, `net.hidden`, `net.activation` | the net's shape, for people                |
+| `net.encoding`, `net.hidden`, `net.activation` | the net's shape, for people; `puretd` for a PureTD net |
 | `sample.ply`               | the sampler's search depth                                     |
 | `sample.play-candidates`   | the sampler's play filter: most plays searched                 |
 | `sample.play-delta`        | the sampler's play filter: window below the best               |

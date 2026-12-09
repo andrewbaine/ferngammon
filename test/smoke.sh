@@ -910,6 +910,19 @@ grep -q "^${ts}score $dir/m.bm: a puretd:$dir/ptd.bin, b $dir/tes2/latest.net  [
 } > "$dir/ptd-dmp.bin"
 if printf 'score %s/m.bm puretd:%s/ptd-dmp.bin %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern 2> "$dir/err45"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: a PureTD dmp net plays dmp only, the benchmark is of cubeless$" "$dir/err45"
+# A PureTD net as the loaded net: it samples and rolls out, its export's
+# hash in the header; what needs fern's weights is refused.
+ptd='set threads 2\nset seed 4\nset rollout truncate 2\nset rollout vr off\n'
+printf "load weights puretd:%s/ptd.bin\nset seed 3\nset sample ply 0\nset sample decisions 4\nsample 2 %s/ps.bm\n$ptd"'rollout %s/ps.bm %s/pb.bm 0/27\nscore %s/m.bm\n' "$dir" "$dir" "$dir" "$dir" "$dir" | $fern > "$dir/ploaded"
+grep -q "^${ts}loaded puretd:$dir/ptd.bin: cubeless, net 16 relu puretd, 0 games$" "$dir/ploaded"
+grep -q "^net.file  *puretd:$dir/ptd.bin$" "$dir/pb.bm"
+grep -q '^net.encoding  *puretd$' "$dir/pb.bm"
+grep -q '^net.hash  *[0-9a-f]\{16\}$' "$dir/pb.bm"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move " "$dir/ploaded"
+for c in 'save weights x.net' 'widen 32,32' 'noise 10'; do
+    if printf "load weights puretd:%s/ptd.bin\n$c\n" "$dir" | $fern > /dev/null 2> "$dir/err46"; then echo "expected an error"; exit 1; fi
+    grep -q "^${ts}line 2: the loaded net is PureTD's: it plays, hints, samples, rolls out and scores, but cannot be trained, grown, saved or measured by noise$" "$dir/err46"
+done
 if printf 'score %s/m.bm %s/none.net %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern 2> "$dir/err42"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: cannot load $dir/none.net: " "$dir/err42"
 if printf 'score-run %s/m.bm %s/none\n' "$dir" "$dir" | $fern 2> "$dir/err43"; then echo "expected an error"; exit 1; fi

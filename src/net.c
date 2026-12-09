@@ -2,6 +2,7 @@
 #include "bearoff.h"
 #include "log.h"
 #include "hash.h"
+#include "puretd.h"
 
 #include <errno.h>
 #include <math.h>
@@ -34,14 +35,16 @@ static bool encoding_valid(uint32_t e) {
 }
 
 const char *encoding_name(Encoding e) {
-    (void)e;
-    return "tesauro";
+    return e == ENC_PURETD ? "puretd" : "tesauro";
 }
 
 bool encoding_parse(const char *name, Encoding *e) {
-    if (strcmp(name, "tesauro") != 0)
+    if (strcmp(name, "tesauro") == 0)
+        *e = ENC_TESAURO;
+    else if (strcmp(name, "puretd") == 0)
+        *e = ENC_PURETD;
+    else
         return false;
-    *e = ENC_TESAURO;
     return true;
 }
 
@@ -69,7 +72,10 @@ const char *shape_check(const NetShape *shape) {
         return "between 1 and 8 hidden layers";
     int units = 0;
     for (int k = 0; k < shape->layers; k++) {
-        if (shape->width[k] < NET_WIDTH_STEP || shape->width[k] % NET_WIDTH_STEP)
+        /* fern's layers run in vectors of 16; PureTD's own code runs its. */
+        if (shape->encoding != ENC_PURETD &&
+            (shape->width[k] < NET_WIDTH_STEP ||
+             shape->width[k] % NET_WIDTH_STEP))
             return "widths are positive multiples of 16";
         if ((unsigned)shape->act[k] > ACT_TANH)
             return "unknown activation";
@@ -77,7 +83,8 @@ const char *shape_check(const NetShape *shape) {
             return "at most 4096 hidden units in all";
         units += shape->width[k];
     }
-    if (!encoding_valid((uint32_t)shape->encoding))
+    if (!encoding_valid((uint32_t)shape->encoding) &&
+        shape->encoding != ENC_PURETD)
         return "unknown encoding";
     return NULL;
 }
@@ -216,9 +223,42 @@ Net *net_new_init(uint64_t seed, Rules rules, const NetShape *shape,
 }
 
 void net_free(Net *n) {
-    if (n != NULL)
+    if (n != NULL) {
         free(n->blob);
+        puretd_free(n->puretd);
+    }
     free(n);
+}
+
+Net *net_puretd(PuretdNet *p, Rules rules, char *err, size_t size) {
+    const char *bad = puretd_rules_check(p, rules);
+    if (bad == NULL && p->layers > NET_MAX_LAYERS)
+        bad = "a PureTD net of more hidden layers than fern's 8";
+    if (bad == NULL && p->activation > ACT_TANH)
+        bad = "a PureTD net of an activation fern does not name";
+    NetShape shape = {.layers = p->layers, .encoding = ENC_PURETD};
+    for (int k = 0; bad == NULL && k < p->layers; k++) {
+        shape.width[k] = p->width[k];
+        shape.act[k] = (Activation)p->activation; /* the same numbering */
+    }
+    if (bad == NULL)
+        bad = shape_check(&shape);
+    if (bad != NULL) {
+        snprintf(err, size, "%s", bad);
+        return NULL;
+    }
+    Net *n = alloc_aligned(sizeof *n);
+    memset(n, 0, sizeof *n);
+    n->rules = rules;
+    n->shape = shape;
+    n->puretd = p;
+    return n;
+}
+
+/* PureTD's value of s, which the game has not ended, in fern's terms. */
+static float puretd_net_value(const Net *n, const GameState *s) {
+    float v = puretd_value(n->puretd, s, s->can_double);
+    return n->puretd->kind == PURETD_DMP ? 2.0f * v - 1.0f : v;
 }
 
 bool net_requirement_valid(NetRequirement r) {
@@ -975,7 +1015,7 @@ static void forward_batch(const Net *n, const GameState *s, int count,
 void net_values(const Net *n, const GameState *states, int count,
                 float *values) {
     /* With no dense layer there is nothing to share. */
-    if (n->shape.layers == 1) {
+    if (n->shape.layers == 1 || n->puretd != NULL) {
         for (int i = 0; i < count; i++)
             values[i] = net_value(n, &states[i]);
         return;
@@ -1008,6 +1048,8 @@ float net_value(const Net *n, const GameState *s) {
     int points = rules_points(n->rules, s);
     if (points > 0)
         return (float)-points;
+    if (n->puretd != NULL)
+        return puretd_net_value(n, s);
 
     alignas(64) float act[NET_MAX_UNITS];
     int at[NET_MAX_LAYERS], nin;

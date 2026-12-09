@@ -804,6 +804,12 @@ static const char *save_checkpoint(const Session *s, const char *name) {
     return msg;
 }
 
+/* What a PureTD net loaded as the net cannot do: it has no weights of
+ * fern's. */
+static const char PURETD_ONLY[] =
+    "the loaded net is PureTD's: it plays, hints, samples, rolls out and "
+    "scores, but cannot be trained, grown, saved or measured by noise";
+
 static const char *cmd_set(Session *s, const char *key, const char *value);
 static const char *cmd_load(Session *s, const char *path);
 static void loaded(Session *s, Net *n, const char *path, uint64_t games,
@@ -1390,6 +1396,8 @@ static const char *cmd_train(Session *s) {
     const char *err = rules_of(s, &rules);
     if (err != NULL)
         return err;
+    if (s->net != NULL && s->net->puretd != NULL)
+        return PURETD_ONLY;
     if (s->net != NULL && s->net->rules != rules &&
         rules_stage(rules) <= rules_stage(s->net->rules)) {
         snprintf(msg, sizeof msg, "the loaded net was trained under %s; a run "
@@ -1772,8 +1780,46 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
     return err;
 }
 
+/* A PureTD export as the loaded net (net_puretd), under the session's
+ * rules if it plays them, else the rules it was trained for: a cubeful
+ * net jacoby, as PureTD's are. Its hash is of the export's bytes. */
+static const char *load_puretd(Session *s, const char *spec) {
+    static char msg[1400];
+    const char *path = spec + 7;
+    PuretdNet *p = puretd_load(path, msg, sizeof msg);
+    if (p == NULL)
+        return msg;
+    Rules rules;
+    if (rules_of(s, &rules) != NULL || puretd_rules_check(p, rules) != NULL)
+        rules = p->kind == PURETD_DMP       ? DMP
+                : p->kind == PURETD_CUBEFUL ? JACOBY
+                                            : CUBELESS;
+    char why[256];
+    Net *n = net_puretd(p, rules, why, sizeof why);
+    if (n == NULL) {
+        puretd_free(p);
+        snprintf(msg, sizeof msg, "cannot load %s: %s", path, why);
+        return msg;
+    }
+    uint64_t hash;
+    if (!bench_file_hash(path, &hash)) {
+        net_free(n);
+        snprintf(msg, sizeof msg, "cannot read %s: %s", path, strerror(errno));
+        return msg;
+    }
+    const char *bad = bearoff_mismatch(s, n, path);
+    if (bad != NULL) {
+        net_free(n);
+        return bad;
+    }
+    loaded(s, n, spec, 0, hash);
+    return NULL;
+}
+
 static const char *cmd_load(Session *s, const char *path) {
     static char msg[1200];
+    if (strncmp(path, "puretd:", 7) == 0)
+        return load_puretd(s, path);
     uint64_t games, hash;
     Net *n = net_load_hashed(path, &games, &hash);
     if (n == NULL) {
@@ -1835,6 +1881,8 @@ static void grown(Session *s, Net *m, const char *how) {
 static const char *cmd_widen(Session *s, const char *list) {
     if (s->net == NULL)
         return "nothing to widen: load weights first";
+    if (s->net->puretd != NULL)
+        return PURETD_ONLY;
     int width[NET_MAX_LAYERS], count = 0;
     char copy[256], *save = NULL;
     if (strlen(list) >= sizeof copy)
@@ -1861,6 +1909,8 @@ static const char *cmd_widen(Session *s, const char *list) {
 static const char *cmd_deepen(Session *s, long after, long width) {
     if (s->net == NULL)
         return "nothing to deepen: load weights first";
+    if (s->net->puretd != NULL)
+        return PURETD_ONLY;
     Net *m;
     const char *err = net_deepen_to(s->net, (int)after, (int)width, &m);
     if (err != NULL)
@@ -1873,6 +1923,8 @@ static const char *cmd_save(Session *s, const char *path) {
     static char msg[1200];
     if (s->net == NULL)
         return "nothing to save: load or train first";
+    if (s->net->puretd != NULL)
+        return PURETD_ONLY;
     if (!net_save(s->net, path, s->games)) {
         snprintf(msg, sizeof msg, "cannot write %s: %s", path, strerror(errno));
         return msg;
@@ -2391,6 +2443,8 @@ static const char *cmd_noise(Session *s, long positions) {
     static char msg[256];
     if (s->net == NULL)
         return "noise needs a net: load weights <file>";
+    if (s->net->puretd != NULL)
+        return PURETD_ONLY;
     const char *bad = bearoff_agrees(s->bearoff, s->net->rules,
                                      "the loaded net");
     if (bad != NULL)
