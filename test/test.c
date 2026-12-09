@@ -3024,14 +3024,17 @@ static void test_puretd(void) {
             float want = rules_points(DMP, &plays[i]) > 0
                              ? -1.0f
                              : 2.0f * puretd_value(n, &plays[i], false) - 1;
-            CHECK(v[i] == want && net_value(pn, &plays[i]) == want);
+            /* fern's kernels sum as PureTD's pass does, but a build may
+             * fuse their multiply-adds otherwise. */
+            CHECK(fabsf(v[i] - want) < 1e-5f &&
+                  fabsf(net_value(pn, &plays[i]) - want) < 1e-5f);
             if (v[i] < v[best])
                 best = i;
         }
         /* The same play, or one fern values the same: 2 p - 1 rounds
          * probabilities below about 1e-7 together, which a random net
          * makes often. */
-        CHECK(v[puretd_pick(n, DMP, e, roll)] == v[best]);
+        CHECK(fabsf(v[puretd_pick(n, DMP, e, roll)] - v[best]) < 1e-5f);
         if (rules_points(DMP, &plays[best]) > 0)
             s = state_start(P1);
         else
@@ -3060,9 +3063,9 @@ static void test_puretd(void) {
     net_cube_0ply(pn, NULL, &s, &hold, &owned);
     GameState held = s, turned = state_double(&s);
     held.can_double = false;
-    CHECK(hold == puretd_value(n, &held, false));
-    CHECK(owned == puretd_value(n, &turned, false));
-    CHECK(net_value(pn, &s) == puretd_value(n, &s, true));
+    CHECK(fabsf(hold - puretd_value(n, &held, false)) < 1e-5f);
+    CHECK(fabsf(owned - puretd_value(n, &turned, false)) < 1e-5f);
+    CHECK(fabsf(net_value(pn, &s) - puretd_value(n, &s, true)) < 1e-5f);
     net_free(pn); /* and n with it */
     unlink(path);
 }

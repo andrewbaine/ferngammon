@@ -252,13 +252,58 @@ Net *net_puretd(PuretdNet *p, Rules rules, char *err, size_t size) {
     n->rules = rules;
     n->shape = shape;
     n->puretd = p;
+    /* PureTD's weights in fern's layout, for its batched kernels: each
+     * layer [in][out] with its widths padded to vectors by zeros, which a
+     * relu, or a sigmoid or tanh whose next weights are zero, leaves
+     * without effect. The input layer is a table of a row an input. The
+     * output layer, up to five units, stays PureTD's own. */
+    int pad[NET_MAX_LAYERS], units = 0;
+    size_t floats = 0;
+    for (int k = 0; k < p->layers; k++) {
+        pad[k] = (p->width[k] + NET_LANES - 1) / NET_LANES * NET_LANES;
+        units += pad[k];
+        floats += (size_t)(k == 0 ? p->inputs : pad[k - 1]) * pad[k] + pad[k];
+    }
+    if (units > NET_MAX_UNITS || p->width[p->layers] > 5) {
+        free(n);
+        snprintf(err, size, "a PureTD net larger than fern's limits");
+        return NULL;
+    }
+    n->blob = alloc_aligned(floats * sizeof *n->blob);
+    memset(n->blob, 0, floats * sizeof *n->blob);
+    float *at = n->blob;
+    for (int k = 0; k < p->layers; k++) {
+        int in = k == 0 ? p->inputs : p->width[k - 1];
+        int rows = k == 0 ? p->inputs : pad[k - 1];
+        float *w = at;
+        at += (size_t)rows * pad[k];
+        for (int i = 0; i < in; i++)
+            memcpy(w + (size_t)i * pad[k], p->weight[k] + (size_t)i * p->width[k],
+                   (size_t)p->width[k] * sizeof *w);
+        if (k == 0)
+            n->table = w;
+        else
+            n->weight[k] = w;
+        n->bias[k] = at;
+        memcpy(at, p->bias[k], (size_t)p->width[k] * sizeof *at);
+        at += pad[k];
+    }
     return n;
 }
 
-/* PureTD's value of s, which the game has not ended, in fern's terms. */
-static float puretd_net_value(const Net *n, const GameState *s) {
-    float v = puretd_value(n->puretd, s, s->can_double);
-    return n->puretd->kind == PURETD_DMP ? 2.0f * v - 1.0f : v;
+/* PureTD's value from its output layer's sums, in fern's terms. */
+static float puretd_net_head(const Net *n, const float *last) {
+    const PuretdNet *p = n->puretd;
+    int k = p->layers, w = p->width[k - 1];
+    float out[5];
+    for (int o = 0; o < p->width[k]; o++) {
+        float sum = p->bias[k][o];
+        for (int i = 0; i < w; i++)
+            sum += last[i] * p->weight[k][(size_t)i * p->width[k] + o];
+        out[o] = sum;
+    }
+    float v = puretd_head(p, out);
+    return p->kind == PURETD_DMP ? 2.0f * v - 1.0f : v;
 }
 
 bool net_requirement_valid(NetRequirement r) {
@@ -1012,17 +1057,70 @@ static void forward_batch(const Net *n, const GameState *s, int count,
     }
 }
 
+/* PureTD's padded width of layer k. */
+static int puretd_pad(const Net *n, int k) {
+    return (n->shape.width[k] + NET_LANES - 1) / NET_LANES * NET_LANES;
+}
+
+/* PureTD's inputs of s that are not zero, as the input table's rows. */
+static int puretd_gather(const Net *n, const GameState *s, const float **rows,
+                         float *x) {
+    const PuretdNet *p = n->puretd;
+    float in[200];
+    puretd_encode(p, s, s->can_double, in);
+    int m = 0;
+    size_t width = (size_t)puretd_pad(n, 0);
+    for (int i = 0; i < p->inputs; i++)
+        if (in[i] != 0) {
+            rows[m] = n->table + (size_t)i * width;
+            x[m++] = in[i];
+        }
+    return m;
+}
+
+/* forward_batch for a PureTD net: its sparse input layer a position at a
+ * time, its hidden layers batched by fern's kernels, its head its own. */
+static void puretd_forward_batch(const Net *n, const GameState *s, int count,
+                                 float *act, float *panel, float *values) {
+    const NetShape *sh = &n->shape;
+    const float *rows[200];
+    float x[200];
+    const float *in[BATCH_CHUNK];
+    float *out[BATCH_CHUNK];
+    size_t units = 0;
+    for (int k = 0; k < sh->layers; k++)
+        units += (size_t)puretd_pad(n, k);
+    for (int p = 0; p < count; p++) {
+        int nin = puretd_gather(n, &s[p], rows, x);
+        dense_layer(x, nin, NULL, rows, n->bias[0], puretd_pad(n, 0),
+                    sh->act[0], act + (size_t)p * units);
+    }
+    size_t at = 0;
+    for (int k = 1; k < sh->layers; k++) {
+        for (int p = 0; p < count; p++) {
+            in[p] = act + (size_t)p * units + at;
+            out[p] = act + (size_t)p * units + at + (size_t)puretd_pad(n, k - 1);
+        }
+        dense_batch(in, count, puretd_pad(n, k - 1), n->weight[k], n->bias[k],
+                    puretd_pad(n, k), sh->act[k], out, panel);
+        at += (size_t)puretd_pad(n, k - 1);
+    }
+    for (int p = 0; p < count; p++)
+        values[p] = puretd_net_head(n, act + (size_t)p * units + at);
+}
+
 void net_values(const Net *n, const GameState *states, int count,
                 float *values) {
     /* With no dense layer there is nothing to share. */
-    if (n->shape.layers == 1 || n->puretd != NULL) {
+    if (n->shape.layers == 1 && n->puretd == NULL) {
         for (int i = 0; i < count; i++)
             values[i] = net_value(n, &states[i]);
         return;
     }
     size_t units = 0;
     for (int k = 0; k < n->shape.layers; k++)
-        units += (size_t)n->shape.width[k];
+        units += (size_t)(n->puretd != NULL ? puretd_pad(n, k)
+                                            : n->shape.width[k]);
     int chunk = count < BATCH_CHUNK ? count : BATCH_CHUNK;
     if (chunk == 0)
         return;
@@ -1031,7 +1129,10 @@ void net_values(const Net *n, const GameState *states, int count,
                                  sizeof *panel);
     for (int i = 0; i < count; i += BATCH_CHUNK) {
         int m = count - i < BATCH_CHUNK ? count - i : BATCH_CHUNK;
-        forward_batch(n, states + i, m, act, panel, values + i);
+        if (n->puretd != NULL)
+            puretd_forward_batch(n, states + i, m, act, panel, values + i);
+        else
+            forward_batch(n, states + i, m, act, panel, values + i);
         /* As net_value: a finished game has its real value. */
         for (int p = i; p < i + m; p++) {
             int points = rules_points(n->rules, &states[p]);
@@ -1048,8 +1149,13 @@ float net_value(const Net *n, const GameState *s) {
     int points = rules_points(n->rules, s);
     if (points > 0)
         return (float)-points;
-    if (n->puretd != NULL)
-        return puretd_net_value(n, s);
+    if (n->puretd != NULL) {
+        /* One position packs no weights, so needs no panel. */
+        alignas(64) float act[NET_MAX_UNITS];
+        float v;
+        puretd_forward_batch(n, s, 1, act, NULL, &v);
+        return v;
+    }
 
     alignas(64) float act[NET_MAX_UNITS];
     int at[NET_MAX_LAYERS], nin;

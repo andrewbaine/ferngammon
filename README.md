@@ -125,10 +125,14 @@ that fern's numbers can be set beside published ones.
   cube input without fern's cube cap. A benchmark made so names it
   `net.file puretd:<export>`, `net.encoding puretd`, and `net.hash` hashes
   the export's bytes. With no weights of fern's it cannot be trained,
-  grown, saved, put on the GPU or measured by `noise`. Its forward pass is
-  PureTD's, one position at a time: about 40,000 values a second on one
-  laptop core at 512,512,256,256, against 100,000 for fern's batched
-  512,512, so its rollouts take about 2.5 times as long.
+  grown, saved, put on the GPU or measured by `noise`. Its weights are
+  copied into fern's layout, widths padded to vectors by zeros, and run
+  through fern's batched kernels, giving PureTD's values (to the bit in
+  fern's build; to 1e-6 where multiply-adds fuse otherwise): about
+  58,000 values a second on one laptop core (AVX2) at 512,512,256,256,
+  against 38,000 for PureTD's own scalar pass and 100,000 for fern's
+  512,512, whose 260,000 multiply-adds a position are 0.57 of its
+  460,000.
 
 - `pubeval`: Tesauro's linear benchmark of 1993, the opponent of much of
   the published work since TD-Gammon (`src/pubeval.c`). It plays the

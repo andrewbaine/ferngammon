@@ -67,6 +67,14 @@ const char *puretd_rules_check(const PuretdNet *n, Rules rules);
  * encoder's cube decision input; other nets ignore it. */
 float puretd_value(const PuretdNet *n, const GameState *s, bool ica);
 
+/* The pieces of puretd_value, for an evaluator of its own (net.c's,
+ * batched): the inputs of s, n->inputs of them, and the value from the
+ * output layer's sums, before any activation, n->width[n->layers] of
+ * them. */
+void puretd_encode(const PuretdNet *n, const GameState *s, bool ica,
+                   float *x);
+float puretd_head(const PuretdNet *n, const float *out);
+
 /* PureTD's choices at 0-ply, as its side makes them, for scoring it on a
  * benchmark as well as for play. puretd_pick returns the position in the
  * roll of its play from the expanded state; puretd_offers is whether the

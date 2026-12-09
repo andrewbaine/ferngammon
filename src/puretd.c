@@ -197,7 +197,7 @@ static void thermometer(float *x, int count) {
 /* perspective196, and the cube's columns for a cubeful net: its place from
  * the side of the player on turn, and ica. Points are the mover's, which is
  * how fern holds them already. */
-static void encode(const PuretdNet *n, const GameState *s, bool ica,
+void puretd_encode(const PuretdNet *n, const GameState *s, bool ica,
                    float *x) {
     memset(x, 0, (size_t)n->inputs * sizeof *x);
     int mine = 0, theirs = 0;
@@ -244,7 +244,7 @@ static float activate(int act, float v) {
 float puretd_value(const PuretdNet *n, const GameState *s, bool ica) {
     float a[PURETD_MAX_WIDTH], b[PURETD_MAX_WIDTH];
     float *in = a, *out = b;
-    encode(n, s, ica, in);
+    puretd_encode(n, s, ica, in);
     int width = n->inputs;
     for (int k = 0; k <= n->layers; k++) {
         int w = n->width[k];
@@ -265,6 +265,10 @@ float puretd_value(const PuretdNet *n, const GameState *s, bool ica) {
         out = t;
         width = w;
     }
+    return puretd_head(n, in);
+}
+
+float puretd_head(const PuretdNet *n, const float *in) {
     if (n->kind == PURETD_CUBELESS || n->kind == PURETD_CUBEFUL)
         return in[0];
     if (n->kind == PURETD_DMP)
