@@ -44,7 +44,7 @@ written; this section says what came of it.
 - **`jobs/sky/gpurules.sh`:** the recipe for money, cubeless and dmp,
   each halving the loss of the best net of its rules before. Money
   learns best from the best cubeful net, not from the old money line.
-  README.md's "Nets" lists all four nets.
+  `docs/results.md` lists all four nets.
 
 **Not yet tried:** rate against batch as a grid (Phase 3), PBT on the
 GPU (Phase 4), deeper nets such as 512,512,256,256 and a curriculum at

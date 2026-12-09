@@ -146,11 +146,11 @@ up to date when you add, remove or rename one.
   thousand games or more: the standard error is in the log line. These
   are sides in a game, not a substitute for the 0-ply benchmark loss.
 - **Every new benchmark gets gnubg and PureTD scored on it**, in the same
-  change that adds it to `README.md`: gnubg at 0, 1 and 2-ply by
+  change that adds it to `docs/results.md`: gnubg at 0, 1 and 2-ply by
   `tools/gnubg/run.sh` and `score.py`, its choices kept beside the
   benchmark as `gnubg-<ply>.txt`, and every PureTD net of its rules by
   `score <bench> puretd:<export> <fern's best>`. Their rows go in
-  README.md's "Against gnubg and PureTD" tables, with the paired
+  `docs/results.md`'s "Against gnubg and PureTD" tables, with the paired
   difference from fern's best. A benchmark without them is not done.
 - `src/gnubg.c` talks to gnubg as a separate program. Never link gnubg
   or copy its code into fern (`docs/licensing.md`).
@@ -241,6 +241,11 @@ up to date when you add, remove or rename one.
   first error.
 - When you change `README.md`, `fern`'s `HELP` text or `config.json` keys,
   keep all three consistent.
+- `README.md` documents the code. What the code has produced goes in
+  `docs/results.md`: the best net of each rules, every benchmark and its
+  net, and every net's scores and match results, fern's and other
+  engines'. A new best net or benchmark updates that file, not the
+  README.
 - The game at the prompt copies gnubg: its commands, its messages word for
   word, and its board. Check new behaviour against gnubg itself, which runs
   as `docker run -it andrewbaine/gnubg`; piping a script into

@@ -14,7 +14,7 @@
 # on a laptop's 4 threads), so w512 plays about a quarter of the games.
 # Two seeds.
 #
-# Judge at score ply 0 on bench-ref first, as README.md's "Benchmarks"
+# Judge at score ply 0 on bench-ref first, as docs/results.md's "Which judge"
 # says, then bench-cube0 and bench-c3m, which cube0's own line made:
 # tools/sky/score-hours.sh -k 5 -b c256 grow512 <bench>.
 #

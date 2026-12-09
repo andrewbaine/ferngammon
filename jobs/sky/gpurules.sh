@@ -97,5 +97,5 @@ dmp-s2 1202 sextet:14400
 # - cubeless and dmp: each halves its start's loss, both seeds alike.
 #   dmp stopped short of its schedule's end and may gain more.
 # - Each rules' best net then rolled out its best benchmark
-#   (rollouts/mgadam-money, cl-cubeless, dmp512-dmp; README.md's
+#   (rollouts/mgadam-money, cl-cubeless, dmp512-dmp; docs/results.md,
 #   "Benchmarks"), on which the start of each scores twice its loss.

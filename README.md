@@ -332,8 +332,8 @@ runs of another seed by up to 0.0005. So a difference is real when:
 
 In play, `match` gives points a game on paired dice. It is a game
 result, beside the loss and never in place of it: 40,000 games resolve
-about 0.013 points a game under money and 0.005 at dmp ("Against gnubg
-and PureTD").
+about 0.013 points a game under money and 0.005 at dmp
+(`docs/results.md`, "In play").
 
 **Records.** Write down with every figure what makes it again: the
 commit, the command or job, the seed, the nets by key and hash, and the
@@ -714,7 +714,7 @@ gradient is never cut off. NaN passes the clamp, so a diverged run still
 stops. The default is off, as before; `config.json` has `"clamp": "on"`
 only when it is on, and each checkpoint's line then ends with the share
 of targets it moved. In 2000 games of self-play
-`cube0c/cube0-s1/run/9279906.net` ("Nets") valued 0.03% of the positions
+`cube0c/cube0-s1/run/9279906.net` (`docs/results.md`) valued 0.03% of the positions
 it met past 3, all where the result was already certain, so for a net
 like it the clamp changes little.
 
@@ -848,35 +848,6 @@ checkpoint it came from as `from`.
 
 ## Benchmarks
 
-**The best benchmark of each rules is rolled out by its best net** (see
-"Nets"). It is the one to judge that rules by:
-
-| rules | best benchmark | rolled out by, the best net | in `s3://fern-runs/rollouts/` |
-| ----- | -------------- | --------------------------- | ----------------------------- |
-| cubeful | `bench-gadam` | `optsplit2/gadam-s1/run/35879906.net` | `gadam-cubeful/` |
-| money | `bench-mgadam` | `gpurules/mgadam-s2/run/26640000.net` | `mgadam-money/` |
-| cubeless | `bench-cl512` | `gpurules/cl-s1/run/29350937.net` | `cl-cubeless/` |
-| dmp | `bench-dmp512` | `gpurules/dmp-s1/run/27070609.net` | `dmp512-dmp/` |
-
-A rollout is only as good as the net that plays it out, and a sample
-only as apt as the net whose play it follows, so the strongest net
-makes the truest benchmark. It still favours its own net and that net's
-line: a net that agrees with its own rollouts gains on them (below). So
-judge a candidate first on the best benchmark of its rules, and put an
-older benchmark from another line beside it. When a net becomes the best
-of its rules, roll out a benchmark from it, and it becomes the best
-benchmark; the older ones stay as independent judges and as a record.
-
-**PureTD's benchmarks** (fg-7xk.5, `jobs/sky/puretd-bench.sh`) are the
-first not of fern's making: for each rules, 2,000 hard decisions from
-the self-play of PureTD's strongest net, its 512,512,256,256 of the
-rules (`cubeful-4l` for jacoby and cubeful, `prob5-4l` for cubeless,
-`dmp-4l`), sampled at 2-ply and rolled out by the same net under the
-settings below, loaded as `puretd:<export>`. They go to
-`s3://fern-runs/rollouts/puretd-<rules>/`. Once they are in, fern's
-nets, PureTD's and gnubg at 0, 1 and 2-ply are scored on them, and a
-fern net is judged ahead of PureTD only if it is ahead there too.
-
 A net is measured by `score` on a rollout benchmark (`docs/rollouts.md`):
 a file of hard decisions, each with every candidate's equity rolled out.
 The score is the loss: the equity the net gives up per decision against
@@ -887,166 +858,19 @@ hard decisions only, the ones where the choices were close, so it is far
 larger than a loss per move over whole games, and it is not gnubg's error
 rate. A score belongs to its benchmark: compare nets on the same one.
 
-A benchmark is sampled and rolled out by one net, so it grades other nets
-by that net's judgement and favours nets that play like it. A net is best
-judged on a benchmark from another line of training.
+A benchmark is of one rules, its header's `net.rules`, and `score`
+refuses a net of any other. It is sampled and rolled out by one net, so
+it grades other nets by that net's judgement and favours nets that play
+like it. A net is best judged on a benchmark from another line of
+training. When a net becomes the best of its rules, roll out a benchmark
+from it; the older ones stay as independent judges and as a record.
 
-**Rules.** A benchmark is of one rules, its header's `net.rules`, and
-`score` refuses a net of any other. Eleven are in use, of four rules:
-
-- **cubeful** (`bench-gadam`, `bench-ref`, `bench-cube0`, `bench-c3m`):
-  the cube in play, gammons and backgammons counting whether or not the
-  cube was turned, no Jacoby rule;
-- **money**, the `jacoby` rules (`bench-mgadam`, `bench-money`,
-  `bench-mc0`): the cube in play, and a gammon or backgammon counting
-  only once the cube is turned, so a win with the cube still centred is
-  one point;
-- **cubeless** (`bench-cl512`, `bench-cl256`): no cube, gammons and
-  backgammons counting;
-- **dmp** (`bench-dmp512`, `bench-dmp256`): no cube, only the win
-  counting.
-
-None has beavers. A net is scored only on benchmarks of its own rules:
-not a money net on a cubeful benchmark, nor a cubeful net on a money one.
-
-**Positions.** Each holds the hard decisions met in self-play of its
-net from the opening position, both sides playing at 2-ply: every play
-and every cube action chosen by a 2-ply search over the plays a 0-ply
-filter keeps, the best 8 within 0.16. Every game starts from the
-standard opening, so the positions are what that net's play reaches, in
-the proportions it reaches them, and nothing is subsampled. A decision
-is kept when it is close at 0-ply:
-
-- **cube:** wherever the player on roll may double, kept if double and
-  no double, or take and drop, are within 0.16 of each other by 0-ply;
-- **move:** for the roll thrown, kept if a second play is within 0.16 of
-  the best by 0-ply; the candidates rolled out are the best play by
-  0-ply and up to 7 more within 0.16 of it.
-
-A decision met more than once, as the opening rolls are, is written once
-with a weight of how often it was met, and is scored at that weight.
-
-**Rollouts.** Each candidate, and for a cube decision no double and double
-and take, is played out 1296 times by the same net at 0-ply, checkers and
-cube alike, to the end of the game: untruncated, so a game is scored as it
-ended, with no net's estimate at a leaf. The first two rolls of each
-block of 1296 games are every pair of rolls once, every alternative of a
-decision throws the same dice, and the net's luck is taken out
-(variance reduction). A decision records only where the cube lies
-(centred, the mover's or the opponent's), not its level: each rollout
-starts with the cube at 1 wherever it lies, so the equities are per unit
-of the cube, and only doubles made inside the rollout raise it.
-
-The cubeful benchmarks, the best first:
-
-| | `bench-gadam` | `bench-ref` | `bench-cube0` | `bench-c3m` |
-| --- | --- | --- | --- | --- |
-| net | `optsplit2/gadam-s1/run/35879906.net`, the best | `reference/cubeful256-5500000.net` | `cube0c/cube0-s1/run/9279906.net` | `cube0c/cube0-s1/run/3000000.net` |
-| net written (UTC) | 2026-12-05 07:07 | 2026-11-17 03:45 | 2026-11-19 05:10 | 2026-11-19 00:01 |
-| net hash | `bd3ff6d8525e9fec` | `23d1c0a9ea59cb7b` | `613cf5c9167d4164` | `c9743fac89b82a11` |
-| net hidden | 512,512 | 256,256 | 256,256 | 256,256 |
-| line of training | cube0c run cube0-s1, widened (optsplit2); cube at 0-ply | money256 run c2, cubeful stage; cube at 1-ply | cube0c run cube0-s1; cube at 0-ply | cube0c run cube0-s1; cube at 0-ply |
-| sample seed | 3700 | 3300 | 3200 | 3400 |
-| games played | 67 | 65 | 73 | 67 |
-| plies | 2893 | 2589 | 2763 | 2652 |
-| cube decisions met, kept | 1977, 221 | 1822, 250 | 1972, 254 | 1873, 248 |
-| move decisions met, kept | 2252, 1822 | 2144, 1802 | 2262, 1847 | 2208, 1824 |
-| records (repeats merged) | 2001 | 2005 | 2042 | 2025 |
-| decisions scored (all, double, take) | 2126, 221, 83 | 2114, 250, 62 | 2196, 254, 95 | 2148, 248, 76 |
-| rollout seed | 3701 | 3301 | 3201 | 3401 |
-| in `s3://fern-runs/rollouts/` | `gadam-cubeful/` | `ref256-cubeful/` | `cube0c-cubeful/` | `cube0c3m-cubeful/` |
-
-The money benchmarks, the best first:
-
-| | `bench-mgadam` | `bench-money` | `bench-mc0` |
-| --- | --- | --- | --- |
-| net | `gpurules/mgadam-s2/run/26640000.net`, the best | `money256/c2/money/5500000.net` | `money0/mc0-s2/run/8310217.net` |
-| net written (UTC) | 2026-12-05 21:19 | 2026-11-17 13:02 | 2026-12-03 01:05 |
-| net hash | `b2ba64614532ea50` | `736b2b32bfaf878b` | `e7437766970d12b0` |
-| net hidden | 512,512 | 256,256 | 256,256 |
-| line of training | gpurules run mgadam-s2: `optsplit2/gadam-s1/run/35879906.net` trained on under jacoby; cube at 0-ply | money256 run c2, money stage; cube at 1-ply | money0 run mc0-s2: `cube0c/cube0-s1/run/9279906.net` trained on under jacoby; cube at 0-ply |
-| sample seed | 4000 | 3500 | 3600 |
-| games played | 74 | 72 | 73 |
-| plies | 2811 | 2754 | 2823 |
-| cube decisions met, kept | 1928, 227 | 1921, 216 | 1938, 232 |
-| move decisions met, kept | 2291, 1837 | 2259, 1845 | 2249, 1835 |
-| records (repeats merged) | 2010 | 2007 | 2011 |
-| decisions scored (all, double, take) | 2153, 227, 89 | 2127, 216, 66 | 2154, 232, 87 |
-| rollout seed | 4001 | 3501 | 3601 |
-| in `s3://fern-runs/rollouts/` | `mgadam-money/` | `money256-money/` | `mc0-money/` |
-
-The cubeless and dmp benchmarks, the best of each first. They have no
-cube, so every decision is a move:
-
-| | `bench-cl512` | `bench-cl256` | `bench-dmp512` | `bench-dmp256` |
-| --- | --- | --- | --- | --- |
-| net | `gpurules/cl-s1/run/29350937.net`, the best | `reference/cubeless256-5600000.net` | `gpurules/dmp-s1/run/27070609.net`, the best | `reference/dmp256-5600000.net` |
-| net written (UTC) | 2026-12-05 21:53 | 2026-11-16 18:00 | 2026-12-05 21:54 | 2026-11-15 16:44 |
-| net hash | `c3af202975546ff2` | `47d4d1a068ad32a6` | `384a05645a19a0db` | `6818c02c1aa69656` |
-| net hidden | 512,512 | 256,256 | 512,512 | 256,256 |
-| line of training | gpurules run cl-s1: `bench-cl256`'s net widened | money256 run c2, cubeless stage | gpurules run dmp-s1: `bench-dmp256`'s net widened | money256 run c2, dmp stage |
-| rules | cubeless | cubeless | dmp | dmp |
-| sample seed | 4100 | 3800 | 4200 | 3900 |
-| games played | 55 | 56 | 46 | 49 |
-| plies | 2946 | 3100 | 2911 | 2863 |
-| move decisions met, kept | 2370, 2062 | 2411, 2086 | 2223, 2061 | 2213, 2048 |
-| records (repeats merged) | 2024 | 2040 | 2022 | 2011 |
-| decisions scored | 2062 | 2086 | 2061 | 2048 |
-| rollout seed | 4101 | 3801 | 4201 | 3901 |
-| in `s3://fern-runs/rollouts/` | `cl-cubeless/` | `cubeless256-cubeless/` | `dmp512-dmp/` | `dmp256-dmp/` |
-
-A decision is counted each time it was met, so the scored counts exceed
-the records. Every kept cube decision is scored as double or not, and as
-take or drop too where the sampler doubled, which is why takes are few.
-The settings common to all eleven, as the headers name them:
-
-    sample.ply 2           sample.play-candidates 8   sample.play-delta 0.16
-    sample.candidate-ply 0 sample.candidates 8        sample.delta 0.16
-    sample.cube-screen-ply 0                          sample.cube-delta 0.16
-    rollout.games 1296     rollout.stratified-rolls 2 rollout.vr on
-    rollout.checker-ply 0  rollout.cube-ply 0         rollout.truncate off
-    rollout.start-cube-turns 0
-
-Each rollout ran on a Xeon 8488C at 16 lanes (AVX-512), built by gcc
-11.4.0 with `-ffp-contract=fast`; `docs/rollouts.md` defines every field.
-
-Net names in this section and the next are keys in `s3://fern-runs/`,
-or runs there: `money0/mold-s2` is the run in `s3://fern-runs/money0/
-mold-s2/`, and its checkpoint at 14,057,347 games is `money0/mold-s2/run/
-14057347.net`. money256's stages keep their checkpoints without `run/`,
-as `money256/c2/money/5500000.net`. `reference/cubeful256-5500000.net` is
-a copy of `money256/c2/cubeful/5500000.net`, byte for byte. A net's
-written time is when training saved it, from the timestamped line its
-run's `train.log` has for that checkpoint; a copy has its source's time,
-since copying resets the date S3 shows.
-
-**Run names.** Cloud runs launched by `tools/sky/launch.sh` with an id
-are named `<rules>-<id>-<parent>-<op><shape>-<backup>-s<k>`, as
-`cbf-dkpbla-qocrihs1-d999-x-s1`: rules `dmp`, `cbl`, `cbf` or `jac`; a
-six-letter id; the parent's id and seed, or `root`; `d`eepened (a layer
-before the output), `w`idened, `c`ontinued or `n`ew; the shape, a hex
-digit a hidden layer, its width's log 2 (`99` is 512,512, `AA`
-1024,1024); the backups, `s`ampled, se`x`tet, `b`ellman, with the train
-ply after `b` when not 0 (`xb1`). `tools/sky/names.sh` defines them.
-Every id has a row in `jobs/runs.tsv`, which says what the arm is and
-what tells it from its siblings. Arms without an id are named
-`<arm>-<shape>-s<k>`, and runs before 2026-12-05 `<arm>-s<k>`.
-
-**Which judge.** Each best benchmark grades its own net a little high:
-its own net's twin of another seed scores 0.0000 to 0.0005 behind it on
-it, though on the independent ones the twins are level. So:
-
-- **cubeful:** judge by `bench-gadam`, with `bench-ref` beside it. Every
-  cubeful net since `cube0c` is of the `cube0c/cube0-s1` line, as are
-  `bench-gadam`, `bench-cube0` and `bench-c3m`; only `bench-ref`, of the
-  money256 line, is from another.
-- **money:** judge by `bench-mgadam`, with `bench-money` (the money256
-  line) and `bench-mc0` (the `cube0c/cube0-s1` line) beside it. A net
-  ahead on all three is ahead whichever judge is used.
-- **cubeless and dmp:** judge by `bench-cl512` and `bench-dmp512`, with
-  `bench-cl256` and `bench-dmp256` beside them. These rules have had one
-  line of training each, money256's first stages and their widened
-  continuations, so every benchmark of them is of the line it judges.
+**`docs/results.md` is the record of what has been made:** the best net
+of each rules (dmp, cubeless, cubeful and money), every benchmark with
+its net, settings and place in `s3://fern-runs/rollouts/`, which
+benchmark judges which rules, and every net of note scored on them
+beside gnubg and PureTD, in play as well. A new best net, a new
+benchmark or a new score goes there, not here.
 
 Each benchmark is in its directory of `s3://fern-runs/rollouts/` as
 `bench.bm` and `bench.bm.games`, beside the sample, the net and the
@@ -1064,311 +888,17 @@ over several checkpoints (`tools/sky/score-hours.sh -k`). The older
 `bench256` files of cubeless and dmp are fernbm 1, whose cube was
 decided at 1-ply, and `score` refuses them.
 
-## Nets
-
-**The best net of each rules on 2026-12-08**, each of which has rolled
-out the best benchmark of its rules ("Benchmarks"):
-
-| rules | best net | hidden | its loss at 0-ply on its own benchmark | previous best on it |
-| ----- | -------- | ------ | -------------------------------------- | ------------------- |
-| cubeful | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | 512,512,512 | 0.0030 on `bench-gadam` | 0.0041, `optsplit2/gadam-s1/run/35879906.net` |
-| money | `gpurules/mgadam-s2/run/26640000.net` | 512,512 | 0.0040 on `bench-mgadam` | 0.0073, `money0/mold-s2/run/14057347.net` |
-| cubeless | `gpurules/cl-s1/run/29350937.net` | 512,512 | 0.0030 on `bench-cl512` | 0.0061, `reference/cubeless256-5600000.net` |
-| dmp | `gpurules/dmp-s1/run/27070609.net` | 512,512 | 0.0021 on `bench-dmp512` | 0.0048, `reference/dmp256-5600000.net` |
-
-All four are relu tesauro nets trained by one recipe on one NVIDIA L4:
-adam at batch 1024 with 4096 slots (`set gpu learn`), sextet, a cosine
-schedule from alpha 1e-4 to a tenth of it, in about 4 training hours
-(`jobs/sky/optsplit2.sh`, `jobs/sky/gpurules.sh`). Each loses about half
-what the best before it lost on its own benchmark, and is ahead on every
-benchmark of its rules. The cubeful net has since had a third hidden
-layer added and trained on by the same recipe (`jobs/sky/deep3.sh`); it
-is still judged first by `bench-gadam`, which its parent rolled out, so
-that benchmark favours the parent if anything.
-
-Each net's loss at 0-ply on every benchmark of its rules, all decisions
-(the doubles alone in brackets), the best benchmark first. Each is named
-by its key, as in "Benchmarks":
-
-| cubeful | written (UTC) | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
-| ------- | ------------- | ----------- | --------- | ----------- | --------- |
-| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, the best | 2026-12-08 00:34 | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
-| `deep3/cbf-gcfzth-qocrihs1-d999-x-s2/run/67559906.net`, its twin of another seed | 2026-12-08 | 0.0032 (0.0018) | 0.0064 (0.0030) | 0.0055 (0.0048) | 0.0052 (0.0042) |
-| `optsplit2/gadam-s1/run/35879906.net`, the best before and their start | 2026-12-05 07:07 | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
-| `optsplit2/gadam-s3/run/35879906.net`, its twin of another seed | 2026-12-05 07:10 | 0.0046 (0.0032) | 0.0070 (0.0026) | 0.0065 (0.0043) | 0.0064 (0.0045) |
-| `grow512b/w512-s1/run/14512311.net`, the best before that | 2026-12-04 08:31 | 0.0073 (0.0064) | 0.0089 (0.0037) | 0.0086 (0.0081) | 0.0084 (0.0082) |
-| `cube0c/cube0-s1/run/9279906.net`, the start of both | 2026-11-19 05:10 | 0.0084 (0.0070) | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
-| `reference/cubeful256-5500000.net` | 2026-11-17 03:45 | 0.0097 (0.0239) | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
-
-| money | written (UTC) | bench-mgadam | bench-money | bench-mc0 |
-| ----- | ------------- | ------------ | ----------- | --------- |
-| `gpurules/mgadam-s2/run/26640000.net`, the best | 2026-12-05 21:19 | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
-| `gpurules/mgadam-s1/run/26640000.net`, its twin of another seed | 2026-12-05 21:16 | 0.0040 (0.0020) | 0.0090 (0.0045) | 0.0054 (0.0020) |
-| `money0/mold-s2/run/14057347.net`, the best before | 2026-12-03 01:07 | 0.0073 (0.0040) | 0.0110 (0.0042) | 0.0081 (0.0071) |
-| `money256/c2/money/5500000.net`, its start | 2026-11-17 13:02 | 0.0100 (0.0289) | 0.0142 (0.0306) | 0.0116 (0.0382) |
-
-| cubeless | written (UTC) | bench-cl512 | bench-cl256 |
-| -------- | ------------- | ----------- | ----------- |
-| `gpurules/cl-s1/run/29350937.net`, the best | 2026-12-05 21:53 | 0.0030 | 0.0032 |
-| `gpurules/cl-s2/run/29089217.net`, its twin of another seed | 2026-12-05 21:57 | 0.0032 | 0.0035 |
-| `reference/cubeless256-5600000.net`, the best before and their start | 2026-11-16 18:00 | 0.0061 | 0.0063 |
-
-| dmp | written (UTC) | bench-dmp512 | bench-dmp256 |
-| --- | ------------- | ------------ | ------------ |
-| `gpurules/dmp-s1/run/27070609.net`, the best | 2026-12-05 21:54 | 0.0021 | 0.0030 |
-| `gpurules/dmp-s2/run/27257794.net`, its twin of another seed | 2026-12-05 21:57 | 0.0021 | 0.0031 |
-| `reference/dmp256-5600000.net`, the best before and their start | 2026-11-15 16:44 | 0.0048 | 0.0055 |
-
-- **cubeful: `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`.**
-  `optsplit2/gadam-s1/run/35879906.net` with a third hidden layer of 512
-  added before the output (`deepen 2`, which leaves its values as they
-  were), trained on by the recipe above at alpha 5e-5 over 31.7M more
-  games in 6.8 training hours (`jobs/sky/deep3.sh`, arm `dlo`). Paired
-  with its parent it is ahead by 0.0011 +/- 0.0003 on `bench-gadam`,
-  0.0005 +/- 0.0002 on `bench-ref`, 0.0006 +/- 0.0003 on `bench-cube0`
-  and 0.0011 +/- 0.0004 on `bench-c3m`, 8 to 27%; its doubles lose less
-  on all four. Every 512,512,512 arm of `deep3`, at alpha 5e-5, 1e-4 or
-  2e-4 or with a warmup, ended 0.0005 to 0.0008 ahead of the parent
-  trained on as long at 512,512, which barely moved: the third layer is
-  the gain, not the extra training. The rate and warmup made little
-  difference; `dlo-s1` is listed for the lowest loss on `bench-gadam`.
-- **cubeful before it: `optsplit2/gadam-s1/run/35879906.net`, or
-  `optsplit2/gadam-s3`'s, alike.** `cube0c/cube0-s1/run/9279906.net` widened to
-  512,512 and trained cubeful by the recipe above over 26.6M games in
-  3.6 training hours (`jobs/sky/optsplit2.sh`). Paired with
-  `grow512b/w512-s1/run/14512311.net`, it is ahead by 0.0032 +/- 0.0004
-  on `bench-gadam`, and by 0.0019 +/- 0.0006 on `bench-ref`, 0.0027 +/-
-  0.0005 on `bench-cube0` and 0.0022 +/- 0.0006 on `bench-c3m`, 21 to
-  31% on those three, which it did not make. Three seeds of it agree to
-  within 0.0005 on each of those; `gadam-s1` is listed for its lead on
-  `bench-ref` and `bench-cube0`, which is within noise of `gadam-s3`'s.
-  On `bench-ref` the gain is in checker play; on the other two its
-  doubles lose half as much. `optsplit2` found the gain to be adam and
-  the GPU's games an hour together: each alone is about a third of it.
-- **money: `gpurules/mgadam-s2/run/26640000.net`, or `gpurules/
-  mgadam-s1`'s, alike.** jacoby: the best cubeful net,
-  `optsplit2/gadam-s1/run/35879906.net`, trained on under the jacoby
-  rules by the recipe above, 26.6M games in 3.4 training hours
-  (`jobs/sky/gpurules.sh`, arm `mgadam`, "money from gadam"). Paired
-  with `money0/mold-s2/run/14057347.net`, it is ahead by 0.0033 +/-
-  0.0004 on `bench-mgadam`, and by 0.0022 +/- 0.0005 on `bench-money`
-  and 0.0025 +/- 0.0005 on `bench-mc0`, 20 and 31% on those two, which
-  it did not make. Its doubles lose a third as much on `bench-mc0` and
-  as much on `bench-money`. The other money arm, `mold`, the best money
-  net before widened to 512,512 and trained the same way, ended 0.0003
-  behind it on both of those over two seeds: carrying the cubeful net
-  over to money is as good a start, or better. The two seeds differ by
-  0.0002 either way; `mgadam-s2` is listed for its lower loss on
-  `bench-money`.
-- **cubeless: `gpurules/cl-s1/run/29350937.net`, or `gpurules/cl-s2`'s,
-  alike.** `reference/cubeless256-5600000.net` widened to 512,512 and
-  trained cubeless by the recipe above, 23.8M games in 4 training hours
-  (`jobs/sky/gpurules.sh`, arm `cl`). Paired with its start it is ahead
-  by 0.0031 +/- 0.0004 on `bench-cl512` and 0.0032 +/- 0.0004 on
-  `bench-cl256`, about half. `cl-s1` is ahead of `cl-s2` by 0.0003 +/-
-  0.0002 on `bench-cl256`.
-- **dmp: `gpurules/dmp-s1/run/27070609.net`, or `gpurules/dmp-s2`'s,
-  alike.** `reference/dmp256-5600000.net` widened to 512,512 and trained
-  dmp by the recipe above, 21.5M games in 4 training hours
-  (`jobs/sky/gpurules.sh`, arm `dmp`). Paired with its start it is ahead
-  by 0.0027 +/- 0.0002 on `bench-dmp512` and 0.0025 +/- 0.0004 on
-  `bench-dmp256`, about half. The two seeds differ by 0.0001 +/- 0.0002.
-  Its run stopped at 4 hours with the rate at 0.18 of its peak, not 0.1:
-  the episodes were set by the cubeful rate of games, and dmp's games
-  are longer. It may gain more by finishing the schedule, or at a
-  higher rate, since dmp's values span a third of the others' range.
-- **The best before, cubeful: `grow512b/w512-s1/run/14512311.net`, or
-  `grow512b/w512-s2`'s, alike.** 512,512 relu, tesauro: `cube0c/cube0-s1/run/9279906.net`
-  widened to 512,512 by `widen` and trained cubeful for 16 hours, sextet,
-  alpha 0.0005 (`jobs/sky/grow512b.sh`). Paired with the net it grew
-  from, each is ahead on all three benchmarks, by 0.0006 to 0.0012, and
-  ahead of the same start trained 16 hours at 256,256 by 0.0006 on
-  `bench-ref`. The gain is in checker play; the doubles are as good as
-  before. It costs about 3 times as much a ply, in training and in play.
-  The two seeds differ by 0.0001 +/- 0.0002 on `bench-ref`, so neither
-  is the better; `w512-s1` is listed first for that 0.0001.
-- **Its start, `cube0c/cube0-s1/run/9279906.net`.** 256,256 relu,
-  tesauro: `reference/cubeless256-5600000.net` trained cubeful for 8
-  hours with the cube at 0-ply (`jobs/sky/cube0.sh`). Its doubles lose a
-  sixth of what `reference/cubeful256-5500000.net`'s do on `bench-ref`.
-  Six more hours of training, by sextet or Bellman at alpha 0.001 or
-  0.0005, did not improve it on `bench-ref`
-  (`jobs/sky/finish256.sh`), though it gained about 0.0006 on the other
-  two, which its own line made: at 256,256 it has stopped improving.
-  Widened to 512,512 and trained 7 hours at alpha 0.001, it gained about
-  0.0004 on `bench-ref` (`jobs/sky/grow512.sh`), but one seed diverged
-  three times at that rate; `jobs/sky/grow512b.sh` above is the same at
-  0.0005 for 16 hours.
-- **The best before, money: `money0/mold-s2/run/14057347.net`, or
-  `money0/mold-s1`'s, alike.** 256,256 relu, tesauro, jacoby. The
-  `money0` experiment (`jobs/sky/money0-cube0.sh`) trained two starts for
-  8 hours each under the jacoby rules with the cube at 0-ply, two seeds
-  each:
-  - arms `mold-s1` and `mold-s2` started from
-    `money256/c2/money/5500000.net`, which learned the cube at 1-ply;
-  - arms `mc0-s1` and `mc0-s2` started from
-    `cube0c/cube0-s1/run/9279906.net`, cubeful, cube at 0-ply.
-
-  The `mold` runs' doubles lose a fifth or less of what
-  `money256/c2/money/5500000.net`'s do on both benchmarks. The `mc0`
-  runs ended 0.0003 to 0.0004 behind the `mold` runs on both
-  benchmarks, even `bench-mc0`, which `mc0-s2` made, so
-  `money256/c2/money/5500000.net` was the better start then; `gpurules`
-  found the reverse with the much stronger `optsplit2/gadam-s1` as the
-  cubeful start.
-
-**Against gnubg and PureTD.** Every benchmark has gnubg 1.07 at 0, 1
-and 2-ply scored on it by `tools/gnubg/`, and PureTD's published nets
-(`best_models/`) by `score <bench> puretd:<export> <net>`, each as it
-plays, the same way and on the same decisions as fern's nets. PureTD
-decides at 0-ply. All decisions, the doubles alone in brackets; gnubg's
-choices are kept beside each benchmark as `gnubg-<ply>.txt`:
-
-| cubeful | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
-| ------- | ----------- | --------- | ----------- | --------- |
-| `optsplit2/gadam-s1/run/35879906.net`, fern's best | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
-| PureTD `cubeful_money_512_512_256_256` | 0.0043 (0.0073) | 0.0062 (0.0034) | 0.0056 (0.0047) | 0.0052 (0.0047) |
-| PureTD `cubeful_money_512_512_256` | 0.0049 (0.0083) | 0.0079 (0.0037) | 0.0070 (0.0099) | 0.0058 (0.0072) |
-| gnubg 0-ply | 0.0068 (0.0094) | 0.0088 (0.0051) | 0.0087 (0.0075) | 0.0077 (0.0084) |
-| gnubg 1-ply | 0.0043 (0.0071) | 0.0064 (0.0033) | 0.0059 (0.0057) | 0.0059 (0.0080) |
-| gnubg 2-ply | 0.0023 (0.0030) | 0.0048 (0.0020) | 0.0038 (0.0026) | 0.0035 (0.0023) |
-
-| money | bench-mgadam | bench-money | bench-mc0 |
-| ----- | ------------ | ----------- | --------- |
-| `gpurules/mgadam-s2/run/26640000.net`, fern's best | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
-| PureTD `cubeful_money_512_512_256_256` | 0.0022 (0.0010) | 0.0076 (0.0037) | 0.0038 (0.0010) |
-| PureTD `cubeful_money_512_512_256` | 0.0037 (0.0015) | 0.0081 (0.0040) | 0.0057 (0.0015) |
-| gnubg 0-ply | 0.0073 (0.0126) | 0.0110 (0.0049) | 0.0083 (0.0126) |
-| gnubg 1-ply | 0.0052 (0.0123) | 0.0086 (0.0049) | 0.0070 (0.0162) |
-| gnubg 2-ply | 0.0023 (0.0019) | 0.0067 (0.0033) | 0.0033 (0.0013) |
-
-| cubeless | bench-cl512 | bench-cl256 |
-| -------- | ----------- | ----------- |
-| `gpurules/cl-s1/run/29350937.net`, fern's best | 0.0030 | 0.0032 |
-| PureTD `cubeless_prob5_512_512_256_256` | 0.0015 | 0.0025 |
-| PureTD `cubeless_money_512_512_256_256` | 0.0019 | 0.0029 |
-| PureTD `cubeless_money_512_512_256` | 0.0025 | 0.0033 |
-| gnubg 0-ply | 0.0040 | 0.0048 |
-| gnubg 1-ply | 0.0026 | 0.0031 |
-| gnubg 2-ply | 0.0011 | 0.0017 |
-
-| dmp | bench-dmp512 | bench-dmp256 |
-| --- | ------------ | ------------ |
-| `gpurules/dmp-s1/run/27070609.net`, fern's best | 0.0021 | 0.0030 |
-| PureTD `dmp_512_512_256_256` | 0.0019 | 0.0031 |
-| PureTD `dmp_512_512_256` | 0.0028 | 0.0035 |
-| gnubg 0-ply | 0.0037 | 0.0043 |
-| gnubg 1-ply | 0.0020 | 0.0031 |
-| gnubg 2-ply | 0.0012 | 0.0020 |
-
-At 0-ply, PureTD's 4-layer nets are fern's equal or better on every
-benchmark, though every one was made by a fern net. Paired decision by
-decision with fern's best net, its 4-layer net less fern's is:
-
-- cubeful: +0.0002 +/- 0.0010 on `bench-gadam`, -0.0008 +/- 0.0005 on
-  `bench-ref`, -0.0003 +/- 0.0005 on `bench-cube0` and -0.0010 +/-
-  0.0005 on `bench-c3m`. The gain is in checker play; its doubles are
-  level, but for `bench-gadam`, where they lose 0.0045 +/- 0.0044 more.
-- money: -0.0018 +/- 0.0003 on `bench-mgadam`, -0.0012 +/- 0.0006 on
-  `bench-money` and -0.0018 +/- 0.0004 on `bench-mc0`: 14 to 45% less.
-  Most of it is checker play; its doubles and takes are ahead too, but
-  within two errors.
-- cubeless: -0.0015 +/- 0.0002 on `bench-cl512` and -0.0007 +/- 0.0003
-  on `bench-cl256` for its prob5 net, and -0.0011 and -0.0003 (+/-
-  0.0002) for its equity net.
-- dmp: -0.0002 +/- 0.0001 on `bench-dmp512` and +0.0001 +/- 0.0002 on
-  `bench-dmp256`, level.
-
-PureTD's 3-layer nets are behind its 4-layer ones everywhere. Against
-fern's best they are behind on cubeful but for `bench-c3m`, and on dmp;
-level on money; and on cubeless ahead on `bench-cl512` (-0.0005 +/-
-0.0002) and level on `bench-cl256`. gnubg at 0-ply is behind fern's best
-on every benchmark, by 0.0010 to 0.0033 by the losses alone, and its
-doubles are worse on every benchmark with a cube. gnubg at 1-ply is
-about level with fern's best at 0-ply, but behind on `bench-mgadam` and
-`bench-mc0`; at 2-ply it is ahead on every benchmark. The benchmarks are
-fern's own self-play rolled out by fern, so the comparison leans fern's
-way, which makes PureTD's lead the more telling.
-
-How much it leans can be bounded for one cause. A play outside a
-record's candidates was never rolled out and is charged the record's
-worst loss; the benchmark's own net never misses, but PureTD's 4-layer
-nets and gnubg each miss 30 to 130 moves of about 2,000. Their misses
-were charged 0.0001 to 0.0016 a move decision (PureTD) and 0.0003 to
-0.0016 (gnubg 0-ply), and fern's best 0.0000 to 0.0013. On the move decisions where neither side missed, the
-paired move loss of PureTD's 4-layer net less fern's best is -0.0010 on
-`bench-gadam`, -0.0013 `bench-ref`, -0.0014 `bench-cube0`, -0.0014
-`bench-c3m`; -0.0022 `bench-mgadam`, -0.0021 `bench-money`, -0.0021
-`bench-mc0`; -0.0017 (prob5) `bench-cl512`, -0.0009 `bench-cl256`;
--0.0003 `bench-dmp512` and -0.0000 `bench-dmp256` (each +/- 0.0001 to
-0.0006): PureTD's lead in checker play is the same or larger there, so
-the charge does not explain it. gnubg 0-ply less fern's best on the same
-footing is +0.0007 to +0.0023, behind on every benchmark; gnubg 1-ply
--0.0012 to -0.0001, a little ahead on most; and gnubg 2-ply -0.0033 to
--0.0011, ahead on all. The other lean, that the candidates and the
-rollout are a fern net's, is not measured: that needs benchmarks of
-each engine's own (fg-7xk).
-
-**In play.** The same nets as sides in a game (`match`), each under its
-own rules, 40,000 games with paired dice, seed 21, every side at 0-ply,
-fern's points a game +/- its standard error (fern 8344ac9). These are
-game results, beside the losses above and not in place of them:
-
-| rules | fern's net | vs gnubg 0-ply | vs PureTD 4-layer |
-| ----- | ---------- | -------------- | ----------------- |
-| money | `gpurules/mgadam-s2/run/26640000.net` | +0.058 +/- 0.013 | -0.060 +/- 0.013 (`cubeful_money`) |
-| cubeless | `gpurules/cl-s1/run/29350937.net` | +0.024 +/- 0.006 | -0.025 +/- 0.006 (`prob5`), -0.028 +/- 0.006 (`cubeless_money`) |
-| dmp | `gpurules/dmp-s1/run/27070609.net` | +0.026 +/- 0.005 | -0.003 +/- 0.004 (`dmp`) |
-| cubeful | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | +0.079 +/- 0.013 | -0.024 +/- 0.013 (`cubeful_money`), +0.032 +/- 0.013 (3-layer) |
-| cubeful | `optsplit2/gadam-s1/run/35879906.net`, its start | +0.053 +/- 0.013 | -0.041 +/- 0.013 (`cubeful_money`), -0.003 +/- 0.013 (3-layer) |
-
-fern beats gnubg 0-ply under every rules, trails PureTD's 4-layer nets
-under money and cubeless, and is level with it at dmp, as the losses
-above have it. Cubeful (fern 2c8a693; PureTD's cubeful net is jacoby-
-trained, played here without jacoby), the third layer of `deep3` closes
-about half the gap to PureTD's 4-layer net and puts fern ahead of its
-3-layer one; at 1-ply gnubg is level with it, -0.038 +/- 0.026 over
-10,000 games. Every `deep3` arm's nets beat their 512,512 control and
-their start in play, as on the benchmarks (`jobs/sky/deep3.sh`).
-
-Where PureTD's lead comes from shows in how the games ended (`match`'s
-breakdown, same games). Cubeless, it is gammons: each side wins about
-14,400 single games, but PureTD wins 5,500 gammons to fern's 5,105,
--0.020 of the -0.025. Under money, gammons (-0.029) and singles (-0.025)
-both trail, -0.048 of it from games where the cube was turned and only
--0.005 from drops, so it is the play in gammonish, cubed games rather
-than the cube calls. At dmp, where a gammon counts as one game, PureTD
-wins 2,988 backgammons to fern's 1,178 for nothing. On the cubeful
-benchmarks deep3's third hidden layer (`deep3/...dlo-s1`) closes most
-of PureTD's lead in checker play where neither missed: -0.0009 to
-+0.0001 a move, where its parent `optsplit2/gadam-s1` trailed by 0.0010
-to 0.0014;
-whether depth does the same for money and cubeless is fg-t36.3.
-It is not that fern's values are off in gammonish positions: on
-`bench-cl512`'s 2,024 positions after each move record's best play,
-`cl-s1`'s 0-ply equity is as close to the benchmark's rollout as
-PureTD `prob5-4l`'s (rms 0.027 to 0.031, mean +0.005 to +0.004), and
-against 200 games played out from each it is as close at every share of
-gammons; PureTD's five probabilities are also on the mark, within 0.001
-of the frequencies played out. So the cubeless gap is in which plays the
-values pick, not in their level (fg-f61).
-
-At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
-`cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
-0.0007 over all decisions: level on moves (-0.0000 +/- 0.0007), and
-ahead on doubles (-0.0031 +/- 0.0025) and takes (-0.0068 +/- 0.0048). On
-`bench-ref` gnubg is ahead of `reference/cubeful256-5500000.net`, the
-benchmark's own, by -0.0031 +/- 0.0008, nearly all of it doubles. On
-the fernbm 1 `bench256` files, which `score` refuses but whose moves
-still stand, gnubg at 2-ply loses 0.0015 on cubeless and 0.0021 on dmp.
-
-The other `reference/` nets in the bucket are copies of money256's
-first two stages: `dmp256-5600000.net` of `money256/c2/dmp/5600000.net`
-and `cubeless256-5600000.net` of `money256/c2/cubeless/5600000.net`.
-`cube0c/cube0-s1` and money256's cubeful stage both started from the
-cubeless one. The 128-wide
-ones, `dmp128`, `cubeless128` and `tpd128`, and money128's nets, are of a
-retired encoding and do not load.
+**Run names.** Cloud runs launched by `tools/sky/launch.sh` with an id
+are named `<rules>-<id>-<parent>-<op><shape>-<backup>-s<k>`, as
+`cbf-dkpbla-qocrihs1-d999-x-s1`: rules `dmp`, `cbl`, `cbf` or `jac`; a
+six-letter id; the parent's id and seed, or `root`; `d`eepened (a layer
+before the output), `w`idened, `c`ontinued or `n`ew; the shape, a hex
+digit a hidden layer, its width's log 2 (`99` is 512,512, `AA`
+1024,1024); the backups, `s`ampled, se`x`tet, `b`ellman, with the train
+ply after `b` when not 0 (`xb1`). `tools/sky/names.sh` defines them.
+Every id has a row in `jobs/runs.tsv`, which says what the arm is and
+what tells it from its siblings. Arms without an id are named
+`<arm>-<shape>-s<k>`, and runs before 2026-12-05 `<arm>-s<k>`.
 
 ## Bearoff databases
 

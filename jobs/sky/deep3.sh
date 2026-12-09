@@ -101,7 +101,7 @@ dwu-s2 1302 sextet:28800
 # Verdict: the third layer pays, about 20% less loss than 512,512 trained
 # as long, on 40% fewer games. Rate and warmup hardly matter; 5e-5 (dlo) is
 # the safe pick. dlo-s1, cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net,
-# is the new best cubeful net (README "Nets"): against its parent -0.0011
+# is the new best cubeful net (docs/results.md): against its parent -0.0011
 # +/- 0.0003 bench-gadam, -0.0005 +/- 0.0002 bench-ref, -0.0006 +/- 0.0003
 # bench-cube0, -0.0011 +/- 0.0004 bench-c3m.
 #

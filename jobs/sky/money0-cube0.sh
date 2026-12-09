@@ -63,8 +63,7 @@ mc0-s2 802 sextet:28800
 #
 # A second money benchmark, bench-mc0, sampled and rolled out by
 # money0/mc0-s2/run/8310217.net (s3://fern-runs/rollouts/mc0-money/), as
-# README.md's
-# "Benchmarks" says, settles the start. It favours mc0's line, and mc0 is
+# docs/results.md's "Benchmarks" says, settles the start. It favours mc0's line, and mc0 is
 # still behind on it: mc0 less mold, mean of 5 checkpoints, +0.0004 and
 # +0.0004, mean +0.0004 (s3://fern-runs/money0/result-bench-mc0.txt).
 #
