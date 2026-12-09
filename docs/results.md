@@ -244,6 +244,31 @@ settings below, loaded as `puretd:<export>`. They go to
 nets, PureTD's and gnubg at 0, 1 and 2-ply are scored on them, and a
 fern net is judged ahead of PureTD only if it is ahead there too.
 
+Shards took about 21 minutes each on a c7i.48xlarge spot machine. They
+are in `../runs/puretd-bench/<rules>/`, made and scored by
+`../runs/puretd-bench/go.sh`.
+
+`puretd-jacoby` (70 games, 2,158 decisions: 1,841 moves, 227 doubles,
+90 takes). Loss at 0-ply unless named, paired errors about 0.0002-0.0004:
+
+| player | all | move | double | take |
+| ------ | --- | ---- | ------ | ---- |
+| PureTD `cubeful-4l`, the sampler | 0.0016 | 0.0017 | 0.0015 | 0.0001 |
+| gnubg 2-ply | 0.0016 | 0.0018 | 0.0007 | 0.0001 |
+| PureTD `cubeful-3l-27a728cf` | 0.0027 | 0.0028 | 0.0022 | 0.0012 |
+| fern `deep256/jac-zijkoi-tgxspds2-d998-x-s1/run/68400000.net` (512,512,256) | 0.0028 | | | |
+| fern its twin, s2 | 0.0029 | | | |
+| fern `gpurules/mgadam-s2/run/26640000.net` (512,512), their parent | 0.0035 | 0.0037 | 0.0031 | 0.0001 |
+| gnubg 1-ply | 0.0042 | 0.0034 | 0.0120 | 0.0014 |
+| gnubg 0-ply | 0.0060 | 0.0053 | 0.0137 | 0.0023 |
+
+The sampler scores best on its own benchmark: the rollouts are its play,
+so the benchmark favours it, as fern's favour fern. On PureTD's own
+ground, fern's 512,512,256 is level with PureTD's net of that shape
+(0.0028 vs 0.0027) and ahead of gnubg 0 and 1-ply. On fern's benchmarks
+the same deep256 net trails PureTD 3L by 0.0004-0.0009 (fg-3vc.2), so
+neither benchmark makes the comparison come out differently.
+
 ## Every net on every benchmark
 
 Each net's loss at 0-ply on every benchmark of its rules, all decisions
