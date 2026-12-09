@@ -1151,6 +1151,22 @@ about level with fern's best at 0-ply, but behind on `bench-mgadam` and
 fern's own self-play rolled out by fern, so the comparison leans fern's
 way, which makes PureTD's lead the more telling.
 
+**In play.** The same nets as sides in a game (`match`), each under its
+own rules, 40,000 games with paired dice, seed 21, every side at 0-ply,
+fern's points a game +/- its standard error (fern 8344ac9). These are
+game results, beside the losses above and not in place of them:
+
+| rules | fern's net | vs gnubg 0-ply | vs PureTD 4-layer |
+| ----- | ---------- | -------------- | ----------------- |
+| money | `gpurules/mgadam-s2/run/26640000.net` | +0.058 +/- 0.013 | -0.060 +/- 0.013 (`cubeful_money`) |
+| cubeless | `gpurules/cl-s1/run/29350937.net` | +0.024 +/- 0.006 | -0.025 +/- 0.006 (`prob5`), -0.028 +/- 0.006 (`cubeless_money`) |
+| dmp | `gpurules/dmp-s1/run/27070609.net` | +0.026 +/- 0.005 | -0.003 +/- 0.004 (`dmp`) |
+
+fern beats gnubg 0-ply under every rules, trails PureTD's 4-layer nets
+under money and cubeless, and is level with it at dmp, as the losses
+above have it. The cubeful nets' matches are with the `deep3` write-up
+(`jobs/sky/deep3.sh`).
+
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
 `cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
 0.0007 over all decisions: level on moves (-0.0000 +/- 0.0007), and
