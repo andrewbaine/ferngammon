@@ -2509,6 +2509,14 @@ static const char *cmd_score_pair(Session *s, const char *bench,
                      res[1].kind[k].misses, d->units,
                      pair.by_games ? "games" : "records");
         }
+        if (pair.hits.decisions > 0)
+            log_line(stdout, "score %s: %s, ply %d: %-6s %6ld decisions  "
+                     "a %.4f  b %.4f  a-b %+.4f +/- %.4f  where neither "
+                     "missed; misses charged a %.4f  b %.4f", bench,
+                     rules_name(score_bench_rules(b)), s->score_ply, "move",
+                     pair.hits.decisions, pair.hits_a, pair.hits_b,
+                     pair.hits.loss, pair.hits.se, pair.charge_a,
+                     pair.charge_b);
         log_line(stdout, "score %s: a %s, b %s  %.1fs", bench, path_a, path_b,
                  now() - start);
     }

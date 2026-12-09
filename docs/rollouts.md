@@ -941,7 +941,13 @@ and contribute no difference at all, so the paired error is much smaller
 than either score's own: on 2,040 dmp decisions two neighbouring
 checkpoints scored 0.0055 and 0.0060, each +/- 0.0004, and their paired
 difference was -0.0005 +/- 0.0002. It also says how many decisions the two
-chose differently, and each one's misses. Either side may be
+chose differently, and each one's misses. A last line gives the move
+decisions where neither missed, each one's loss on them and the paired
+difference, and what each one's misses were charged per move decision.
+A miss is charged the record's worst loss, so the charge is the most the
+engine's move loss could fall if every play it missed were in truth the
+best; the decisions where neither missed are free of that charge. Either
+side may be
 `puretd:<export>`, a PureTD net (`src/puretd.h`), which decides as it does
 in play, at 0-ply whatever `set score ply` says; gnubg is scored by
 `tools/gnubg/` instead.
@@ -987,7 +993,10 @@ Two things favour the net. The benchmark was rolled out by a fern net, so
 where gnubg disagrees with it, gnubg is graded by fern's play. And a play
 of gnubg's that is not among a record's candidates is charged the
 record's worst loss, an understatement: 3 to 5% of gnubg's plays are
-misses, against none for the net that made the benchmark. gnubg's 0-ply
+misses, against none for the net that made the benchmark. Given a net's
+details, `score.py` also gives the paired difference on the move
+decisions where neither missed, and each one's misses' charge, as
+`score <bench> <a> <b>` does. gnubg's 0-ply
 is also more than one net: it has its own for races and crashed
 positions, and exact bearoff databases.
 

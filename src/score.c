@@ -451,11 +451,17 @@ void score_run_free(ScoreRun *r) {
     free(r);
 }
 
+/* What totals averages: a's loss, b's, or a's less b's. */
+typedef enum { OF_A, OF_B, A_LESS_B, A_MISSES, B_MISSES } Quantity;
+
 /* Each kind's mean of a per-decision quantity and its error, grouped by
- * unit and summed in order, so that the threads cannot change it. With b
- * not NULL the quantity is a's loss less b's. */
+ * unit and summed in order, so that the threads cannot change it. b may be
+ * NULL for OF_A. A_MISSES is a's loss where it missed and 0 elsewhere, and
+ * B_MISSES b's. With hits set, only the move decisions where neither a nor
+ * b missed count. */
 static void totals(const ScoreBench *bench, const ScoreRun *a,
-                   const ScoreRun *b, ScoreKind *kinds, long *differ) {
+                   const ScoreRun *b, Quantity what, bool hits, ScoreKind *kinds,
+                   long *differ) {
     long units = bench->units;
     double *t = must(malloc((size_t)units * sizeof *t));
     double *cnt = must(malloc((size_t)units * sizeof *cnt));
@@ -473,17 +479,25 @@ static void totals(const ScoreBench *bench, const ScoreRun *a,
             long u = prov ? bench->prov_unit[q] : q;
             double w = prov ? 1 : (double)bench->dec[i].weight;
             const Outcome *o = &a->out[i];
+            if (hits && (o->miss || (b != NULL && b->out[i].miss)))
+                continue;
             for (int j = 0; j < 3; j++) {
-                if ((k != SCORE_ALL && k != j) || isnan(o->loss[j]))
+                if ((k != SCORE_ALL && k != j) || isnan(o->loss[j]) ||
+                    (hits && j != SCORE_MOVE))
                     continue;
                 double x = o->loss[j];
-                if (b != NULL) {
+                if (what == OF_B) {
+                    x = b->out[i].loss[j];
+                } else if (what == A_MISSES || what == B_MISSES) {
+                    const Outcome *m = what == A_MISSES ? o : &b->out[i];
+                    x = m->miss ? m->loss[j] : 0;
+                } else if (what == A_LESS_B) {
                     const Outcome *ob = &b->out[i];
                     x -= ob->loss[j];
                     bool same = j == SCORE_TAKE
                                     ? strcmp(o->take, ob->take) == 0
                                     : strcmp(o->choice, ob->choice) == 0;
-                    if (!same)
+                    if (!same && differ != NULL)
                         differ[k] += (long)w;
                 }
                 t[u] += w * x;
@@ -504,14 +518,25 @@ void score_run_result(const ScoreBench *b, const ScoreRun *r,
                       ScoreResult *result) {
     memset(result, 0, sizeof *result);
     result->by_games = b->prov_rec != NULL;
-    totals(b, r, NULL, result->kind, NULL);
+    totals(b, r, NULL, OF_A, false, result->kind, NULL);
 }
 
 void score_run_pair(const ScoreBench *bench, const ScoreRun *a,
                     const ScoreRun *b, ScorePair *pair) {
     memset(pair, 0, sizeof *pair);
     pair->by_games = bench->prov_rec != NULL;
-    totals(bench, a, b, pair->kind, pair->differ);
+    totals(bench, a, b, A_LESS_B, false, pair->kind, pair->differ);
+    ScoreKind k[SCORE_KINDS];
+    totals(bench, a, b, A_LESS_B, true, k, NULL);
+    pair->hits = k[SCORE_MOVE];
+    totals(bench, a, b, OF_A, true, k, NULL);
+    pair->hits_a = k[SCORE_MOVE].loss;
+    totals(bench, a, b, OF_B, true, k, NULL);
+    pair->hits_b = k[SCORE_MOVE].loss;
+    totals(bench, a, b, A_MISSES, false, k, NULL);
+    pair->charge_a = k[SCORE_MOVE].loss;
+    totals(bench, a, b, B_MISSES, false, k, NULL);
+    pair->charge_b = k[SCORE_MOVE].loss;
 }
 
 static void write_details(const ScoreBench *b, const ScoreRun *r, FILE *f) {

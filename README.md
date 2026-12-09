@@ -1151,6 +1151,25 @@ about level with fern's best at 0-ply, but behind on `bench-mgadam` and
 fern's own self-play rolled out by fern, so the comparison leans fern's
 way, which makes PureTD's lead the more telling.
 
+How much it leans can be bounded for one cause. A play outside a
+record's candidates was never rolled out and is charged the record's
+worst loss; the benchmark's own net never misses, but PureTD's 4-layer
+nets and gnubg each miss 30 to 130 moves of about 2,000. Their misses
+were charged 0.0001 to 0.0016 a move decision (PureTD) and 0.0003 to
+0.0016 (gnubg 0-ply), and fern's best 0.0000 to 0.0013. On the move decisions where neither side missed, the
+paired move loss of PureTD's 4-layer net less fern's best is -0.0010 on
+`bench-gadam`, -0.0013 `bench-ref`, -0.0014 `bench-cube0`, -0.0014
+`bench-c3m`; -0.0022 `bench-mgadam`, -0.0021 `bench-money`, -0.0021
+`bench-mc0`; -0.0017 (prob5) `bench-cl512`, -0.0009 `bench-cl256`;
+-0.0003 `bench-dmp512` and -0.0000 `bench-dmp256` (each +/- 0.0001 to
+0.0006): PureTD's lead in checker play is the same or larger there, so
+the charge does not explain it. gnubg 0-ply less fern's best on the same
+footing is +0.0007 to +0.0023, behind on every benchmark; gnubg 1-ply
+-0.0012 to -0.0001, a little ahead on most; and gnubg 2-ply -0.0033 to
+-0.0011, ahead on all. The other lean, that the candidates and the
+rollout are a fern net's, is not measured: that needs benchmarks of
+each engine's own (fg-7xk).
+
 **In play.** The same nets as sides in a game (`match`), each under its
 own rules, 40,000 games with paired dice, seed 21, every side at 0-ply,
 fern's points a game +/- its standard error (fern 8344ac9). These are

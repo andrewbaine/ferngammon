@@ -4685,6 +4685,13 @@ static void test_score(void) {
         score_run_pair(bb, ra, ra2, &same);
         CHECK(same.kind[SCORE_ALL].loss == 0 && same.kind[SCORE_ALL].se == 0 &&
               same.differ[SCORE_ALL] == 0);
+        /* Where neither missed: records 0 and 2, weights 1 and 2, not
+         * record 4's miss; and the miss's charge, 0.08 on 3 of 6. */
+        CHECK(same.hits.decisions == 3 && same.hits.loss == 0);
+        CHECK(fabs(same.hits_a - 2 * 0.05 / 3) < 1e-9 &&
+              same.hits_a == same.hits_b);
+        CHECK(fabs(same.charge_a - 3 * 0.08 / 6) < 1e-9 &&
+              same.charge_a == same.charge_b);
         score_run_pair(bb, ra, rb, &pair);
         for (int k = 0; k < SCORE_KINDS; k++)
             CHECK(fabs(pair.kind[k].loss -

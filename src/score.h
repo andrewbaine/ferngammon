@@ -93,10 +93,23 @@ void score_run_result(const ScoreBench *b, const ScoreRun *r,
  * with the standard error of that difference, from the per-decision
  * differences grouped as score_file groups losses. A negative loss is a
  * better than b. The decisions, best and misses are a's, and differ counts
- * the decisions where the two chose differently. */
+ * the decisions where the two chose differently.
+ *
+ * A miss is charged the record's worst loss, which understates it, and the
+ * benchmark's own net never misses, so a foreign engine's misses bias the
+ * comparison against it by an unknown amount. hits is a's move loss less
+ * b's on only the move decisions where neither missed, which is free of
+ * that bias, though not of the candidates' having been chosen by the
+ * benchmark's net; hits_a and hits_b are each one's mean loss on them.
+ * charge_a and charge_b are what each one's misses were charged, per move
+ * decision: the most its move loss would fall if every play it missed were
+ * in truth the best. */
 typedef struct {
     ScoreKind kind[SCORE_KINDS];
     long differ[SCORE_KINDS];
+    ScoreKind hits;
+    double hits_a, hits_b;
+    double charge_a, charge_b;
     bool by_games;
 } ScorePair;
 

@@ -6,7 +6,10 @@
 <choices> is tools/gnubg/choose.py's output, every record's. With
 <details>, the file `score <bench> <details>` writes for a net, it also
 gives gnubg's loss less the net's on each kind, paired decision by
-decision: negative is gnubg the better.
+decision: negative is gnubg the better. It gives the same for the move
+decisions where neither missed, which a miss's charge does not bias: the
+benchmark's own net never misses, and a miss is charged the record's worst
+loss, which understates it.
 
 The scoring is src/score.c's (docs/rollouts.md, "Scoring"):
 
@@ -159,6 +162,27 @@ def main():
                 k, lambda i, j: g[i][0][j] - f[i][0][j]), n_units)
             if n:
                 print("%-6s %+.4f +/- %.4f" % (name, m, se))
+
+        def hits(x):
+            for i, u in met:
+                if g[i][0][0] is not None and not g[i][2] and not f[i][2]:
+                    yield u, x(i), weight(i)
+
+        m, se, n = cluster(hits(lambda i: g[i][0][0] - f[i][0][0]), n_units)
+        mg, _, _ = cluster(hits(lambda i: g[i][0][0]), n_units)
+        mf, _, _ = cluster(hits(lambda i: f[i][0][0]), n_units)
+        print("move   %+.4f +/- %.4f  where neither missed, %d decisions: "
+              "gnubg %.4f, the net %.4f" % (m, se, n, mg, mf))
+
+        def charged(c):
+            for i, u in met:
+                if c[i][0][0] is not None:
+                    yield u, c[i][0][0] if c[i][2] else 0.0, weight(i)
+
+        cg, _, _ = cluster(charged(g), n_units)
+        cf, _, _ = cluster(charged(f), n_units)
+        print("misses charged, per move decision: gnubg %.4f, the net %.4f"
+              % (cg, cf))
 
 
 main()

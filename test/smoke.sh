@@ -838,6 +838,7 @@ grep -q "^0 move [A-Za-z0-9+/]\{14\} [0-9.]* [01] 0$" "$dir/d.txt"
 # run against the one before.
 printf 'set threads 2\nscore %s/m.bm %s/tes2/latest.net %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern > "$dir/score2"
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-9.]*  b [0-9.]*  a-b +0.0000 +/- 0.0000  differ 0  missed 0 0  (1 games)$" "$dir/score2"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-9.]*  b [0-9.]*  a-b +0.0000 +/- 0.0000  where neither missed; misses charged a 0.0000  b 0.0000$" "$dir/score2"
 mkdir "$dir/run2" && cp "$dir/tes2/latest.net" "$dir/run2/1.net" && cp "$dir/tes2/latest.net" "$dir/run2/2.net"
 printf 'set threads 2\nscore-run %s/m.bm %s/run2\n' "$dir" "$dir" | $fern > "$dir/score3"
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: *1  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0$" "$dir/score3"
