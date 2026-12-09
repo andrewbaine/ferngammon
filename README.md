@@ -923,12 +923,12 @@ decided at 1-ply, and `score` refuses them.
 
 ## Nets
 
-**The best net of each rules on 2026-12-06**, each of which has rolled
+**The best net of each rules on 2026-12-08**, each of which has rolled
 out the best benchmark of its rules ("Benchmarks"):
 
 | rules | best net | hidden | its loss at 0-ply on its own benchmark | previous best on it |
 | ----- | -------- | ------ | -------------------------------------- | ------------------- |
-| cubeful | `optsplit2/gadam-s1/run/35879906.net` | 512,512 | 0.0041 on `bench-gadam` | 0.0073, `grow512b/w512-s1/run/14512311.net` |
+| cubeful | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | 512,512,512 | 0.0030 on `bench-gadam` | 0.0041, `optsplit2/gadam-s1/run/35879906.net` |
 | money | `gpurules/mgadam-s2/run/26640000.net` | 512,512 | 0.0040 on `bench-mgadam` | 0.0073, `money0/mold-s2/run/14057347.net` |
 | cubeless | `gpurules/cl-s1/run/29350937.net` | 512,512 | 0.0030 on `bench-cl512` | 0.0061, `reference/cubeless256-5600000.net` |
 | dmp | `gpurules/dmp-s1/run/27070609.net` | 512,512 | 0.0021 on `bench-dmp512` | 0.0048, `reference/dmp256-5600000.net` |
@@ -938,7 +938,10 @@ adam at batch 1024 with 4096 slots (`set gpu learn`), sextet, a cosine
 schedule from alpha 1e-4 to a tenth of it, in about 4 training hours
 (`jobs/sky/optsplit2.sh`, `jobs/sky/gpurules.sh`). Each loses about half
 what the best before it lost on its own benchmark, and is ahead on every
-benchmark of its rules.
+benchmark of its rules. The cubeful net has since had a third hidden
+layer added and trained on by the same recipe (`jobs/sky/deep3.sh`); it
+is still judged first by `bench-gadam`, which its parent rolled out, so
+that benchmark favours the parent if anything.
 
 Each net's loss at 0-ply on every benchmark of its rules, all decisions
 (the doubles alone in brackets), the best benchmark first. Each is named
@@ -946,9 +949,11 @@ by its key, as in "Benchmarks":
 
 | cubeful | written (UTC) | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
 | ------- | ------------- | ----------- | --------- | ----------- | --------- |
-| `optsplit2/gadam-s1/run/35879906.net`, the best | 2026-12-05 07:07 | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
+| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, the best | 2026-12-08 00:34 | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
+| `deep3/cbf-gcfzth-qocrihs1-d999-x-s2/run/67559906.net`, its twin of another seed | 2026-12-08 | 0.0032 (0.0018) | 0.0064 (0.0030) | 0.0055 (0.0048) | 0.0052 (0.0042) |
+| `optsplit2/gadam-s1/run/35879906.net`, the best before and their start | 2026-12-05 07:07 | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
 | `optsplit2/gadam-s3/run/35879906.net`, its twin of another seed | 2026-12-05 07:10 | 0.0046 (0.0032) | 0.0070 (0.0026) | 0.0065 (0.0043) | 0.0064 (0.0045) |
-| `grow512b/w512-s1/run/14512311.net`, the best before | 2026-12-04 08:31 | 0.0073 (0.0064) | 0.0089 (0.0037) | 0.0086 (0.0081) | 0.0084 (0.0082) |
+| `grow512b/w512-s1/run/14512311.net`, the best before that | 2026-12-04 08:31 | 0.0073 (0.0064) | 0.0089 (0.0037) | 0.0086 (0.0081) | 0.0084 (0.0082) |
 | `cube0c/cube0-s1/run/9279906.net`, the start of both | 2026-11-19 05:10 | 0.0084 (0.0070) | 0.0096 (0.0038) | 0.0094 (0.0106) | 0.0094 (0.0102) |
 | `reference/cubeful256-5500000.net` | 2026-11-17 03:45 | 0.0097 (0.0239) | 0.0119 (0.0229) | 0.0130 (0.0342) | 0.0121 (0.0340) |
 
@@ -971,8 +976,21 @@ by its key, as in "Benchmarks":
 | `gpurules/dmp-s2/run/27257794.net`, its twin of another seed | 2026-12-05 21:57 | 0.0021 | 0.0031 |
 | `reference/dmp256-5600000.net`, the best before and their start | 2026-11-15 16:44 | 0.0048 | 0.0055 |
 
-- **cubeful: `optsplit2/gadam-s1/run/35879906.net`, or `optsplit2/
-  gadam-s3`'s, alike.** `cube0c/cube0-s1/run/9279906.net` widened to
+- **cubeful: `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`.**
+  `optsplit2/gadam-s1/run/35879906.net` with a third hidden layer of 512
+  added before the output (`deepen 2`, which leaves its values as they
+  were), trained on by the recipe above at alpha 5e-5 over 31.7M more
+  games in 6.8 training hours (`jobs/sky/deep3.sh`, arm `dlo`). Paired
+  with its parent it is ahead by 0.0011 +/- 0.0003 on `bench-gadam`,
+  0.0005 +/- 0.0002 on `bench-ref`, 0.0006 +/- 0.0003 on `bench-cube0`
+  and 0.0011 +/- 0.0004 on `bench-c3m`, 8 to 27%; its doubles lose less
+  on all four. Every 512,512,512 arm of `deep3`, at alpha 5e-5, 1e-4 or
+  2e-4 or with a warmup, ended 0.0005 to 0.0008 ahead of the parent
+  trained on as long at 512,512, which barely moved: the third layer is
+  the gain, not the extra training. The rate and warmup made little
+  difference; `dlo-s1` is listed for the lowest loss on `bench-gadam`.
+- **cubeful before it: `optsplit2/gadam-s1/run/35879906.net`, or
+  `optsplit2/gadam-s3`'s, alike.** `cube0c/cube0-s1/run/9279906.net` widened to
   512,512 and trained cubeful by the recipe above over 26.6M games in
   3.6 training hours (`jobs/sky/optsplit2.sh`). Paired with
   `grow512b/w512-s1/run/14512311.net`, it is ahead by 0.0032 +/- 0.0004

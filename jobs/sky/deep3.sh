@@ -73,3 +73,34 @@ dlo-s2 1302 sextet:28800
 dhi-s2 1302 sextet:28800
 dwu-s2 1302 sextet:28800
 "
+
+# Results, 2026-12-08. All ten runs ran to their episodes: the 512,512,512
+# arms 67559906 games in 6.7-6.9 h (4.6M games/h), ctl 89159906 in 7.0-7.2 h.
+# Every arm, ctl included, lost ground in its first hour: each restarted the
+# schedule at full rate with fresh adam moments from a net annealed to 1e-5.
+#
+# Final nets, 0-ply loss, all decisions (seeds 1, 2):
+#   arm   bench-gadam     bench-ref
+#   start 0.0041          0.0069         (optsplit2/gadam-s1 35879906)
+#   ctl   0.0037 0.0039   0.0071 0.0071  512,512 barely moved
+#   d     0.0031 0.0031   0.0064 0.0066
+#   dlo   0.0030 0.0032   0.0064 0.0064
+#   dhi   0.0033 0.0034   0.0065 0.0061
+#   dwu   0.0033 0.0030   0.0066 0.0065
+#
+# contrast.sh SEEDS="1 2", arm less ctl, mean and 95% interval (t, 1 df):
+#   bench-gadam: d -0.0007 [-0.0020, +0.0006]  dlo -0.0006 [-0.0028, +0.0015]
+#                dhi -0.0005 [-0.0020, +0.0010]  dwu -0.0007 [-0.0014, -0.0001]
+#   bench-ref:   d -0.0007 [-0.0028, +0.0015]  dlo -0.0007 [-0.0009, -0.0005]
+#                dhi -0.0008 [-0.0017, +0.0000]  dwu -0.0006 [-0.0008, -0.0004]
+# Eight seed pairs out of eight are 0.0004-0.0009 below ctl on both
+# benchmarks; the wide intervals are two seeds' t at 1 df, not disagreement.
+# Each final 512,512,512 net paired with the start: -0.0007 to -0.0011
+# (+/- 0.0003) on bench-gadam, -0.0003 to -0.0008 on bench-ref.
+#
+# Verdict: the third layer pays, about 20% less loss than 512,512 trained
+# as long, on 40% fewer games. Rate and warmup hardly matter; 5e-5 (dlo) is
+# the safe pick. dlo-s1, cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net,
+# is the new best cubeful net (README "Nets"): against its parent -0.0011
+# +/- 0.0003 bench-gadam, -0.0005 +/- 0.0002 bench-ref, -0.0006 +/- 0.0003
+# bench-cube0, -0.0011 +/- 0.0004 bench-c3m.
