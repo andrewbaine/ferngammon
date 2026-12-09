@@ -53,8 +53,11 @@ hint with, or starts a new run from its weights. `help` lists the rest:
 `save weights`, `selfplay`, `bench`, `match`, `moves`, and the game's commands.
 
 `match <a> <b> <games> [<every>]` plays two engines against each other
-and prints one log line: a's points per game, its standard error, and a's
-share of wins. With `<every>`, a long match also logs the same figures for
+and prints a log line of a's points per game, its standard error, and a's
+share of wins. Three more say where the points came from: for each side,
+the games it won by a drop, a single game, a gammon and a backgammon,
+each with its points over all the games; and a's points a game from the
+games where the cube was turned. With `<every>`, a long match also logs the same figures for
 the games finished so far after each `<every>` of them, with the time an
 even pace leaves. Those are the pairs that happen to have finished first,
 so they vary with the thread count; the final line does not. Games come in pairs on the same dice with the sides swapped, so most
@@ -1233,6 +1236,20 @@ about half the gap to PureTD's 4-layer net and puts fern ahead of its
 3-layer one; at 1-ply gnubg is level with it, -0.038 +/- 0.026 over
 10,000 games. Every `deep3` arm's nets beat their 512,512 control and
 their start in play, as on the benchmarks (`jobs/sky/deep3.sh`).
+
+Where PureTD's lead comes from shows in how the games ended (`match`'s
+breakdown, same games). Cubeless, it is gammons: each side wins about
+14,400 single games, but PureTD wins 5,500 gammons to fern's 5,105,
+-0.020 of the -0.025. Under money, gammons (-0.029) and singles (-0.025)
+both trail, -0.048 of it from games where the cube was turned and only
+-0.005 from drops, so it is the play in gammonish, cubed games rather
+than the cube calls. At dmp, where a gammon counts as one game, PureTD
+wins 2,988 backgammons to fern's 1,178 for nothing. On the cubeful
+benchmarks deep3's third hidden layer (`deep3/...dlo-s1`) closes most
+of PureTD's lead in checker play where neither missed: -0.0009 to
++0.0001 a move, where its parent `optsplit2/gadam-s1` trailed by 0.0010
+to 0.0014;
+whether depth does the same for money and cubeless is fg-t36.3.
 
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
 `cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-

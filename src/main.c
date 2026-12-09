@@ -171,7 +171,8 @@ static const char HELP_TRAIN[] =
     "                               puretd:<export>, or pubeval; with no\n"
     "                               checkpoint, under the session's rules.\n"
     "                               With <every>, a line on the games so\n"
-    "                               far after each <every> of them\n"
+    "                               far after each <every> of them. Lines\n"
+    "                               follow on how each side's wins ended\n"
     "set gnubg <path>               the gnubg program (default gnubg)\n"
     "moves <id> <d1> <d2>           the legal plays of a roll\n"
     "quit | exit\n"
@@ -663,6 +664,29 @@ static void match_progress(const MatchResult *r, void *ctx) {
              secs * (double)(p->games - r->games) / (double)r->games);
 }
 
+/* How a match's games ended, a line a side: games won by drops, singles,
+ * gammons and backgammons, each with its points a game (over all the
+ * match's games), so that where one side's points come from shows; and a's
+ * net points a game from games where the cube was turned. */
+static void match_ends(const char *path_a, const char *path_b,
+                       const MatchResult *r) {
+    static const char *const END[] = {"drops", "singles", "gammons",
+                                      "backgammons"};
+    double n = (double)r->games;
+    for (int by = 0; by < 2; by++) {
+        char text[256];
+        int len = 0;
+        for (int e = 0; e < MATCH_ENDS; e++)
+            len += snprintf(text + len, sizeof text - (size_t)len,
+                            "  %s %ld (%.4f)", END[e], r->ends[by][e],
+                            (double)r->end_points[by][e] / n);
+        log_line(stdout, "match %s vs %s: won by %s:%s", path_a, path_b,
+                 by == 0 ? "a" : "b", text);
+    }
+    log_line(stdout, "match %s vs %s: a's ppg from games with the cube "
+             "turned %+.4f", path_a, path_b, (double)r->cubed_points / n);
+}
+
 static const char *cmd_match(Session *s, const char *path_a,
                              const char *path_b, long games, long every) {
     static char msg[1400];
@@ -725,6 +749,8 @@ static const char *cmd_match(Session *s, const char *path_a,
                  (unsigned long long)s->seed, games,
                  (double)r.points / (double)r.games, r.se,
                  100.0 * (double)r.wins / (double)r.games, now() - start);
+        if (r.games > 0)
+            match_ends(path_a, path_b, &r);
     }
     for (int k = 0; k < 2; k++) {
         net_free(net[k]);

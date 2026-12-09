@@ -19,11 +19,19 @@
 #include "net.h"
 #include "puretd.h"
 
+/* How a game ended: a double dropped, or played out to a single game, a
+ * gammon or a backgammon, which the rules may score as less. */
+enum { MATCH_DROP, MATCH_SINGLE, MATCH_GAMMON, MATCH_BACKGAMMON, MATCH_ENDS };
+
 typedef struct {
     long games;
     long wins;     /* by a */
     long points;   /* a's points less b's */
     double se;     /* standard error of a's points per game, by pairs */
+    /* Games and points by how they ended, [0] won by a and [1] by b; and
+     * a's net points from games where the cube was turned. */
+    long ends[2][MATCH_ENDS], end_points[2][MATCH_ENDS];
+    long cubed_points;
 } MatchResult;
 
 /* A side of a match. */

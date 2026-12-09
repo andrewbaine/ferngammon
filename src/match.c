@@ -7,6 +7,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "gnubg.h"
 #include "pubeval.h"
@@ -16,20 +17,39 @@
 typedef struct {
     long pairs, wins, points;
     double sum, sq;
+    long ends[2][MATCH_ENDS], end_points[2][MATCH_ENDS], cubed_points;
 } Tally;
 
-static void tally_add(Tally *t, int first, int second) {
-    int pair = first + second;
+/* One game's outcome: a's points, signed, how it ended, and whether the
+ * cube was turned. */
+typedef struct {
+    int points;
+    signed char end;
+    bool cubed;
+} Outcome;
+
+/* A pair's two games, from a's side. */
+static void tally_add(Tally *t, const Outcome game[2]) {
+    int pair = game[0].points + game[1].points;
     t->pairs++;
-    t->wins += (first > 0) + (second > 0);
     t->points += pair;
     t->sum += pair;
     t->sq += (double)pair * pair;
+    for (int i = 0; i < 2; i++) {
+        const Outcome *o = &game[i];
+        int by = o->points < 0;
+        t->wins += !by;
+        t->ends[by][o->end]++;
+        t->end_points[by][o->end] += abs(o->points);
+        t->cubed_points += o->cubed ? o->points : 0;
+    }
 }
 
 static MatchResult tally_result(const Tally *t) {
     MatchResult r = {.games = t->pairs * 2, .wins = t->wins,
-                     .points = t->points};
+                     .points = t->points, .cubed_points = t->cubed_points};
+    memcpy(r.ends, t->ends, sizeof r.ends);
+    memcpy(r.end_points, t->end_points, sizeof r.end_points);
     if (t->pairs > 1) {
         double n = (double)t->pairs, mean = t->sum / n;
         double var = (t->sq - n * mean * mean) / (n - 1);
@@ -51,7 +71,7 @@ typedef struct {
     pthread_mutex_t lock;
     char *err;        /* the first failure's reason */
     size_t err_size;
-    int *points;      /* [pairs * 2]: a's points in each game, signed */
+    Outcome *games;   /* [pairs * 2]: each game, from a's side */
     long every;       /* pairs between reports, with report */
     MatchReport *report;
     void *ctx;
@@ -79,7 +99,7 @@ static void match_fail(Match *m, const char *why) {
  * at a time and in order. */
 static void match_finished(Match *m, long k) {
     pthread_mutex_lock(&m->lock);
-    tally_add(&m->so_far, m->points[2 * k], m->points[2 * k + 1]);
+    tally_add(&m->so_far, &m->games[2 * k]);
     if (m->so_far.pairs % m->every == 0 && m->so_far.pairs < m->pairs &&
         !atomic_load(&m->failed)) {
         MatchResult r = tally_result(&m->so_far);
@@ -164,7 +184,12 @@ static void *match_worker(void *arg) {
             }
             if (p == 0 || !ok)
                 break;
-            m->points[2 * k + side] = g.winner == side ? p : -p;
+            /* A drop leaves the game unfinished on the board. */
+            int kind = state_win_value(&g.state);
+            m->games[2 * k + side] = (Outcome){
+                .points = g.winner == side ? p : -p,
+                .end = (signed char)(kind == 0 ? MATCH_DROP : kind),
+                .cubed = g.state.cube_turns > 0};
             if (side == 1 && m->report != NULL)
                 match_finished(m, k);
         }
@@ -217,8 +242,8 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
                .report = every > 0 ? report : NULL, .ctx = ctx};
     atomic_init(&m.next, 0);
     atomic_init(&m.failed, 0);
-    m.points = malloc((size_t)pairs * 2 * sizeof *m.points);
-    if (m.points == NULL)
+    m.games = malloc((size_t)pairs * 2 * sizeof *m.games);
+    if (m.games == NULL)
         return (MatchResult){0};
     pthread_mutex_init(&m.lock, NULL);
 
@@ -226,7 +251,7 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
         threads = pairs > 0 ? (int)pairs : 1;
     pthread_t *workers = malloc((size_t)threads * sizeof *workers);
     if (workers == NULL) {
-        free(m.points);
+        free(m.games);
         pthread_mutex_destroy(&m.lock);
         return (MatchResult){0};
     }
@@ -242,7 +267,7 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
     pthread_mutex_destroy(&m.lock);
     bool failed = atomic_load(&m.failed);
     if (stop_requested(stop) || failed) {
-        free(m.points);
+        free(m.games);
         /* A stop may have cut a side off mid-answer: it is still a stop. */
         errno = stop_requested(stop) ? EINTR : EIO;
         return (MatchResult){0};
@@ -251,8 +276,8 @@ MatchResult match_engines(const Engine *a, const Engine *b, Rules rules,
     /* Summed in order, so the thread count cannot change the result. */
     Tally t = {0};
     for (long k = 0; k < pairs; k++)
-        tally_add(&t, m.points[2 * k], m.points[2 * k + 1]);
+        tally_add(&t, &m.games[2 * k]);
     MatchResult r = tally_result(&t);
-    free(m.points);
+    free(m.games);
     return r;
 }

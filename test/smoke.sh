@@ -408,8 +408,11 @@ grep -q "^${ts}line 1: init is a scale in (0, 1\], he or xavier$" "$dir/err36"
 # depend on the thread count; bad input is refused.
 printf 'set seed 2\nset threads 1\nmatch %s/tes2/latest.net %s/tes2/latest.net 4\n' "$dir" "$dir" | $fern > "$dir/match1"
 grep -q "^${ts}match .* vs .*: cubeless, seed 2, games 4  ppg +0.0000  se 0.0000  wins 50.00%" "$dir/match1"
-printf 'set seed 2\nset threads 1\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/match2"
-printf 'set seed 2\nset threads 3\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/match3"
+grep -q "^${ts}match .* vs .*: won by a:  drops 0 (0.0000)  singles [0-9]* ([0-9.]*)  gammons [0-9]* ([0-9.]*)  backgammons [0-9]* ([0-9.]*)$" "$dir/match1"
+grep -q "^${ts}match .* vs .*: won by b:  drops 0 (0.0000)  singles " "$dir/match1"
+grep -q "^${ts}match .* vs .*: a's ppg from games with the cube turned +0.0000$" "$dir/match1"
+printf 'set seed 2\nset threads 1\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/^[^ ]* //; s/.*games/games/; s/  [0-9.]*s$//' > "$dir/match2"
+printf 'set seed 2\nset threads 3\nmatch %s/rates/1.net %s/rates/2.net 6\n' "$dir" "$dir" | $fern | sed 's/^[^ ]* //; s/.*games/games/; s/  [0-9.]*s$//' > "$dir/match3"
 grep -q "^games 6  ppg" "$dir/match2"
 cmp -s "$dir/match2" "$dir/match3"
 if printf 'match %s/tes2/latest.net %s/tes2/latest.net 3\n' "$dir" "$dir" | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
@@ -431,8 +434,8 @@ grep -q "^${ts}line 1: match reports every even number of games" "$dir/err23b"
 
 # Reference engines as sides of a match. pubeval against a net, at any
 # thread count; with no net, under the session's rules.
-printf 'set seed 2\nset threads 1\nmatch %s/tes2/latest.net pubeval 6\n' "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/pub1"
-printf 'set seed 2\nset threads 3\nmatch %s/tes2/latest.net pubeval 6\n' "$dir" | $fern | sed 's/.*games/games/; s/  [0-9.]*s$//' > "$dir/pub3"
+printf 'set seed 2\nset threads 1\nmatch %s/tes2/latest.net pubeval 6\n' "$dir" | $fern | sed 's/^[^ ]* //; s/.*games/games/; s/  [0-9.]*s$//' > "$dir/pub1"
+printf 'set seed 2\nset threads 3\nmatch %s/tes2/latest.net pubeval 6\n' "$dir" | $fern | sed 's/^[^ ]* //; s/.*games/games/; s/  [0-9.]*s$//' > "$dir/pub3"
 grep -q "^games 6  ppg" "$dir/pub1"
 cmp -s "$dir/pub1" "$dir/pub3"
 printf 'set cube use on\nset seed 2\nmatch pubeval pubeval 4\n' | $fern | grep -q "^${ts}match pubeval vs pubeval: cubeful, seed 2, games 4  ppg +0.0000  se 0.0000  wins 50.00%"

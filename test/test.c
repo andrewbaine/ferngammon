@@ -2847,6 +2847,25 @@ static void test_match(void) {
         CHECK(back.wins == 30 - one.wins && back.points == -one.points);
         MatchResult self = match_play(a, a, rules, 15, 3, 3);
         CHECK(self.wins == 15 && self.points == 0 && self.se == 0);
+        /* How the games ended accounts for every game and point, the same
+         * at any thread count, and seen from b it is the same, swapped. */
+        CHECK(memcmp(one.ends, four.ends, sizeof one.ends) == 0 &&
+              memcmp(one.end_points, four.end_points,
+                     sizeof one.end_points) == 0 &&
+              one.cubed_points == four.cubed_points);
+        long games = 0, points = 0, by_a = 0;
+        for (int e = 0; e < MATCH_ENDS; e++) {
+            games += one.ends[0][e] + one.ends[1][e];
+            points += one.end_points[0][e] - one.end_points[1][e];
+            by_a += one.ends[0][e];
+            CHECK(one.ends[0][e] == back.ends[1][e] &&
+                  one.end_points[0][e] == back.end_points[1][e]);
+        }
+        CHECK(games == 30 && points == one.points && by_a == one.wins);
+        CHECK(back.cubed_points == -one.cubed_points);
+        if (!rules_has_cube(rules))
+            CHECK(one.ends[0][MATCH_DROP] + one.ends[1][MATCH_DROP] == 0 &&
+                  one.cubed_points == 0);
         net_free(a);
         net_free(b);
     }
