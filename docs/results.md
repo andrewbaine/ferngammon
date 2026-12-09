@@ -30,31 +30,34 @@ Cloud runs are named as `README.md`'s "Run names" says, and
 
 ## The best nets
 
-**The best net of each rules on 2026-12-08**, each judged first on the
+**The best net of each rules on 2026-12-09**, each judged first on the
 best benchmark of its rules ("Benchmarks"):
 
 | rules | best net | hidden | its loss at 0-ply on its own benchmark | previous best on it |
 | ----- | -------- | ------ | -------------------------------------- | ------------------- |
 | cubeful | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | 512,512,512 | 0.0030 on `bench-gadam` | 0.0041, `optsplit2/gadam-s1/run/35879906.net` |
-| money | `gpurules/mgadam-s2/run/26640000.net` | 512,512 | 0.0040 on `bench-mgadam` | 0.0073, `money0/mold-s2/run/14057347.net` |
-| cubeless | `gpurules/cl-s1/run/29350937.net` | 512,512 | 0.0030 on `bench-cl512` | 0.0061, `reference/cubeless256-5600000.net` |
-| dmp | `gpurules/dmp-s1/run/27070609.net` | 512,512 | 0.0021 on `bench-dmp512` | 0.0048, `reference/dmp256-5600000.net` |
+| money | `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net` | 512,512,256 | 0.0032 on `bench-mgadam` | 0.0040, `gpurules/mgadam-s2/run/26640000.net` |
+| cubeless | `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net` | 512,512,256 | 0.0021 on `bench-cl512` | 0.0030, `gpurules/cl-s1/run/29350937.net` |
+| dmp | `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net` | 512,512,256 | 0.0016 on `bench-dmp512` | 0.0021, `gpurules/dmp-s1/run/27070609.net` |
 
 All four are relu tesauro nets trained by one recipe on one NVIDIA L4:
 adam at batch 1024 with 4096 slots (`set gpu learn`), sextet, a cosine
-schedule from alpha 1e-4 to a tenth of it, in about 4 training hours
-(`jobs/sky/optsplit2.sh`, `jobs/sky/gpurules.sh`). Each loses about half
-what the best before it lost on its own benchmark, and is ahead on every
-benchmark of its rules. The cubeful net has since had a third hidden
-layer added and trained on by the same recipe (`jobs/sky/deep3.sh`); it
-is still judged first by `bench-gadam`, which its parent rolled out, so
-that benchmark favours the parent if anything.
+schedule to a tenth of alpha (`jobs/sky/optsplit2.sh`,
+`jobs/sky/gpurules.sh`). Each rules' 512,512 net, trained so for about
+4 hours from alpha 1e-4, lost about half what the best before it lost.
+Then each had a third hidden layer added (`deepen`, which leaves its
+values as they were) and was trained on by the same recipe from alpha
+5e-5 for about 7 hours: a layer of 512 for cubeful
+(`jobs/sky/deep3.sh`), of 256, PureTD's 3-layer shape, for the other
+three (`jobs/sky/deep256.sh`). Each is judged first by a benchmark its
+512,512 parent rolled out, which favours the parent if anything.
 
 ## Benchmarks
 
 **The best benchmark of each rules is rolled out by the best net of its
-rules when it was made** (see "The best nets"; cubeful's best has since
-moved on). It is the one to judge that rules by:
+rules when it was made** (see "The best nets"; every rules' best has
+since moved on, by a third hidden layer). It is the one to judge that
+rules by:
 
 | rules | best benchmark | rolled out by, the best net | in `s3://fern-runs/rollouts/` |
 | ----- | -------------- | --------------------------- | ----------------------------- |
@@ -251,6 +254,8 @@ by its key ("Names"):
 | ------- | ------------- | ----------- | --------- | ----------- | --------- |
 | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, the best | 2026-12-08 00:34 | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
 | `deep3/cbf-gcfzth-qocrihs1-d999-x-s2/run/67559906.net`, its twin of another seed | 2026-12-08 | 0.0032 (0.0018) | 0.0064 (0.0030) | 0.0055 (0.0048) | 0.0052 (0.0042) |
+| `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net`, 512,512,256 | 2026-12-09 19:38 | 0.0031 (0.0017) | 0.0065 (0.0028) | 0.0055 (0.0034) | 0.0050 (0.0031) |
+| `deep256/cbf-oscnlr-qocrihs1-d998-x-s2/run/77639906.net`, its twin of another seed | 2026-12-09 19:52 | 0.0033 (0.0026) | 0.0066 (0.0021) | 0.0058 (0.0031) | 0.0047 (0.0028) |
 | `optsplit2/gadam-s1/run/35879906.net`, the best before and their start | 2026-12-05 07:07 | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
 | `optsplit2/gadam-s3/run/35879906.net`, its twin of another seed | 2026-12-05 07:10 | 0.0046 (0.0032) | 0.0070 (0.0026) | 0.0065 (0.0043) | 0.0064 (0.0045) |
 | `grow512b/w512-s1/run/14512311.net`, the best before that | 2026-12-04 08:31 | 0.0073 (0.0064) | 0.0089 (0.0037) | 0.0086 (0.0081) | 0.0084 (0.0082) |
@@ -259,22 +264,28 @@ by its key ("Names"):
 
 | money | written (UTC) | bench-mgadam | bench-money | bench-mc0 |
 | ----- | ------------- | ------------ | ----------- | --------- |
-| `gpurules/mgadam-s2/run/26640000.net`, the best | 2026-12-05 21:19 | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
+| `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, the best | 2026-12-09 19:20 | 0.0032 (0.0009) | 0.0084 (0.0032) | 0.0048 (0.0013) |
+| `deep256/jac-zijkoi-tgxspds2-d998-x-s1/run/68400000.net`, its twin of another seed | 2026-12-09 19:25 | 0.0034 (0.0014) | 0.0082 (0.0030) | 0.0045 (0.0015) |
+| `gpurules/mgadam-s2/run/26640000.net`, the best before and their start | 2026-12-05 21:19 | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
 | `gpurules/mgadam-s1/run/26640000.net`, its twin of another seed | 2026-12-05 21:16 | 0.0040 (0.0020) | 0.0090 (0.0045) | 0.0054 (0.0020) |
-| `money0/mold-s2/run/14057347.net`, the best before | 2026-12-03 01:07 | 0.0073 (0.0040) | 0.0110 (0.0042) | 0.0081 (0.0071) |
+| `money0/mold-s2/run/14057347.net`, the best before that | 2026-12-03 01:07 | 0.0073 (0.0040) | 0.0110 (0.0042) | 0.0081 (0.0071) |
 | `money256/c2/money/5500000.net`, its start | 2026-11-17 13:02 | 0.0100 (0.0289) | 0.0142 (0.0306) | 0.0116 (0.0382) |
 
 | cubeless | written (UTC) | bench-cl512 | bench-cl256 |
 | -------- | ------------- | ----------- | ----------- |
-| `gpurules/cl-s1/run/29350937.net`, the best | 2026-12-05 21:53 | 0.0030 | 0.0032 |
+| `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net`, the best | 2026-12-09 20:01 | 0.0021 | 0.0029 |
+| `deep256/cbl-rqqydw-afulmis1-d998-x-s2/run/63190937.net`, its twin of another seed | 2026-12-09 20:03 | 0.0022 | 0.0030 |
+| `gpurules/cl-s1/run/29350937.net`, the best before and their start | 2026-12-05 21:53 | 0.0030 | 0.0032 |
 | `gpurules/cl-s2/run/29089217.net`, its twin of another seed | 2026-12-05 21:57 | 0.0032 | 0.0035 |
-| `reference/cubeless256-5600000.net`, the best before and their start | 2026-11-16 18:00 | 0.0061 | 0.0063 |
+| `reference/cubeless256-5600000.net`, the best before that and its start | 2026-11-16 18:00 | 0.0061 | 0.0063 |
 
 | dmp | written (UTC) | bench-dmp512 | bench-dmp256 |
 | --- | ------------- | ------------ | ------------ |
-| `gpurules/dmp-s1/run/27070609.net`, the best | 2026-12-05 21:54 | 0.0021 | 0.0030 |
+| `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net`, the best | 2026-12-09 20:07 | 0.0016 | 0.0029 |
+| `deep256/dmp-wgrofl-velcfxs1-d998-x-s1/run/58030609.net`, its twin of another seed | 2026-12-09 20:06 | 0.0017 | 0.0029 |
+| `gpurules/dmp-s1/run/27070609.net`, the best before and their start | 2026-12-05 21:54 | 0.0021 | 0.0030 |
 | `gpurules/dmp-s2/run/27257794.net`, its twin of another seed | 2026-12-05 21:57 | 0.0021 | 0.0031 |
-| `reference/dmp256-5600000.net`, the best before and their start | 2026-11-15 16:44 | 0.0048 | 0.0055 |
+| `reference/dmp256-5600000.net`, the best before that and its start | 2026-11-15 16:44 | 0.0048 | 0.0055 |
 
 - **cubeful: `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`.**
   `optsplit2/gadam-s1/run/35879906.net` with a third hidden layer of 512
@@ -289,6 +300,16 @@ by its key ("Names"):
   trained on as long at 512,512, which barely moved: the third layer is
   the gain, not the extra training. The rate and warmup made little
   difference; `dlo-s1` is listed for the lowest loss on `bench-gadam`.
+  The same parent deepened instead to 512,512,256, PureTD's 3-layer
+  shape, by `deepen 2 256`, and trained by the same recipe over 41.8M
+  games in 7.1 and 7.3 hours (`jobs/sky/deep256.sh`, arm `cbf`), ends
+  level with it: `dlo-s1` less `cbf-oscnlr-...-s1` is -0.0001, -0.0001,
+  -0.0001 and +0.0001 (+/- 0.0002) on the four, and the `s2` seed trails
+  `s1` by 0.0002 to 0.0004 on three of them. It is ahead of the parent
+  by 0.0003 to 0.0015 on every benchmark, both seeds, but for `s2` on
+  `bench-cube0`, level (0.0001 +/- 0.0003). The narrower third
+  layer is as good as the wider one for cubeful, and 512,512,512 stays
+  listed, the older.
 - **cubeful before it: `optsplit2/gadam-s1/run/35879906.net`, or
   `optsplit2/gadam-s3`'s, alike.** `cube0c/cube0-s1/run/9279906.net` widened to
   512,512 and trained cubeful by the recipe above over 26.6M games in
@@ -302,8 +323,18 @@ by its key ("Names"):
   On `bench-ref` the gain is in checker play; on the other two its
   doubles lose half as much. `optsplit2` found the gain to be adam and
   the GPU's games an hour together: each alone is about a third of it.
-- **money: `gpurules/mgadam-s2/run/26640000.net`, or `gpurules/
-  mgadam-s1`'s, alike.** jacoby: the best cubeful net,
+- **money: `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, or
+  its `s1` twin's, alike.** `gpurules/mgadam-s2/run/26640000.net` below
+  deepened to 512,512,256 by `deepen 2 256` and trained on by the
+  recipe above from alpha 5e-5, 41.8M games in 6.8 and 6.9 training hours
+  (`jobs/sky/deep256.sh`, arm `jac`). Paired with its parent, `s2` is
+  ahead by 0.0009 +/- 0.0002 on `bench-mgadam`, 0.0004 +/- 0.0004 on
+  `bench-money` and 0.0007 +/- 0.0003 on `bench-mc0`, and `s1` by
+  0.0007, 0.0006 and 0.0010; the doubles lose less on all three. `s2` is
+  listed for its lead on `bench-mgadam`, 0.0002 +/- 0.0001; `s1` leads
+  on the other two by 0.0002 and 0.0003 (+/- 0.0002 to 0.0003).
+- **money before it: `gpurules/mgadam-s2/run/26640000.net`, or
+  `gpurules/mgadam-s1`'s, alike.** jacoby: the best cubeful net,
   `optsplit2/gadam-s1/run/35879906.net`, trained on under the jacoby
   rules by the recipe above, 26.6M games in 3.4 training hours
   (`jobs/sky/gpurules.sh`, arm `mgadam`, "money from gadam"). Paired
@@ -317,15 +348,32 @@ by its key ("Names"):
   over to money is as good a start, or better. The two seeds differ by
   0.0002 either way; `mgadam-s2` is listed for its lower loss on
   `bench-money`.
-- **cubeless: `gpurules/cl-s1/run/29350937.net`, or `gpurules/cl-s2`'s,
-  alike.** `reference/cubeless256-5600000.net` widened to 512,512 and
+- **cubeless: `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net`,
+  or its `s2` twin's, alike.** `gpurules/cl-s1/run/29350937.net` below
+  deepened to 512,512,256 and trained on by the recipe above from alpha
+  5e-5, 33.8M games in 7.5 training hours (`jobs/sky/deep256.sh`,
+  arm `cbl`). Paired with its parent, each seed is ahead by 0.0008 +/-
+  0.0002 on `bench-cl512`, a quarter, and 0.0002 +/- 0.0002 on
+  `bench-cl256`. The seeds are level on both, 0.0000 +/- 0.0001.
+- **cubeless before it: `gpurules/cl-s1/run/29350937.net`, or
+  `gpurules/cl-s2`'s, alike.** `reference/cubeless256-5600000.net`
+  widened to 512,512 and
   trained cubeless by the recipe above, 23.8M games in 4 training hours
   (`jobs/sky/gpurules.sh`, arm `cl`). Paired with its start it is ahead
   by 0.0031 +/- 0.0004 on `bench-cl512` and 0.0032 +/- 0.0004 on
   `bench-cl256`, about half. `cl-s1` is ahead of `cl-s2` by 0.0003 +/-
   0.0002 on `bench-cl256`.
-- **dmp: `gpurules/dmp-s1/run/27070609.net`, or `gpurules/dmp-s2`'s,
-  alike.** `reference/dmp256-5600000.net` widened to 512,512 and trained
+- **dmp: `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net`, or
+  its `s1` twin's, alike.** `gpurules/dmp-s1/run/27070609.net` below
+  deepened to 512,512,256 and trained on by the recipe above from alpha
+  5e-5, 31.0M games in 7.5 training hours (`jobs/sky/deep256.sh`, arm
+  `dmp`), its schedule finished this time. Paired with its parent, `s2`
+  is ahead by 0.0005 +/- 0.0001 on `bench-dmp512`, a quarter, and 0.0001
+  +/- 0.0002 on `bench-dmp256`, and `s1` by 0.0004 and 0.0001. The seeds
+  differ by 0.0001 +/- 0.0001.
+- **dmp before it: `gpurules/dmp-s1/run/27070609.net`, or
+  `gpurules/dmp-s2`'s, alike.** `reference/dmp256-5600000.net`
+  widened to 512,512 and trained
   dmp by the recipe above, 21.5M games in 4 training hours
   (`jobs/sky/gpurules.sh`, arm `dmp`). Paired with its start it is ahead
   by 0.0027 +/- 0.0002 on `bench-dmp512` and 0.0025 +/- 0.0004 on
@@ -385,8 +433,11 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 
 | cubeful | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
 | ------- | ----------- | --------- | ----------- | --------- |
-| `optsplit2/gadam-s1/run/35879906.net`, fern's best | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
+| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, fern's best | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
+| `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net`, 512,512,256 | 0.0031 (0.0017) | 0.0065 (0.0028) | 0.0055 (0.0034) | 0.0050 (0.0031) |
+| `optsplit2/gadam-s1/run/35879906.net`, fern's best before | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
 | PureTD `cubeful_money_512_512_256_256` | 0.0043 (0.0073) | 0.0062 (0.0034) | 0.0056 (0.0047) | 0.0052 (0.0047) |
+| PureTD `small_models/cubeful_money_512_512_256` | 0.0046 (0.0074) | 0.0064 (0.0039) | 0.0060 (0.0049) | 0.0052 (0.0044) |
 | PureTD `cubeful_money_512_512_256` | 0.0049 (0.0083) | 0.0079 (0.0037) | 0.0070 (0.0099) | 0.0058 (0.0072) |
 | gnubg 0-ply | 0.0068 (0.0094) | 0.0088 (0.0051) | 0.0087 (0.0075) | 0.0077 (0.0084) |
 | gnubg 1-ply | 0.0043 (0.0071) | 0.0064 (0.0033) | 0.0059 (0.0057) | 0.0059 (0.0080) |
@@ -394,8 +445,10 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 
 | money | bench-mgadam | bench-money | bench-mc0 |
 | ----- | ------------ | ----------- | --------- |
-| `gpurules/mgadam-s2/run/26640000.net`, fern's best | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
+| `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, fern's best | 0.0032 (0.0009) | 0.0084 (0.0032) | 0.0048 (0.0013) |
+| `gpurules/mgadam-s2/run/26640000.net`, fern's best before | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
 | PureTD `cubeful_money_512_512_256_256` | 0.0022 (0.0010) | 0.0076 (0.0037) | 0.0038 (0.0010) |
+| PureTD `small_models/cubeful_money_512_512_256` | 0.0029 (0.0010) | 0.0074 (0.0044) | 0.0046 (0.0010) |
 | PureTD `cubeful_money_512_512_256` | 0.0037 (0.0015) | 0.0081 (0.0040) | 0.0057 (0.0015) |
 | gnubg 0-ply | 0.0073 (0.0126) | 0.0110 (0.0049) | 0.0083 (0.0126) |
 | gnubg 1-ply | 0.0052 (0.0123) | 0.0086 (0.0049) | 0.0070 (0.0162) |
@@ -403,9 +456,11 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 
 | cubeless | bench-cl512 | bench-cl256 |
 | -------- | ----------- | ----------- |
-| `gpurules/cl-s1/run/29350937.net`, fern's best | 0.0030 | 0.0032 |
+| `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net`, fern's best | 0.0021 | 0.0029 |
+| `gpurules/cl-s1/run/29350937.net`, fern's best before | 0.0030 | 0.0032 |
 | PureTD `cubeless_prob5_512_512_256_256` | 0.0015 | 0.0025 |
 | PureTD `cubeless_money_512_512_256_256` | 0.0019 | 0.0029 |
+| PureTD `small_models/cubeless_prob5_512_512_256` | 0.0021 | 0.0029 |
 | PureTD `cubeless_money_512_512_256` | 0.0025 | 0.0033 |
 | gnubg 0-ply | 0.0040 | 0.0048 |
 | gnubg 1-ply | 0.0026 | 0.0031 |
@@ -413,16 +468,65 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 
 | dmp | bench-dmp512 | bench-dmp256 |
 | --- | ------------ | ------------ |
-| `gpurules/dmp-s1/run/27070609.net`, fern's best | 0.0021 | 0.0030 |
+| `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net`, fern's best | 0.0016 | 0.0029 |
+| `gpurules/dmp-s1/run/27070609.net`, fern's best before | 0.0021 | 0.0030 |
 | PureTD `dmp_512_512_256_256` | 0.0019 | 0.0031 |
 | PureTD `dmp_512_512_256` | 0.0028 | 0.0035 |
 | gnubg 0-ply | 0.0037 | 0.0043 |
 | gnubg 1-ply | 0.0020 | 0.0031 |
 | gnubg 2-ply | 0.0012 | 0.0020 |
 
-At 0-ply, PureTD's 4-layer nets are fern's equal or better on every
-benchmark, though every one was made by a fern net. Paired decision by
-decision with fern's best net, its 4-layer net less fern's is:
+`small_models/` is PureTD's `best_models/experimental/small_models/`,
+the stronger of its 512,512,256 nets for cubeful and cubeless; its
+exports are `cubeful-3l-27a728cf.bin` and `prob5-3l.bin` in
+`../runs/puretd/`.
+
+**fern at PureTD's 3-layer shape (`jobs/sky/deep256.sh`).** Each rules'
+512,512 best deepened to 512,512,256 and trained on for about 7 hours
+("Every net on every benchmark"), paired with PureTD's stronger
+512,512,256 net of its rules, PureTD's less fern's, both seeds:
+
+| rules | benchmark | PureTD 3L less fern `s1` / `s2` | PureTD 4L less fern `s1` / `s2` |
+| ----- | --------- | ------------------------------- | ------------------------------- |
+| cubeful | `bench-gadam` | +0.0015 / +0.0012 (+/- 0.0008) | +0.0012 / +0.0010 (+/- 0.0010) |
+| cubeful | `bench-ref` | -0.0001 / -0.0002 (+/- 0.0006) | -0.0003 / -0.0005 (+/- 0.0005) |
+| cubeful | `bench-cube0` | +0.0006 / +0.0002 (+/- 0.0004) | +0.0002 / -0.0002 (+/- 0.0005) |
+| cubeful | `bench-c3m` | +0.0002 / +0.0005 (+/- 0.0004) | +0.0002 / +0.0005 (+/- 0.0005) |
+| money | `bench-mgadam` | -0.0005 / -0.0003 (+/- 0.0002) | -0.0011 / -0.0009 (+/- 0.0003) |
+| money | `bench-money` | -0.0008 / -0.0010 (+/- 0.0005) | -0.0006 / -0.0008 (+/- 0.0005) |
+| money | `bench-mc0` | +0.0001 / -0.0002 (+/- 0.0003) | -0.0008 / -0.0011 (+/- 0.0004) |
+| cubeless | `bench-cl512` | -0.0000 / -0.0001 (+/- 0.0002) | -0.0006 / -0.0007 (+/- 0.0002) |
+| cubeless | `bench-cl256` | -0.0000 / -0.0001 (+/- 0.0002) | -0.0004 / -0.0005 (+/- 0.0002) |
+| dmp | `bench-dmp512` | +0.0011 / +0.0012 (+/- 0.0002) | +0.0002 / +0.0003 (+/- 0.0001) |
+| dmp | `bench-dmp256` | +0.0007 / +0.0007 (+/- 0.0002) | +0.0002 / +0.0002 (+/- 0.0002) |
+
+At PureTD's 3-layer size, fern is level with PureTD's 3-layer net for
+cubeless; level or a little ahead for cubeful, by 0.0012 to 0.0015 on
+`bench-gadam`, its own line's; ahead for dmp by 0.0007 to 0.0012; and
+behind for money on `bench-mgadam` and `bench-money`, level on
+`bench-mc0`. For cubeful it is level with PureTD's 4-layer net as well,
+within two errors on all four. The parents had trailed PureTD's 3-layer
+nets by 0.0012, 0.0014 and 0.0009 on the three money benchmarks and by
+0.0009 on `bench-cl512`. For dmp fern's 512,512,256 is now ahead of
+PureTD's 4-layer net too, by 0.0002 to 0.0003 a decision on both
+benchmarks, and by 0.0001 to 0.0002 in checker play where neither
+missed. For money and cubeless PureTD's 4-layer nets stay ahead of it,
+by 0.0004 to 0.0011.
+
+The money gap is checker play. On the move decisions where neither
+side missed, PureTD's 3-layer net less fern's is -0.0004 to -0.0007 on
+`bench-mgadam` and -0.0009 to -0.0011 on `bench-money` (+/- 0.0002 to
+0.0006), and +0.0001 to +0.0002 on `bench-mc0`. The doubles are level
+or fern's (+/- 0.0004 to 0.0008), and the takes are fern's worst decisions on
+`bench-money` and `bench-mc0`: 0.0146 and 0.0052 a take against
+PureTD's 0.0039 and 0.0008, on 66 and 87 takes (`s2`), -0.0108 +/- 0.0064 and
+-0.0043 +/- 0.0023. Whether fern can beat PureTD's 3-layer net at money
+is fg-3vc.2.
+
+At 0-ply, PureTD's 4-layer nets are fern's 512,512 best's equal or
+better on every benchmark, though every one was made by a fern net.
+Paired decision by decision with fern's best 512,512 net,
+`optsplit2/gadam-s1` and `gpurules/`'s, its 4-layer net less fern's is:
 
 - cubeful: +0.0002 +/- 0.0010 on `bench-gadam`, -0.0008 +/- 0.0005 on
   `bench-ref`, -0.0003 +/- 0.0005 on `bench-cube0` and -0.0010 +/-
@@ -438,14 +542,15 @@ decision with fern's best net, its 4-layer net less fern's is:
 - dmp: -0.0002 +/- 0.0001 on `bench-dmp512` and +0.0001 +/- 0.0002 on
   `bench-dmp256`, level.
 
-PureTD's 3-layer nets are behind its 4-layer ones everywhere. Against
-fern's best they are behind on cubeful but for `bench-c3m`, and on dmp;
-level on money; and on cubeless ahead on `bench-cl512` (-0.0005 +/-
-0.0002) and level on `bench-cl256`. gnubg at 0-ply is behind fern's best
-on every benchmark, by 0.0010 to 0.0033 by the losses alone, and its
-doubles are worse on every benchmark with a cube. gnubg at 1-ply is
-about level with fern's best at 0-ply, but behind on `bench-mgadam` and
-`bench-mc0`; at 2-ply it is ahead on every benchmark. The benchmarks are
+PureTD's `best_models/` 3-layer nets are behind its 4-layer ones
+everywhere. Against fern's best 512,512 nets they are behind on cubeful
+but for `bench-c3m`, and on dmp; level on money; and on cubeless ahead
+on `bench-cl512` (-0.0005 +/- 0.0002) and level on `bench-cl256`.
+gnubg at 0-ply is behind fern's best 512,512 nets on every benchmark,
+by 0.0010 to 0.0033 by the losses alone, and its doubles are worse on
+every benchmark with a cube. gnubg at 1-ply is about level with them at
+0-ply, but behind on `bench-mgadam` and `bench-mc0`; at 2-ply it is
+ahead on every benchmark. The benchmarks are
 fern's own self-play rolled out by fern, so the comparison leans fern's
 way, which makes PureTD's lead the more telling.
 
