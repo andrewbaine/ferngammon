@@ -245,7 +245,10 @@ up to date when you add, remove or rename one.
   `docs/results.md`: the best net of each rules, every benchmark and its
   net, and every net's scores and match results, fern's and other
   engines'. A new best net or benchmark updates that file, not the
-  README.
+  README. Measurements of the code itself stay in the README: speed
+  (plies a second, the GPU tables) and checks that the code is right,
+  such as `match` against gnubg and PureTD agreeing with their own
+  published figures.
 - The game at the prompt copies gnubg: its commands, its messages word for
   word, and its board. Check new behaviour against gnubg itself, which runs
   as `docker run -it andrewbaine/gnubg`; piping a script into
