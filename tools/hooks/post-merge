@@ -1,0 +1,20 @@
+#!/bin/sh
+# Pushes main to origin whenever a merge moves it, so origin/main follows
+# every land. aoe starts each new worktree from origin/main, not the local
+# main, so without this new agents begin from a stale tree (fg-ech).
+# Landing is `git -C ../main merge --ff-only <branch>`, which runs this hook
+# in the main worktree once the merge has succeeded. A failed push (no
+# network, no rights, origin ahead) only warns: the land has happened and
+# must not look as if it failed. Installed by tools/install-hooks.sh.
+branch=$(git symbolic-ref --short -q HEAD)
+[ "$branch" = main ] || exit 0
+# BatchMode stops ssh asking for a passphrase that nobody is there to type.
+: "${GIT_SSH_COMMAND:=ssh -o BatchMode=yes -o ConnectTimeout=15}"
+export GIT_SSH_COMMAND
+if git push --quiet origin main; then
+    echo "post-merge: pushed main to origin ($(git rev-parse --short HEAD))"
+else
+    echo "post-merge: warning: could not push main to origin;" >&2
+    echo "  push it by hand: git -C ../main push origin main" >&2
+fi
+exit 0

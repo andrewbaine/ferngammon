@@ -147,6 +147,10 @@ main:
     make test
     git -C ../main merge --ff-only <branch>
 
+The merge pushes main to origin by itself (`tools/hooks/post-merge`),
+since aoe starts new worktrees from origin/main. If it warns that the
+push failed, push by hand: `git -C ../main push origin main`.
+
 If the merge fails, main has moved on: rebase again and retry. Never use
 `--no-ff` or a plain merge that would make a merge commit. Once the
 bead's work has all landed, close it and delete its branch
