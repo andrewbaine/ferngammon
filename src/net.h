@@ -165,10 +165,17 @@ void net_set_rules(Net *n, Rules rules);
  * net_deepen inserts a layer after hidden layer after (1 to layers), as
  * wide as that layer, with identity weights, zero biases and relu. That is
  * exact only when the layer before is relu, whose outputs relu leaves as
- * they are, so other activations are refused. */
+ * they are, so other activations are refused.
+ *
+ * net_deepen_to is net_deepen with the new layer width units wide, 0
+ * meaning as wide as layer after. A narrower one, at least 16 and a multiple of 16,
+ * goes only before the output (after is layers): its units each sum a
+ * group of the last layer's units of one sign of output weight, which is
+ * exact since the output is linear. */
 const char *net_widen(const Net *n, const int width[], uint64_t seed,
                       Net **out);
 const char *net_deepen(const Net *n, int after, Net **out);
+const char *net_deepen_to(const Net *n, int after, int width, Net **out);
 
 /* A checkpoint: the weights, the rules, the shape with its encoding and how
  * many games trained them. Checkpoints of a retired encoding, the table or

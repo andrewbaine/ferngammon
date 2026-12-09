@@ -710,7 +710,11 @@ same sums to within rounding, and as the shares differ, so do the copies'
 gradients, and training pulls them apart. Any activation is kept. `deepen`
 adds a layer after the hidden layer given, as wide, with identity weights,
 zero biases and relu; that is exact only after a relu layer, so it refuses
-any other. The grown net keeps its game count, and its run records the
+any other. `deepen <after> <width>` makes the new layer narrower, as
+`deepen 2 256` grows 512,512 to 512,512,256, PureTD's 3-layer shape; it
+goes only before the output, which is linear, so each new unit sums a
+group of the last layer's units whose output weights share a sign, and
+the net's values are as they were to rounding. The grown net keeps its game count, and its run records the
 checkpoint it came from as `from`.
 
 ## Benchmarks

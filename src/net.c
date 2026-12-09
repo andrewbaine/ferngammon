@@ -326,7 +326,51 @@ const char *net_widen(const Net *n, const int width[], uint64_t seed,
     return NULL;
 }
 
+/* Fills m's layer t, of w units after the last hidden layer of n, and m's
+ * output, so that m computes what n does. The output is linear, so it is
+ * the sum of n's last units times their output weights: units of positive
+ * weight and units of negative weight are dealt into groups apart, and
+ * each new unit sums its group, scaled by the weights' magnitudes. A sum
+ * of relu outputs is not negative, so relu leaves it as it is. The new
+ * units are shared between the signs as the old ones are, each sign that
+ * has units getting at least one. */
+static void deepen_narrow(const Net *n, Net *m, int t, int w) {
+    int last = n->shape.layers - 1, old = n->shape.width[last];
+    int pos = 0;
+    for (int i = 0; i < old; i++)
+        pos += n->output[i] >= 0;
+    int wpos = (int)(((long)w * pos + old / 2) / old);
+    if (pos > 0 && wpos == 0)
+        wpos = 1;
+    if (pos < old && wpos == w)
+        wpos = w - 1;
+    double *mass = calloc((size_t)w, sizeof *mass);
+    int *group = malloc((size_t)old * sizeof *group);
+    if (mass == NULL || group == NULL)
+        abort();
+    for (int i = 0, p = 0, q = 0; i < old; i++) {
+        group[i] = n->output[i] >= 0 ? p++ % wpos : wpos + q++ % (w - wpos);
+        mass[group[i]] += fabsf(n->output[i]);
+    }
+    /* Unit j's weights in are |v| / a and its weight out is a, with a the
+     * square root of its group's total |v|, so that neither is far from
+     * the sizes training gives. */
+    for (int j = 0; j < w; j++)
+        mass[j] = mass[j] > 0 ? sqrt(mass[j]) : 1;
+    for (int i = 0; i < old; i++)
+        m->weight[t][(size_t)i * (size_t)w + (size_t)group[i]] =
+            (float)(fabsf(n->output[i]) / mass[group[i]]);
+    for (int j = 0; j < w; j++)
+        m->output[j] = (float)(j < wpos ? mass[j] : -mass[j]);
+    free(group);
+    free(mass);
+}
+
 const char *net_deepen(const Net *n, int after, Net **out) {
+    return net_deepen_to(n, after, 0, out);
+}
+
+const char *net_deepen_to(const Net *n, int after, int width, Net **out) {
     static char msg[96];
     const NetShape *sh = &n->shape;
     if (after < 1 || after > sh->layers) {
@@ -342,13 +386,23 @@ const char *net_deepen(const Net *n, int after, Net **out) {
     }
     if (sh->layers == NET_MAX_LAYERS)
         return "between 1 and 8 hidden layers";
+    int prev = sh->width[after - 1];
+    if (width == 0)
+        width = prev;
+    if (width > prev) {
+        snprintf(msg, sizeof msg, "the new layer is at most %d wide, as "
+                 "layer %d", prev, after);
+        return msg;
+    }
+    if (width < prev && after != sh->layers)
+        return "a narrower layer can be added exactly only before the output";
     NetShape deep = *sh;
     deep.layers++;
     for (int k = deep.layers - 1; k > after; k--) {
         deep.width[k] = sh->width[k - 1];
         deep.act[k] = sh->act[k - 1];
     }
-    deep.width[after] = sh->width[after - 1];
+    deep.width[after] = width;
     deep.act[after] = ACT_RELU;
     const char *bad = shape_check(&deep);
     if (bad != NULL)
@@ -360,6 +414,10 @@ const char *net_deepen(const Net *n, int after, Net **out) {
            (size_t)net_input_rows(sh) * (size_t)sh->width[0] * sizeof(float));
     for (int t = 0; t < deep.layers; t++) {
         size_t w = (size_t)deep.width[t];
+        if (t == after && width < prev) {
+            deepen_narrow(n, m, t, width);
+            continue;
+        }
         if (t == after) {
             /* net_alloc zeroed the blob: only the diagonal is set. */
             for (size_t i = 0; i < w; i++)
@@ -372,8 +430,9 @@ const char *net_deepen(const Net *n, int after, Net **out) {
             memcpy(m->weight[t], n->weight[old],
                    (size_t)deep.width[t - 1] * w * sizeof(float));
     }
-    memcpy(m->output, n->output,
-           (size_t)sh->width[sh->layers - 1] * sizeof(float));
+    if (width == prev)
+        memcpy(m->output, n->output,
+               (size_t)sh->width[sh->layers - 1] * sizeof(float));
     *m->bias_out = *n->bias_out;
     *out = m;
     return NULL;

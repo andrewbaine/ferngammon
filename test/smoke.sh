@@ -526,6 +526,15 @@ if printf 'load weights %s/tes2/latest.net\ndeepen 2\n' "$dir" | $fern > /dev/nu
 grep -q "^${ts}line 2: the net has hidden layers 1 to 1" "$dir/err28"
 if printf 'load weights %s/run/9.net\ndeepen 1\n' "$dir" | $fern > /dev/null 2> "$dir/err29"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 2: layer 1 is sigmoid; a layer can be added exactly only after relu" "$dir/err29"
+# A narrower layer before the output plays as the net did.
+printf 'load weights %s/grown.net\ndeepen 2 32\nsave weights %s/narrow.net\n' "$dir" "$dir" | $fern > "$dir/narrow.out"
+grep -q "^${ts}deepened: net 64,96,32 relu,relu,relu tesauro, 2 games$" "$dir/narrow.out"
+printf 'set seed 3\nset threads 2\nmatch %s/grown.net %s/narrow.net 40\n' "$dir" "$dir" | $fern > "$dir/narrow.match"
+grep -q "ppg +0.0000  se 0.0000  wins 50.00%" "$dir/narrow.match"
+if printf 'load weights %s/grown.net\ndeepen 1 32\n' "$dir" | $fern > /dev/null 2> "$dir/err29b"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: a narrower layer can be added exactly only before the output" "$dir/err29b"
+if printf 'load weights %s/grown.net\ndeepen 2 128\n' "$dir" | $fern > /dev/null 2> "$dir/err29c"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: the new layer is at most 96 wide, as layer 2" "$dir/err29c"
 
 # The backup: Bellman by default and not written; sextet and sampled are
 # recorded in config.json, read back by resume, and named in the log.
@@ -1040,6 +1049,7 @@ set seed -1|seed is a non-negative number
 moves 4HPwATDgc/ABMA 3junk 1|dice must be 1..6
 bench 4294967297 1|bench threads is 1..1024
 deepen 4294967297|usage: deepen
+deepen 1 4294967297|usage: deepen
 match a b 4611686018427387906|match game count is out of range
 compare a 1 9223372036854775807|match game count is out of range
 set rollout games 1152921504606848208|rollout game count is out of range

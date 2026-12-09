@@ -148,9 +148,10 @@ static const char HELP_TRAIN[] =
     "widen <w1,w2,...>              the loaded net with wider hidden layers,\n"
     "                               computing what it did (Net2Net); seed\n"
     "                               picks the units that new ones copy\n"
-    "deepen <after>                 the loaded net with a relu layer added\n"
-    "                               after hidden layer <after>, as wide,\n"
-    "                               computing what it did; after relu only\n"
+    "deepen <after> [<width>]       the loaded net with a relu layer added\n"
+    "                               after hidden layer <after>, as wide or\n"
+    "                               <width> wide, computing what it did;\n"
+    "                               after relu only, narrower only last\n"
     "train                          TD self-play to episodes; writes config.json,\n"
     "                               latest.net and <games>.net to checkpoints\n"
     "resume <dir>                   continue a run from its directory\n"
@@ -1854,11 +1855,11 @@ static const char *cmd_widen(Session *s, const char *list) {
     return NULL;
 }
 
-static const char *cmd_deepen(Session *s, long after) {
+static const char *cmd_deepen(Session *s, long after, long width) {
     if (s->net == NULL)
         return "nothing to deepen: load weights first";
     Net *m;
-    const char *err = net_deepen(s->net, (int)after, &m);
+    const char *err = net_deepen_to(s->net, (int)after, (int)width, &m);
     if (err != NULL)
         return err;
     grown(s, m, "deepened");
@@ -2802,9 +2803,12 @@ static const char *run(Session *s, char *line) {
     if (strcmp(cmd, "widen") == 0)
         return n == 2 ? cmd_widen(s, words[1]) : "usage: widen <w1,w2,...>";
     if (strcmp(cmd, "deepen") == 0)
-        return n == 2 && parse_long(words[1], 1, &a) && a <= INT_MAX
-                   ? cmd_deepen(s, a)
-                   : "usage: deepen <after>";
+        return (n == 2 || n == 3) && parse_long(words[1], 1, &a) &&
+                       a <= INT_MAX &&
+                       (n == 2 ? (b = 0, true)
+                               : parse_long(words[2], 1, &b) && b <= INT_MAX)
+                   ? cmd_deepen(s, a, b)
+                   : "usage: deepen <after> [<width>]";
     if (strcmp(cmd, "train") == 0)
         return n == 1 ? cmd_train(s) : "usage: train";
     if (strcmp(cmd, "resume") == 0)

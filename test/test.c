@@ -1110,6 +1110,29 @@ static void test_net_grow(void) {
         CHECK(net_gap(r, m) == 0);
         net_free(m);
     }
+    /* A narrower layer before the output is exact to rounding, as wide
+     * as the given width, with output weights of both signs kept apart;
+     * not narrower in the middle, nor wider, nor of a width off 16. */
+    NetShape wide2 = {2, {64, 48}, {ACT_RELU, ACT_RELU}, ENC_TESAURO};
+    Net *r2 = net_new(33, CUBEFUL, &wide2);
+    for (int width = 16; width <= 48; width += 16) {
+        CHECK(net_deepen_to(r2, 2, width, &m) == NULL);
+        CHECK(m->shape.layers == 3 && m->shape.width[2] == width);
+        CHECK(m->shape.act[2] == ACT_RELU);
+        CHECK(net_gap(r2, m) < 1e-5f);
+        int pos = 0;
+        for (int j = 0; j < width; j++)
+            pos += m->output[j] > 0;
+        CHECK(pos > 0 && pos < width);
+        net_free(m);
+    }
+    CHECK(net_deepen_to(r2, 1, 32, &m) != NULL);
+    CHECK(net_deepen_to(r2, 2, 64, &m) != NULL);
+    CHECK(net_deepen_to(r2, 2, 24, &m) != NULL);
+    CHECK(net_deepen_to(r2, 2, 0, &m) == NULL && m->shape.width[2] == 48);
+    net_free(m);
+    net_free(r2);
+
     /* Not after tanh or sigmoid, nor outside the net. */
     CHECK(net_deepen(n, 1, &m) != NULL);
     CHECK(net_deepen(n, 3, &m) != NULL);
