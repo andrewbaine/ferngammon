@@ -248,7 +248,8 @@ function statusLine(board) {
   let what = "";
   if (board.game) {
     const who = names[board.acting];
-    what = board.phase === "doubled" ? `${who} to take or drop`
+    what = board.resign ? `${who} to accept or reject a resignation`
+         : board.phase === "doubled" ? `${who} to take or drop`
          : board.phase === "rolled" ? `${who} to move`
          : `${who} on roll`;
   } else if (board.score) {

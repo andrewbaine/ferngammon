@@ -661,6 +661,58 @@ grep -q "^You must specify two player names.$" "$dir/game5"
 grep -q "^usage: set player <player> human|fern|name <name>$" "$dir/game5"
 grep -q "^\`fern' is not a valid name.$" "$dir/game5"
 grep -q "^Moves for you will now be played by fern.$" "$dir/game5"
+# Resignation, as gnubg 1.08 words it: before a game, by either human
+# side, declined and not offered again smaller, refusals while one waits,
+# the margin and Match ID, and accepted at the cube's value.
+printf 'resign\naccept\nreject\nagree\nset seed 5\nset cube use on\nset player 1 name you\nset player 0 human\nnew game\ndecline\nresign foo\nresign 4\nresign\nshow board\nroll\nmove 24/23\ndouble\nset turn 0\nshow turn\nresign\nreject\nresign\nresign single\nresign gammon\nreject\nresign\nset cube value 2\nresign g\naccept\nnew game\nset turn 0\ndouble\nresign backgammon\ntake\nagree\n' |
+    $fern > "$dir/resign"
+grep -q "^You must be playing a game if you want to resign it.$" "$dir/resign"
+grep -q "^You can only accept if the cube or a resignation has been offered.$" "$dir/resign"
+grep -q "^You can only reject if the cube or a resignation has been offered.$" "$dir/resign"
+grep -q "^No game in progress (type \`new game' to start one).$" "$dir/resign"
+grep -q "^No resignation was offered.$" "$dir/resign"
+grep -q "^Unknown keyword \`foo' (see \`help resign').$" "$dir/resign"
+grep -q "^Unknown keyword \`4' (see \`help resign').$" "$dir/resign"
+grep -q "^you offers to resign a single game.$" "$dir/resign"
+grep -q ", resigns single game$" "$dir/resign"
+grep -q "^Please resolve the resignation first.$" "$dir/resign"
+grep -q "^Please wait for fern to consider the resignation before moving.$" "$dir/resign"
+grep -q "^You are only allowed to double if you are on roll.$" "$dir/resign"
+grep -q "^you has offered to resign a single game.$" "$dir/resign"
+grep -q "^fern has already declined your offer of a single game.$" "$dir/resign"
+grep -q "^fern offers to resign a single game.$" "$dir/resign"
+grep -q "^you declines the single game.$" "$dir/resign"
+grep -q "^fern declines the gammon.$" "$dir/resign"
+grep -q "^fern has already declined your offer of a gammon.$" "$dir/resign"
+grep -q "^fern accepts and wins a gammon.$" "$dir/resign"
+grep -q "^fern wins a gammon and 4 points.$" "$dir/resign"
+grep -q "^you offers to resign a backgammon.$" "$dir/resign"
+grep -q "^fern accepts and wins a backgammon.$" "$dir/resign"
+grep -q "^fern wins a backgammon and 3 points.$" "$dir/resign"
+# fern answers by the net at 0-ply, as hint advises: the first offer, in
+# rising order, that hint would accept is the one fern accepts. A
+# backgammon is the most a game is worth, so it is always accepted. The
+# cube is turned, so that under jacoby gammons count.
+printf 'load weights %s/9.net\nset seed 5\nset cube use on\nset jacoby on\nset player 1 name you\nset player 0 human\nnew game\nset turn 1\nset board BgAAAAAA/P8BAA\nset cube value 2\nset cube owner 1\nresign\nhint\nreject\nresign gammon\nhint\nreject\nresign backgammon\nhint\n' "$run" |
+    $fern > "$dir/resign2"
+[ "$(grep -c "^Equity before resignation : [-+][0-9.]*$" "$dir/resign2")" -eq 3 ]
+grep -q "^Equity after resignation : +3.000 ([-+][0-9.]*)$" "$dir/resign2"
+[ "$(grep "^Correct resign decision : " "$dir/resign2" | tail -1)" = "Correct resign decision : Accept" ]
+first=$(grep "^Correct resign decision : " "$dir/resign2" | grep -n Accept | head -1 | cut -d: -f1)
+printf 'load weights %s/9.net\nset seed 5\nset cube use on\nset jacoby on\nset player 1 name you\nset player 0 human\nnew game\nset turn 1\nset board BgAAAAAA/P8BAA\nset cube value 2\nset cube owner 1\nset player 0 fern\nresign\nresign gammon\nresign backgammon\n' "$run" |
+    $fern > "$dir/resign3"
+kind=$(sed -n "${first}p" <<KINDS
+single game
+gammon
+backgammon
+KINDS
+)
+grep -q "^fern accepts and wins a $kind.$" "$dir/resign3"
+[ "$(grep -c "^fern declines the " "$dir/resign3")" -eq $((first - 1)) ]
+# At dmp every resignation is worth a point.
+printf 'set cube use off\nset gammons off\nset seed 5\nnew game\nresign backgammon\n' | $fern > "$dir/resign4"
+grep -q "^fern accepts and wins a backgammon.$" "$dir/resign4"
+grep -q "^fern wins a single game and 1 point.$" "$dir/resign4"
 # end game: the computer plays both sides to the finish. A cube hint with a
 # net of the game's rules, on the centred cube and on an owned one.
 printf 'load weights %s/9.net\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nhint\nset cube owner 1\nhint\nend game\n' "$run" |

@@ -56,6 +56,18 @@ int game_drop(Game *g) {
     return g->points;
 }
 
+int rules_resign_points(Rules rules, const GameState *s, int kind) {
+    bool single = rules == DMP || (rules == JACOBY && s->cube == CUBE_CENTERED);
+    return single ? 1 : kind;
+}
+
+int game_resign(Game *g, int side, int kind) {
+    g->winner = !side;
+    g->points = rules_resign_points(g->rules, &g->state, kind)
+                << g->state.cube_turns;
+    return g->points;
+}
+
 int game_run(Game *g, Rng *r, const Player players[2], Expansion *e) {
     return game_run_stop(g, r, players, e, NULL);
 }

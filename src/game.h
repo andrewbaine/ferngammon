@@ -62,6 +62,14 @@ void game_double(Game *g);
 /* The player on turn doubles and is refused: they win the cube's value. */
 int game_drop(Game *g);
 
+/* What resigning kind, 1 to 3 for a single game, a gammon or a backgammon,
+ * is worth under the rules as the game stands, before the cube: what that
+ * win at the end would score (rules_points). */
+int rules_resign_points(Rules rules, const GameState *s, int kind);
+
+/* side resigns kind and the other accepts. Returns the points won. */
+int game_resign(Game *g, int side, int kind);
+
 /* Plays g to the end and returns the points won. e is scratch space. */
 int game_run(Game *g, Rng *r, const Player players[2], Expansion *e);
 

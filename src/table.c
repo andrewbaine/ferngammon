@@ -10,6 +10,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "bearoff.h"
 #include "expand.h"
@@ -49,10 +50,20 @@ struct Table {
     TableBoard board;  /* boards go here instead of out, when set */
     void *board_ctx;
     double tutor;      /* tell of a human's choice losing this much; <0 off */
+    int resign;        /* 1 to 3, a single game to a backgammon, offered by
+                          resigner and waiting for an answer; 0 for none */
+    int resigner;
+    int declined;      /* the offer last declined, until the game moves
+                          on: no smaller one may follow it, from either side,
+                          as in gnubg */
     char msg[160];     /* a refusal that needs a name in it */
 };
 
 static const char NAME[2] = {'X', 'O'};
+
+static const char *const RESIGN_KIND[] = {"", "single game", "gammon",
+                                          "backgammon"};
+static const char RESOLVE_FIRST[] = "Please resolve the resignation first.";
 
 /* gnubg numbers its players 0 for O and 1 for X. */
 static int player_of(int side) {
@@ -77,6 +88,15 @@ static const char *plural(int n) {
 
 static bool stopped(const Table *t) {
     return stop_requested(t->stop);
+}
+
+/* The side that must act next: the one on roll, or while a double waits, the
+ * one that must answer it; while a resignation waits, the one that must
+ * answer that. */
+static int acting(const Table *t) {
+    if (t->resign > 0)
+        return !t->resigner;
+    return t->phase == DOUBLED ? !t->g.state.turn : t->g.state.turn;
 }
 
 /* ---- drawing ---- */
@@ -160,7 +180,8 @@ static void margin(const Table *t, const GameState *x, bool game, int side,
     else if (row == 1)
         snprintf(text, sizeof text, "%d point%s", t->score[side],
                  plural(t->score[side]));
-    else if (row == 2 && t->phase == DOUBLED && side != s->turn)
+    else if (row == 2 && t->phase == DOUBLED && side == acting(t))
+        /* by the side that must answer, the double or a resignation */
         snprintf(text, sizeof text, "Cube offered at %d",
                  2 << s->cube_turns);
     else if (row == 2 && side == s->turn && t->phase == ON_ROLL)
@@ -169,6 +190,11 @@ static void margin(const Table *t, const GameState *x, bool game, int side,
         snprintf(text, sizeof text, "Rolled %d%d", /* the higher die first */
                  t->g.dice[0] > t->g.dice[1] ? t->g.dice[0] : t->g.dice[1],
                  t->g.dice[0] > t->g.dice[1] ? t->g.dice[1] : t->g.dice[0]);
+    if (row == 2 && t->resign > 0 && t->phase != DOUBLED && side == s->turn) {
+        size_t len = strlen(text);
+        snprintf(text + len, sizeof text - len, ", resigns %s",
+                 RESIGN_KIND[t->resign]);
+    }
 
     if (tray == 0 && text[0] == '\0')
         return;
@@ -201,7 +227,7 @@ static void match_id(const Table *t, char *out) {
     bool game = t->phase != NO_GAME;
     const GameState *s = &t->g.state;
     int roller = game ? player_of(s->turn) : 1;
-    int acting = t->phase == DOUBLED ? player_of(!s->turn) : roller;
+    int actor = game ? player_of(acting(t)) : roller;
     bool rolled = t->phase == ROLLED;
 
     put_bits(key, &bit, game ? s->cube_turns : 0, 4);
@@ -211,9 +237,9 @@ static void match_id(const Table *t, char *out) {
     put_bits(key, &bit, (unsigned)roller, 1);
     put_bits(key, &bit, 0, 1);       /* Crawford */
     put_bits(key, &bit, game, 3);    /* 1 is a game in play */
-    put_bits(key, &bit, (unsigned)acting, 1);
+    put_bits(key, &bit, (unsigned)actor, 1);
     put_bits(key, &bit, t->phase == DOUBLED, 1);
-    put_bits(key, &bit, 0, 2);       /* no resignation */
+    put_bits(key, &bit, (unsigned)t->resign, 2);
     put_bits(key, &bit, rolled ? (unsigned)t->g.dice[0] : 0, 3);
     put_bits(key, &bit, rolled ? (unsigned)t->g.dice[1] : 0, 3);
     put_bits(key, &bit, 0, 15);      /* match length */
@@ -300,12 +326,6 @@ static void draw(const Table *t) {
 
 /* ---- the turn loop ---- */
 
-/* The side that must act next: the one on roll, or while a double waits, the
- * one that must answer it. */
-static int acting(const Table *t) {
-    return t->phase == DOUBLED ? !t->g.state.turn : t->g.state.turn;
-}
-
 static bool computer(const Table *t, int side) {
     return t->end || !t->human[side];
 }
@@ -332,6 +352,7 @@ static void throw_dice(Table *t) {
     t->g.dice[0] = rng_die(&t->dice);
     t->g.dice[1] = rng_die(&t->dice);
     t->phase = ROLLED;
+    t->declined = 0;
 }
 
 static void show_score(const Table *t) {
@@ -358,11 +379,13 @@ static void finish(Table *t, int kind) {
     show_score(t);
     t->phase = NO_GAME;
     t->end = false;
+    t->resign = t->declined = 0;
 }
 
 /* Plays play i of the roll in t->e, which must hold the state's roll. */
 static void play(Table *t, int i) {
     int roll = roll_index(t->g.dice[0], t->g.dice[1]);
+    t->declined = 0;
     if (game_play(&t->g, roll_state(t->e, roll, i)) > 0)
         finish(t, state_win_value(&t->g.state));
     else
@@ -372,6 +395,7 @@ static void play(Table *t, int i) {
 static void offer(Table *t) {
     say(t, "%s doubles.", t->name[t->g.state.turn]);
     t->phase = DOUBLED;
+    t->declined = 0;
     draw(t);
 }
 
@@ -412,6 +436,75 @@ static void opening(Table *t, Rules rules) {
                   .dice = {turn == P1 ? x : o, turn == P1 ? o : x},
                   .winner = -1};
     t->phase = ROLLED;
+    t->resign = t->declined = 0;
+}
+
+/* ---- resignation ---- */
+
+/* What the side that must answer the resignation expects from the game as
+ * it stands, by the net at 0-ply, with the cube at 1: the best play of the
+ * dice when they are thrown, the cube decision before them, and while a
+ * double waits, the doubler's double. */
+static double resign_equity(Table *t) {
+    const GameState *s = &t->g.state;
+    float v;
+    if (t->phase == ROLLED) {
+        int roll = roll_index(t->g.dice[0], t->g.dice[1]);
+        expand_roll(s, roll, t->e);
+        int n = roll_plays(t->e, roll);
+        v = -2;
+        for (int i = 0; i < n; i++) {
+            float w;
+            net_values_exact(t->net, t->np->bearoff,
+                             roll_state(t->e, roll, i), 1, &w);
+            if (-w > v)
+                v = -w;
+        }
+    } else if (rules_has_cube(t->g.rules) &&
+               (t->phase == DOUBLED || s->can_double)) {
+        float hold, owned, value;
+        net_cube_equities(t->np, s, &hold, &owned);
+        if (t->phase == DOUBLED)
+            v = 2 * owned < 1 ? 2 * owned : 1;
+        else
+            cube_action(hold, 2 * owned, &value), v = value;
+    } else {
+        net_values_exact(t->net, t->np->bearoff, s, 1, &v);
+    }
+    /* A net may overshoot what the game can be worth: a certain
+     * backgammon is worth 3, and resigning one must be accepted. */
+    v = net_clamp_target(t->g.rules, v);
+    return t->resigner != s->turn ? v : -v;
+}
+
+/* What the resignation on offer is worth to the side that wins it, with the
+ * cube at 1: every win is a point at dmp, and under jacoby until the cube
+ * is turned. */
+static int resign_value(const Table *t) {
+    return rules_resign_points(t->g.rules, &t->g.state, t->resign);
+}
+
+/* The answering side takes the resignation, or refuses it. */
+static void resign_answer(Table *t, bool accepts) {
+    int winner = !t->resigner;
+    if (accepts) {
+        say(t, "%s accepts and wins a %s.", t->name[winner],
+            RESIGN_KIND[t->resign]);
+        int kind = resign_value(t);
+        game_resign(&t->g, t->resigner, t->resign);
+        finish(t, kind);
+        return;
+    }
+    say(t, "%s declines the %s.", t->name[winner], RESIGN_KIND[t->resign]);
+    t->declined = t->resign;
+    t->resign = 0;
+    draw(t);
+}
+
+/* fern answers: it accepts what is at least what it expects, by the net if
+ * one fits, and without one accepts everything, as it takes every double. */
+static void resign_decide(Table *t) {
+    resign_answer(t, !net_fits(t) || resign_value(t) >= resign_equity(t));
 }
 
 /* Plays on until a human must act, the game ends with nobody at the
@@ -426,6 +519,12 @@ static void advance(Table *t) {
         }
         GameState *s = &t->g.state;
         int side = s->turn;
+        if (t->resign > 0) {
+            if (!computer(t, acting(t)))
+                return;
+            resign_decide(t);
+            continue;
+        }
         if (t->phase != ROLLED && computer(t, acting(t)) && stopped(t))
             return;
 
@@ -612,6 +711,8 @@ int table_json(const Table *t, const GameState *s, bool game, char *out,
         bool rolled = t->phase == ROLLED;
         PUT(",\"phase\":\"%s\",\"acting\":%d", PHASE[t->phase],
             player_of(acting(t)));
+        if (t->resign > 0)
+            PUT(",\"resign\":%d", t->resign);
         if (rolled)
             PUT(",\"dice\":[%d,%d]", t->g.dice[0], t->g.dice[1]);
         if (rules_has_cube(t->g.rules))
@@ -769,6 +870,8 @@ static void tutor_take(Table *t, bool takes) {
 static const char *cmd_roll(Table *t) {
     if (t->phase == NO_GAME)
         return NO_GAME_MSG;
+    if (t->resign > 0 && t->phase != DOUBLED)
+        return RESOLVE_FIRST;
     if (t->phase == DOUBLED) {
         snprintf(t->msg, sizeof t->msg,
                  "Please wait for %s to consider the cube before moving.",
@@ -797,10 +900,19 @@ static const char *cmd_move(Table *t, char **words, int n) {
                  t->name[acting(t)]);
         return t->msg;
     }
+    if (t->phase == ON_ROLL)
+        return computer(t, t->g.state.turn)
+                   ? COMPUTER_TURN
+                   : "You must roll the dice before you can move.";
+    if (t->resign > 0) {
+        snprintf(t->msg, sizeof t->msg,
+                 "Please wait for %s to consider the resignation before "
+                 "moving.",
+                 t->name[acting(t)]);
+        return t->msg;
+    }
     if (computer(t, t->g.state.turn))
         return COMPUTER_TURN;
-    if (t->phase == ON_ROLL)
-        return "You must roll the dice before you can move.";
 
     char text[128] = "", err[96];
     for (int i = 0; i < n; i++) {
@@ -838,7 +950,7 @@ static const char *cmd_double(Table *t) {
         return NO_GAME_MSG;
     if (!rules_has_cube(t->g.rules))
         return "The cube is not in use (see `set cube use').";
-    if (t->phase == DOUBLED || computer(t, s->turn))
+    if (t->phase == DOUBLED || t->resign > 0 || computer(t, s->turn))
         return "You are only allowed to double if you are on roll.";
     if (t->phase == ROLLED)
         return "You can't double after rolling the dice -- wait until your "
@@ -857,6 +969,8 @@ static const char *cmd_double(Table *t) {
 static const char *cmd_take(Table *t) {
     if (t->phase != DOUBLED)
         return "The cube must have been offered before you can take it.";
+    if (t->resign > 0)
+        return RESOLVE_FIRST;
     take(t, true);
     advance(t);
     return NULL;
@@ -865,9 +979,84 @@ static const char *cmd_take(Table *t) {
 static const char *cmd_drop(Table *t) {
     if (t->phase != DOUBLED)
         return "The cube must have been offered before you can drop it.";
+    if (t->resign > 0)
+        return RESOLVE_FIRST;
     drop(t, true);
     advance(t);
     return NULL;
+}
+
+/* accept and reject answer a resignation if one is offered, else the cube;
+ * agree and decline answer only a resignation. */
+static const char *cmd_answer(Table *t, bool accepts, bool cube) {
+    if (t->resign > 0) {
+        if (computer(t, acting(t)))
+            return COMPUTER_TURN;
+        resign_answer(t, accepts);
+        advance(t);
+        return NULL;
+    }
+    if (cube && t->phase == DOUBLED)
+        return accepts ? cmd_take(t) : cmd_drop(t);
+    if (cube)
+        return accepts ? "You can only accept if the cube or a resignation "
+                         "has been offered."
+                       : "You can only reject if the cube or a resignation "
+                         "has been offered.";
+    if (t->phase == NO_GAME)
+        return NO_GAME_MSG;
+    return "No resignation was offered.";
+}
+
+/* resign [single|normal|gammon|backgammon|1|2|3], by the side that must
+ * act: a single game when not said. */
+static const char *cmd_resign(Table *t, char **words, int n) {
+    static const char *const KEY[] = {"normal", "single", "gammon",
+                                      "backgammon"};
+    static const int KIND[] = {1, 1, 2, 3};
+    if (t->phase == NO_GAME)
+        return "You must be playing a game if you want to resign it.";
+    if (n > 1)
+        return "usage: resign [single|gammon|backgammon]";
+    int kind = n == 0 ? 1 : 0;
+    if (n == 1) {
+        const char *w = words[0];
+        if (w[0] >= '0' && w[0] <= '9') {
+            long v = strtol(w, NULL, 10); /* as gnubg reads it: 2x is 2 */
+            kind = v >= 1 && v <= 3 ? (int)v : 0;
+        } else {
+            size_t len = strlen(w);
+            for (int i = 0; i < 4 && kind == 0; i++)
+                if (len <= strlen(KEY[i]) && strncasecmp(w, KEY[i], len) == 0)
+                    kind = KIND[i];
+        }
+        if (kind == 0) {
+            snprintf(t->msg, sizeof t->msg,
+                     "Unknown keyword `%.64s' (see `help resign').", w);
+            return t->msg;
+        }
+    }
+    int side = acting(t);
+    if (computer(t, side))
+        return COMPUTER_TURN;
+    if (t->declined > 0 && kind <= t->declined) {
+        snprintf(t->msg, sizeof t->msg,
+                 "%s has already declined your offer of a %s.",
+                 t->name[!side], RESIGN_KIND[t->declined]);
+        return t->msg;
+    }
+    t->resign = kind;
+    t->resigner = side;
+    say(t, "%s offers to resign a %s.", t->name[side], RESIGN_KIND[kind]);
+    draw(t);
+    advance(t);
+    return NULL;
+}
+
+/* While a resignation waits, says so: show turn and set turn. */
+static void say_resigned(const Table *t) {
+    say(t, "%s has offered to resign a %s.", t->name[t->resigner],
+        RESIGN_KIND[t->resign]);
 }
 
 static const char *cmd_play(Table *t) {
@@ -991,7 +1180,15 @@ static const char *cmd_hint(Table *t, char **words, int n) {
         return "hint needs a net (see `load weights')";
     if (!net_fits(t))
         return "the loaded net was trained under other rules";
-    if (t->phase == ROLLED)
+    if (t->resign > 0) {
+        /* gnubg's resignation analysis, for the side that must answer */
+        double before = resign_equity(t), after = resign_value(t);
+        say(t, "Equity before resignation : %+.3f", before);
+        say(t, "Equity after resignation : %+.3f (%+.3f)", after,
+            after - before);
+        say(t, "Correct resign decision : %s",
+            after >= before ? "Accept" : "Reject");
+    } else if (t->phase == ROLLED)
         hint_moves(t, (int)count);
     else if (rules_has_cube(t->g.rules) &&
              (t->phase == DOUBLED || t->g.state.can_double))
@@ -1015,6 +1212,7 @@ static const char *set_board(Table *t, char **words, int n) {
     if (state_checkers(&s) == 0 || state_checkers(&opp) == 0)
         return "Illegal position.";
     memcpy(t->g.state.checkers, s.checkers, sizeof s.checkers);
+    t->resign = t->declined = 0;
     draw(t);
     return NULL;
 }
@@ -1034,6 +1232,10 @@ static const char *set_turn(Table *t, char **words, int n) {
     if (side < 0) {
         snprintf(t->msg, sizeof t->msg, "Unknown player `%s'", words[0]);
         return t->msg;
+    }
+    if (t->resign > 0) {
+        say_resigned(t);
+        return RESOLVE_FIRST;
     }
     if (side != t->g.state.turn)
         t->g.state = state_next(&t->g.state);
@@ -1065,6 +1267,7 @@ static const char *set_dice(Table *t, char **words, int n) {
     t->g.dice[0] = d[0];
     t->g.dice[1] = d[1];
     t->phase = ROLLED;
+    t->resign = t->declined = 0;
     say(t, "The dice have been set to %d and %d.", d[0], d[1]);
     return NULL;
 }
@@ -1118,6 +1321,7 @@ static const char *set_cube(Table *t, char **words, int n) {
         say(t, "The cube has been centred.");
     }
     allow_double(s);
+    t->resign = t->declined = 0;
     return NULL;
 }
 
@@ -1308,7 +1512,10 @@ static const char *cmd_show(Table *t, char **words, int n) {
     if (strcmp(key, "turn") == 0) {
         if (t->phase == NO_GAME)
             return "No game is being played.";
-        say(t, "%s is on move.", t->name[acting(t)]);
+        if (t->resign > 0)
+            say_resigned(t);
+        else
+            say(t, "%s is on move.", t->name[acting(t)]);
         return NULL;
     }
     if (strcmp(key, "score") == 0) {
@@ -1356,11 +1563,20 @@ const char *table_command(Table *t, char **words, int n) {
         return cmd_move(t, words, n);
     if (strcmp(cmd, "double") == 0)
         return m == 0 ? cmd_double(t) : "usage: double";
-    if (strcmp(cmd, "take") == 0 || strcmp(cmd, "accept") == 0)
+    if (strcmp(cmd, "take") == 0)
         return m == 0 ? cmd_take(t) : "usage: take";
-    if (strcmp(cmd, "drop") == 0 || strcmp(cmd, "pass") == 0 ||
-        strcmp(cmd, "reject") == 0)
+    if (strcmp(cmd, "drop") == 0 || strcmp(cmd, "pass") == 0)
         return m == 0 ? cmd_drop(t) : "usage: drop";
+    if (strcmp(cmd, "accept") == 0)
+        return m == 0 ? cmd_answer(t, true, true) : "usage: accept";
+    if (strcmp(cmd, "reject") == 0)
+        return m == 0 ? cmd_answer(t, false, true) : "usage: reject";
+    if (strcmp(cmd, "agree") == 0)
+        return m == 0 ? cmd_answer(t, true, false) : "usage: agree";
+    if (strcmp(cmd, "decline") == 0)
+        return m == 0 ? cmd_answer(t, false, false) : "usage: decline";
+    if (strcmp(cmd, "resign") == 0)
+        return cmd_resign(t, rest, m);
     if (strcmp(cmd, "redouble") == 0 || strcmp(cmd, "beaver") == 0)
         return t->phase == DOUBLED
                    ? "Beavers are disabled (see `help set beavers')."

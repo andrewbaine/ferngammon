@@ -145,11 +145,19 @@ The game is played at the prompt as in gnubg, under the session's rules, with
 gnubg's commands and gnubg's words: `new game` (or `new session`, which also
 clears the score), `roll`, `move 13/8 6/5` or just `13/8 6/5` (and in
 the bearoff `3 2` for `3/off 2/off`), `double`, `take`, `drop`, `play` to
-make the computer move, `end game` to let it play out the game, and
-`hint`. You are X, gnubg's player 1, at the bottom; fern is
+make the computer move, `end game` to let it play out the game,
+`resign` (`single`, `gammon` or `backgammon`, a single game if not said)
+to offer to end it for that many points times the cube, answered by
+`accept` or `reject` (`agree` and `decline` answer only a resignation),
+and `hint`, which before a resignation is answered says whether to accept
+it. A resignation scores what the same win at the end would: under
+jacoby with the cube in the middle a gammon is a single game, as gnubg's
+`hint` values it, though gnubg 1.08 then scores it 2 points. You are X, gnubg's player 1, at the bottom; fern is
 O, player 0, playing the loaded net, which must have been trained under the
 session's rules. With no net loaded, O picks a legal play at random, never
-doubles and always takes, and `hint` is refused. `set player` makes either
+doubles, always takes and accepts every resignation, and `hint` is
+refused. With one, fern accepts a resignation worth at least what the net
+expects of the game at 0-ply, as `hint` shows it. `set player` makes either
 side human or fern, or renames it; `set board`, `set turn`, `set dice` and
 `set cube` set up a position; `show board`, `pipcount`, `cube`, `dice`,
 `turn`, `score` and `player` report. The prompt says whose turn it is, as
