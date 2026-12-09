@@ -104,3 +104,27 @@ dwu-s2 1302 sextet:28800
 # is the new best cubeful net (README "Nets"): against its parent -0.0011
 # +/- 0.0003 bench-gadam, -0.0005 +/- 0.0002 bench-ref, -0.0006 +/- 0.0003
 # bench-cube0, -0.0011 +/- 0.0004 bench-c3m.
+#
+# In play (fg-t36.4), 2026-12-09: match, cubeful, 40,000 games, paired
+# dice, seed 21, every side at 0-ply, fern 2c8a693; the row's net's points
+# a game, each +/- 0.012 to 0.013 (s1, s2):
+#   arm   vs ctl, same seed   vs start         vs gnubg 0-ply
+#   ctl   -                   -0.002 -0.014    +0.065 +0.057
+#   d     +0.019 +0.013       +0.011 +0.016    +0.058 +0.069
+#   dlo   +0.008 +0.021       +0.008 +0.008    +0.079 +0.082
+#   dhi   +0.032 +0.040       +0.031 +0.025    +0.095 +0.069
+#   dwu   +0.026 +0.018       +0.018 +0.007    +0.069 +0.087
+#   start                                      +0.053 (gadam-s3 +0.054)
+# Every deep net is ahead of ctl and of the start in all 16 games of
+# them; ctl is level with the start. Averaged over arms and seeds, deep
+# less ctl is +0.022 (+/- about 0.004), as the benchmarks have it. dhi
+# plays best though its benchmark losses were the highest: dhi less dlo
+# head to head is +0.013 and +0.005 (+/- 0.012), level within errors, so
+# dlo-s1 stays the listed net. Against PureTD (puretd:<export>):
+#   dlo-s1  -0.024 cubeful-4l   +0.032 cubeful-3l
+#   dhi-s1  -0.017 cubeful-4l
+#   start   -0.041 cubeful-4l   -0.003 cubeful-3l   (gadam-s3 -0.055, +0.026)
+# and dlo-s1 against gnubg at 1-ply -0.038 +/- 0.026 over 10,000 games.
+# The third layer closes about half of the start's gap to PureTD's 4-layer
+# net in play, and puts fern ahead of its 3-layer one. Logs:
+# runs/deep3/match.log, match2.log, match3.log.

@@ -1188,11 +1188,17 @@ game results, beside the losses above and not in place of them:
 | money | `gpurules/mgadam-s2/run/26640000.net` | +0.058 +/- 0.013 | -0.060 +/- 0.013 (`cubeful_money`) |
 | cubeless | `gpurules/cl-s1/run/29350937.net` | +0.024 +/- 0.006 | -0.025 +/- 0.006 (`prob5`), -0.028 +/- 0.006 (`cubeless_money`) |
 | dmp | `gpurules/dmp-s1/run/27070609.net` | +0.026 +/- 0.005 | -0.003 +/- 0.004 (`dmp`) |
+| cubeful | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | +0.079 +/- 0.013 | -0.024 +/- 0.013 (`cubeful_money`), +0.032 +/- 0.013 (3-layer) |
+| cubeful | `optsplit2/gadam-s1/run/35879906.net`, its start | +0.053 +/- 0.013 | -0.041 +/- 0.013 (`cubeful_money`), -0.003 +/- 0.013 (3-layer) |
 
 fern beats gnubg 0-ply under every rules, trails PureTD's 4-layer nets
 under money and cubeless, and is level with it at dmp, as the losses
-above have it. The cubeful nets' matches are with the `deep3` write-up
-(`jobs/sky/deep3.sh`).
+above have it. Cubeful (fern 2c8a693; PureTD's cubeful net is jacoby-
+trained, played here without jacoby), the third layer of `deep3` closes
+about half the gap to PureTD's 4-layer net and puts fern ahead of its
+3-layer one; at 1-ply gnubg is level with it, -0.038 +/- 0.026 over
+10,000 games. Every `deep3` arm's nets beat their 512,512 control and
+their start in play, as on the benchmarks (`jobs/sky/deep3.sh`).
 
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
 `cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
