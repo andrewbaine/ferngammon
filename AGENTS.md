@@ -14,7 +14,8 @@ claiming it comes before the first edit, never after the work as
 paperwork. Do not keep tasks anywhere else: no private lists, markdown
 TODOs or TODO comments in the code.
 
-- Run `bd prime` at the start of every session.
+- Use `bd` from the shell. Run `bd prime` at the start of every session
+  and again after the context is compacted.
 - Asked to make a change, `bd search` for its bead and create one if
   there is none. Asked to take up work with nothing named, choose a
   suitable bead from `bd ready --unassigned`. Never ask the user's leave
@@ -44,11 +45,10 @@ actor is the name of your worktree's directory:
     basename "$(git rev-parse --show-toplevel)"
 
 Pass `--actor <worktree>` to every `bd` command that claims, releases
-or closes a bead. Use bd from the shell for these, not a wrapper tool
-that cannot pass `--actor`. With it bd enforces one owner:
-a claim on a bead someone else holds fails with "already claimed by
-...", and so do their `close`, `unclaim` and reassignment. bd does not
-enforce one bead per agent, so check that you hold none before claiming:
+or closes a bead. With it bd enforces one owner: a claim on a bead
+someone else holds fails with "already claimed by ...", and so do their
+`close`, `unclaim` and reassignment. bd does not enforce one bead per
+agent, so check that you hold none before claiming:
 
     bd list --status in_progress --assignee <worktree>
 
