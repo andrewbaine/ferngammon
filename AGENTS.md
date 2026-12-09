@@ -5,6 +5,107 @@ move generation, the cube, a TD-trained value net, and a command reader
 (`fern`). Read `README.md` first. It is the design document and explains the
 state layout, the cube maths, the net and the checkpoint format.
 
+## Beads: every change has one
+
+Beads (`bd`) is the system of record for all work on ferngammon. Every
+change needs a bead, however small: a one-line fix, documentation, a
+test, configuration, these instructions. Creating or finding a bead and
+claiming it comes before the first edit, never after the work as
+paperwork. Do not keep tasks anywhere else: no private lists, markdown
+TODOs or TODO comments in the code.
+
+- Run `bd prime` at the start of every session.
+- Asked to make a change, `bd search` for its bead and create one if
+  there is none. Asked to take up work with nothing named, choose a
+  suitable bead from `bd ready --unassigned`. Never ask the user's leave
+  to create or claim a bead.
+- Questions, explanations and discussion need no bead unless they are a
+  tracked piece of research. When one turns into a change, make and
+  claim its bead before changing anything.
+- A bead has at most one owner, and you own at most one bead at a time.
+  Claim it, and see the claim succeed, before you start. If the claim
+  fails because someone else holds it, leave that bead alone: take
+  another if you were free to choose, or else tell the user.
+- Anyone may comment on any bead and add dependencies or relations
+  between beads, whoever owns them.
+- Keep your bead current as you go: progress, decisions, findings and
+  blockers, with `bd update fg-xxx --append-notes` or `bd comment`.
+- Work you find that is not your bead's becomes a new bead, linked with
+  `bd dep add` if it bears on yours, not more commits on your branch.
+
+### Who you are to bd
+
+`bd` records an actor on every change and takes it from `$BEADS_ACTOR`,
+else git's `user.name`. Every agent here shares one `user.name`, so by
+default bd cannot tell agents apart: each could claim, close or unclaim
+the others' beads, and `--claim` would succeed for all of them. Your
+actor is the name of your worktree's directory:
+
+    basename "$(git rev-parse --show-toplevel)"
+
+Pass `--actor <worktree>` to every `bd` command that claims, releases
+or closes a bead. Use bd from the shell for these, not a wrapper tool
+that cannot pass `--actor`. With it bd enforces one owner:
+a claim on a bead someone else holds fails with "already claimed by
+...", and so do their `close`, `unclaim` and reassignment. bd does not
+enforce one bead per agent, so check that you hold none before claiming:
+
+    bd list --status in_progress --assignee <worktree>
+
+A claim lasts until it is closed or released: its lease expiring frees
+nothing, so there is no need to heartbeat. Beads in progress under the
+shared user name were claimed before this rule or by the user. They are
+owned: never take them over, with `--force`, `bd reclaim` or otherwise.
+
+### The database
+
+One Dolt SQL server, configured in `ferngammon/.beads/` outside git,
+holds the one database, with the prefix `fg`. `bd` finds it from any
+worktree, so every agent and Bead Me Up Scotty see the same beads, as
+soon as they are written. It is shared infrastructure, not yours:
+
+- Never run `bd init` in a worktree.
+- Never start, stop, restart, migrate or reconfigure the Dolt server
+  (`bd dolt ...`, `bd config set`, `bd migrate`). If bd cannot reach it,
+  tell the user.
+- Never install or remove bd's git hooks (`bd hooks ...`): they would
+  replace `tools/hooks/pre-commit`. Nothing needs syncing through git
+  (`bd sync`, `bd export`), since every worktree talks to the server.
+
+The commands you need; `bd prime` and `bd <command> --help` have the
+rest:
+
+    bd ready --unassigned             # open beads, no blockers, no owner
+    bd show fg-xxx                    # one bead and its dependencies
+    bd search "words"                 # find a bead
+    bd create --title "..." --type task --priority 2 \
+        --description "why, and what done looks like"
+    bd update fg-xxx --claim --actor <worktree>
+    bd update fg-xxx --append-notes "..."
+    bd comment fg-xxx "..."
+    bd unclaim fg-xxx --actor <worktree>
+    bd close fg-xxx --reason "landed in <commit>" --actor <worktree>
+    bd dep add fg-xxx fg-yyy          # fg-xxx waits on fg-yyy
+
+Priorities are 0 to 4 (0 critical, 4 backlog). Types are `bug`,
+`feature`, `task`, `epic` and `chore`.
+
+## One bead, start to finish
+
+A session takes one bead from start to finish, then stops:
+
+    bd search / bd create             # find or make the bead
+    bd update fg-xxx --claim --actor <worktree>
+    git switch -c fg-xxx main         # git switch fg-xxx to resume one
+    ...                               # implement, make test, commit
+    ...                               # land on main (below)
+    bd close fg-xxx --reason "landed in <commit>" --actor <worktree>
+
+Then report to the user: the bead's id and title, what was done, the
+test results, the commits landed on main, and any concerns or follow-up
+beads. Then stop and wait. Do not take another bead unasked, and do not
+end the pi session.
+
 ## Your worktree
 
 You are started in a git worktree of your own, beside the others in
@@ -14,18 +115,10 @@ move or remove a worktree, and never edit, build or commit in another
 one, `main/` included: a pre-commit hook refuses commits on main. Keep
 searches inside your own worktree; `..` holds other branches and the runs.
 
-Each issue gets a branch of its own, named after it, made from main
-inside your worktree. Work on one issue at a time: claim it, branch,
-land, close, and only then take the next.
-
-    bd update fg-xxx --claim
-    git switch -c fg-xxx main         # git switch fg-xxx to resume one
-    ...                               # commit, land (below)
-    bd close fg-xxx --reason "landed in <commit>"
-
-A small fix with no issue gets a short branch named for what it does.
-Switch only from a clean tree whose branch has landed or is left for
-later. Commit on the issue's branch, each commit passing `make test`.
+Every bead gets a branch of its own, named after its id, made from main
+inside your worktree. Switch only from a clean tree whose branch has
+landed or is left for later. Commit on the bead's branch, each commit
+passing `make test`, and put the bead's id in the commit messages.
 
 You land your own work. Merges to main are fast-forward only, so main's
 history is a straight line of commits that each passed `make test`. Land
@@ -40,16 +133,17 @@ main:
 
 If the merge fails, main has moved on: rebase again and retry. Never use
 `--no-ff` or a plain merge that would make a merge commit. Once the
-issue's work has all landed, close it and delete its branch
+bead's work has all landed, close it and delete its branch
 (`git branch -d fg-xxx`, which refuses a branch that has not landed;
 do not force it).
 
-If you stop before an issue is done, leave it where the next agent can
+If you stop before a bead is done, leave it where the next agent can
 find it: commit what you have on its branch (it need not land), record
 what is done and what is left with `bd update fg-xxx --append-notes`,
-and `bd unclaim fg-xxx` if you are giving it up. The branch name is the
-issue id, so whoever takes it next resumes with `git switch fg-xxx` in
-their own worktree.
+and `bd unclaim fg-xxx --actor <worktree>` if you are giving it up.
+Never close a bead whose work is not done. The branch name is the bead's
+id, so whoever takes it next resumes with `git switch fg-xxx` in their
+own worktree.
 
 ## Runs
 
@@ -60,31 +154,6 @@ their own worktree.
   says ("Run names"). Give every new id a row in `jobs/runs.tsv`, saying
   what the arm is and what tells it from its siblings: launch.sh refuses
   an arm whose row is missing or disagrees.
-
-## Issues
-
-Work is tracked with beads (`bd`), not in markdown TODO lists or comments.
-The database is `ferngammon/.beads/`, an embedded Dolt store outside git,
-with the prefix `fg`. `bd` finds it from any worktree, so every worktree
-sees the same issues. Never run `bd init` in a worktree. Run `bd prime` at
-the start of a session for the full command reference.
-
-    bd ready                          # open issues with no blockers
-    bd show fg-xxx                    # one issue and its dependencies
-    bd create "title" -t task -p 2 -d "why, and what is to be done"
-    bd update fg-xxx --claim          # take it before starting work
-    bd close fg-xxx --reason "..."    # when its branch has landed
-    bd dep add fg-xxx fg-yyy          # fg-xxx waits on fg-yyy
-
-- Priorities are 0 to 4 (0 critical, 4 backlog). Types are `bug`,
-  `feature`, `task`, `epic` and `chore`.
-- Make an issue before writing code for anything beyond a small fix, and
-  name its branch after its id, as "Your worktree" above says. Put the
-  issue id in the commit message that closes it.
-- File what you find but will not fix now as a new issue, rather than a
-  comment in the code or more commits on the branch you are on.
-- Do not install bd's git hooks (`bd hooks install`): they would replace
-  `tools/hooks/pre-commit`, and the embedded store needs no sync.
 
 ## Build and test
 
