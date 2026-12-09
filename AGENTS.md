@@ -15,7 +15,9 @@ paperwork. Do not keep tasks anywhere else: no private lists, markdown
 TODOs or TODO comments in the code.
 
 - Use `bd` from the shell. Run `bd prime` at the start of every session
-  and again after the context is compacted.
+  and again after the context is compacted. Its generic session close
+  protocol (hand off, do not commit) is not this project's: where it and
+  this file differ, this file wins, and you land and close your own work.
 - Asked to make a change, `bd search` for its bead and create one if
   there is none. Asked to take up work with nothing named, choose a
   suitable bead from `bd ready --unassigned`. Never ask the user's leave
@@ -30,7 +32,17 @@ TODOs or TODO comments in the code.
 - Anyone may comment on any bead and add dependencies or relations
   between beads, whoever owns them.
 - Keep your bead current as you go: progress, decisions, findings and
-  blockers, with `bd update fg-xxx --append-notes` or `bd comment`.
+  blockers, with `bd update fg-xxx --append-notes` or `bd comment`. A
+  note is due at each of these points, not only at the end:
+  - after claiming, before the first edit: the plan;
+  - after each measurement or finding: what, the numbers, where they are;
+  - on a change of approach: what changed and why;
+  - before each commit: what it does;
+  - before closing: a summary of what was done, the results and where
+    they live. A bead is not closed until its notes say so.
+- Changes outside git, such as runs in `../runs`, files on S3 and cloud
+  jobs, go in the bead's notes when they are made: the bead is their only
+  record.
 - Work you find that is not your bead's becomes a new bead, linked with
   `bd dep add` if it bears on yours, not more commits on your branch.
 
@@ -69,7 +81,7 @@ soon as they are written. It is shared infrastructure, not yours:
   (`bd dolt ...`, `bd config set`, `bd migrate`). If bd cannot reach it,
   tell the user.
 - Never install or remove bd's git hooks (`bd hooks ...`): they would
-  replace `tools/hooks/pre-commit`. Nothing needs syncing through git
+  replace those in `tools/hooks/`. Nothing needs syncing through git
   (`bd sync`, `bd export`), since every worktree talks to the server.
 
 The commands you need; `bd prime` and `bd <command> --help` have the
@@ -103,7 +115,7 @@ A session takes one bead from start to finish, then stops:
 
 Then report to the user: the bead's id and title, what was done, the
 test results, the commits landed on main, and any concerns or follow-up
-beads. Then stop and wait. Do not take another bead unasked, and do not
+beads, quoting the bead's notes. Then stop and wait. Do not take another bead unasked, and do not
 end the pi session.
 
 ## Your worktree
@@ -115,10 +127,16 @@ move or remove a worktree, and never edit, build or commit in another
 one, `main/` included: a pre-commit hook refuses commits on main. Keep
 searches inside your own worktree; `..` holds other branches and the runs.
 
+Your worktree may start behind main. Before your first bead, with a
+clean tree, `git merge --ff-only main`, and reread this file if it
+changed.
+
 Every bead gets a branch of its own, named after its id, made from main
 inside your worktree. Switch only from a clean tree whose branch has
 landed or is left for later. Commit on the bead's branch, each commit
-passing `make test`, and put the bead's id in the commit messages.
+passing `make test`, and put the bead's id in the commit messages. The
+`commit-msg` hook refuses a commit whose message names no bead in
+progress under your worktree's actor.
 
 You land your own work. Merges to main are fast-forward only, so main's
 history is a straight line of commits that each passed `make test`. Land
