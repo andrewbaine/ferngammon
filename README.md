@@ -545,6 +545,17 @@ code derived from gnubg (`docs/licensing.md`). Checkpoints and runs of either
 are refused with the reason; their checkpoint values, 0 and 1, are never
 reused.
 
+PureTD's `perspective196` carries the same information as tesauro and no
+more (fg-1p1.7). Its bars and borne-off counts are the same up to sign,
+and fern's 5 cube inputs cover its 3 and its cube-action bit. The one
+difference is each point's count: PureTD's is a thermometer, n >= 1, n >= 2,
+n >= 3, (n - 3) / 2, so a stack of 4 or more shares the inputs of a
+3-stack, while tesauro's is one-hot, with n - 3 alone above 3. Emitting
+the 3-slot as well above 3, which gives tesauro PureTD's thermometer, made
+no measurable difference: 128 relu dmp nets, two seeds, 150k to 200k games
+each, scored -0.0003 against tesauro at 0-ply on `bench-dmp512` and
+`bench-dmp256` (+/- 0.0004 or more), and no input is missing.
+
 Each layer is computed a block of up to 8 vectors of outputs at a time, with
 the sums in registers and one broadcast input per step, which is where the
 time goes. The sigmoid and tanh use a vector exponential good to about 1e-7.
