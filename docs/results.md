@@ -647,10 +647,45 @@ each engine's own (fg-7xk).
 
 ### In play
 
-The same nets as sides in a game (`match`), each under its
-own rules, 40,000 games with paired dice, seed 21, every side at 0-ply,
-fern's points a game +/- its standard error (fern 8344ac9). These are
-game results, beside the losses above and not in place of them:
+The same nets as sides in a game (`match`), each under its own
+rules, paired dice, seed 21, every side at 0-ply, fern's points a game
++/- its standard error. These are game results, beside the losses above
+and not in place of them. The best money, cubeless and dmp nets (fern
+910327f, `../runs/deep256/match-fg-06u.sh`): raw over 40,000 games, and
+luck-adjusted over 10,000 with PureTD's 4-layer net of the rules as the
+reference (`set match reference`; `prob5` for cubeless), the scale of
+PureTD's published figures. The 512,512 bests before them are
+adjusted so too, for the contrast:
+
+| rules | fern's net | opponent | raw | adjusted |
+| ----- | ---------- | -------- | --- | -------- |
+| money | `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net` | gnubg 0-ply | +0.076 +/- 0.014 | +0.0679 +/- 0.0025 |
+| | | PureTD 4-layer `cubeful_money` | -0.040 +/- 0.013 | -0.0261 +/- 0.0018 |
+| | | PureTD 3-layer `small_models` | -0.004 +/- 0.012 | -0.0106 +/- 0.0018 |
+| | `gpurules/mgadam-s2/run/26640000.net`, before | gnubg 0-ply | +0.058 +/- 0.013 | +0.0435 +/- 0.0024 |
+| | | PureTD 4-layer `cubeful_money` | -0.060 +/- 0.013 | -0.0433 +/- 0.0021 |
+| cubeless | `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net` | gnubg 0-ply | +0.040 +/- 0.006 | +0.0334 +/- 0.0011 |
+| | | PureTD 4-layer `prob5` | -0.007 +/- 0.006 | -0.0141 +/- 0.0009 |
+| | | PureTD 4-layer `cubeless_money` | -0.011 +/- 0.006 | -0.0078 +/- 0.0009 |
+| | | PureTD 3-layer `small_models` `prob5` | -0.006 +/- 0.006 | -0.0062 +/- 0.0009 |
+| | `gpurules/cl-s1/run/29350937.net`, before | gnubg 0-ply | +0.024 +/- 0.006 | +0.0220 +/- 0.0011 |
+| | | PureTD 4-layer `prob5` | -0.025 +/- 0.006 | -0.0278 +/- 0.0010 |
+| dmp | `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net` | gnubg 0-ply | +0.041 +/- 0.005 | +0.0369 +/- 0.0010 |
+| | | PureTD 4-layer `dmp` | +0.006 +/- 0.004 | +0.0038 +/- 0.0009 |
+| | | PureTD 3-layer `dmp` | +0.017 +/- 0.004 | +0.0221 +/- 0.0009 |
+| | `gpurules/dmp-s1/run/27070609.net`, before | gnubg 0-ply | +0.026 +/- 0.005 | +0.0279 +/- 0.0011 |
+| | | PureTD 4-layer `dmp` | -0.003 +/- 0.004 | -0.0066 +/- 0.0009 |
+
+The third layer gains 0.011 to 0.025 a game against gnubg and 0.010 to
+0.017 against PureTD's 4-layer nets, adjusted, under every rules, as
+the benchmarks have it. At dmp fern now beats PureTD's 4-layer net,
++0.0038 +/- 0.0009 adjusted, as `bench-dmp512` and `bench-dmp256`
+said; cubeless it trails it by 0.008 to 0.014 and PureTD's 3-layer by
+0.006; under money it trails the 4-layer by 0.026 and the 3-layer by
+0.011, raw level with the 3-layer but adjusted 6 errors behind it, the
+checker-play gap fg-3vc.2 is about. The raw figures of the 512,512
+bests are fg-fz0's (fern 8344ac9); the adjusted ones were played with
+the deep256 nets'. All earlier matches, at 40,000 games raw:
 
 | rules | fern's net | vs gnubg 0-ply | vs PureTD 4-layer |
 | ----- | ---------- | -------------- | ----------------- |
@@ -660,17 +695,17 @@ game results, beside the losses above and not in place of them:
 | cubeful | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | +0.079 +/- 0.013 | -0.024 +/- 0.013 (`cubeful_money`), +0.032 +/- 0.013 (3-layer) |
 | cubeful | `optsplit2/gadam-s1/run/35879906.net`, its start | +0.053 +/- 0.013 | -0.041 +/- 0.013 (`cubeful_money`), -0.003 +/- 0.013 (3-layer) |
 
-fern beats gnubg 0-ply under every rules, trails PureTD's 4-layer nets
-under money and cubeless, and is level with it at dmp, as the losses
-above have it. Cubeful (fern 2c8a693; PureTD's cubeful net is jacoby-
+The 512,512 nets beat gnubg 0-ply under every rules, trailed PureTD's
+4-layer nets under money and cubeless, and were level with it at dmp,
+as the losses above had it. Cubeful (fern 2c8a693; PureTD's cubeful net is jacoby-
 trained, played here without jacoby), the third layer of `deep3` closes
 about half the gap to PureTD's 4-layer net and puts fern ahead of its
 3-layer one; at 1-ply gnubg is level with it, -0.038 +/- 0.026 over
 10,000 games. Every `deep3` arm's nets beat their 512,512 control and
 their start in play, as on the benchmarks (`jobs/sky/deep3.sh`).
 
-Where PureTD's lead comes from shows in how the games ended (`match`'s
-breakdown, same games). Cubeless, it is gammons: each side wins about
+Where PureTD's lead over the 512,512 nets came from shows in how the
+games ended (`match`'s breakdown, fg-fz0's games). Cubeless, it is gammons: each side wins about
 14,400 single games, but PureTD wins 5,500 gammons to fern's 5,105,
 -0.020 of the -0.025. Under money, gammons (-0.029) and singles (-0.025)
 both trail, -0.048 of it from games where the cube was turned and only
