@@ -428,6 +428,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
+| [`docs/experiments/`](docs/experiments/README.md) | Experiment records, template and worked example |
 | `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |
 | `tools/sky/api.sh` | Keeps the SkyPilot API server running from `$HOME` |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
