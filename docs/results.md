@@ -293,6 +293,29 @@ roughly that much, so the two are level within about 0.001 either way. deep256 a
 ± 0.0002), and the third layer is worth 0.0006-0.0007 over the 512,512
 start, as on fern's benchmarks.
 
+`puretd-cubeless` (`prob5-4l` with gammons, no cube; 57 games, 2,071
+moves). Loss at 0-ply unless named:
+
+| player | all |
+| ------ | --- |
+| gnubg 2-ply | 0.0008 |
+| PureTD `prob5-4l`, the sampler | 0.0013 |
+| PureTD `prob5-3l` | 0.0018 |
+| PureTD `cubeless-4l` | 0.0018 |
+| fern `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net` (512,512,256) | 0.0022 |
+| fern its twin, s2 | 0.0022 |
+| gnubg 1-ply | 0.0024 |
+| fern `gpurules/cl-s1/run/29350937.net` (512,512), their start | 0.0028 |
+| gnubg 0-ply | 0.0041 |
+
+PureTD 3L is ahead of fern's 512,512,256 by 0.0004 ± 0.0002 (paired,
+both seeds), where on `bench-cl512` and `bench-cl256` the two are level.
+The third layer is worth 0.0006 over the 512,512 start (PureTD 3L less
+`cl-s1` -0.0010 ± 0.0002), as on fern's. PureTD's other 4L,
+`cubeless-4l`, is level with its 3L here (+0.0000 ± 0.0001).
+Unlike cubeful, gnubg 2-ply beats the sampler on its own ground, and
+gnubg 1-ply is about level with fern's best.
+
 ## Every net on every benchmark
 
 Each net's loss at 0-ply on every benchmark of its rules, all decisions
