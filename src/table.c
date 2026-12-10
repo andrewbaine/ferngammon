@@ -441,11 +441,11 @@ static void opening(Table *t, Rules rules) {
 
 /* ---- resignation ---- */
 
-/* What the side that must answer the resignation expects from the game as
- * it stands, by the net at 0-ply, with the cube at 1: the best play of the
- * dice when they are thrown, the cube decision before them, and while a
- * double waits, the doubler's double. */
-static double resign_equity(Table *t) {
+/* What the side on roll expects from the game as it stands, by the net at
+ * 0-ply, with the cube at 1: the best play of the dice when they are
+ * thrown, the cube decision before them, and while a double waits, the
+ * doubler's double. */
+static double turn_equity(Table *t) {
     const GameState *s = &t->g.state;
     float v;
     if (t->phase == ROLLED) {
@@ -473,8 +473,13 @@ static double resign_equity(Table *t) {
     }
     /* A net may overshoot what the game can be worth: a certain
      * backgammon is worth 3, and resigning one must be accepted. */
-    v = net_clamp_target(t->g.rules, v);
-    return t->resigner != s->turn ? v : -v;
+    return net_clamp_target(t->g.rules, v);
+}
+
+/* What the side that must answer the resignation expects from the game. */
+static double resign_equity(Table *t) {
+    double v = turn_equity(t);
+    return t->resigner != t->g.state.turn ? v : -v;
 }
 
 /* What the resignation on offer is worth to the side that wins it, with the
@@ -507,6 +512,33 @@ static void resign_decide(Table *t) {
     resign_answer(t, !net_fits(t) || resign_value(t) >= resign_equity(t));
 }
 
+/* fern, on roll before the cube and dice against a human, offers the
+ * smallest resignation that gives up no more than it expects to lose, by
+ * the net at 0-ply and the bearoff database where it covers the race,
+ * within a margin for the net's error. Returns whether it offered. Without
+ * a net it never resigns. As gnubg, it offers nothing while that smallest
+ * one is no more than the offer last declined. */
+static bool resign_offer(Table *t) {
+    static const double MARGIN = 0.01;
+    int side = t->g.state.turn;
+    if (t->end || !t->human[!side] || !net_fits(t))
+        return false;
+    double v = turn_equity(t);
+    for (int kind = 1; kind <= 3; kind++) {
+        if (rules_resign_points(t->g.rules, &t->g.state, kind) >
+            -v + MARGIN)
+            continue;
+        if (kind <= t->declined)
+            return false;
+        t->resign = kind;
+        t->resigner = side;
+        say(t, "%s offers to resign a %s.", t->name[side], RESIGN_KIND[kind]);
+        draw(t);
+        return true;
+    }
+    return false;
+}
+
 /* Plays on until a human must act, the game ends with nobody at the
  * keyboard, or an interrupt. A new game follows the end of one, as gnubg
  * starts one, while someone is at the keyboard. */
@@ -529,6 +561,8 @@ static void advance(Table *t) {
             return;
 
         if (t->phase == ON_ROLL) {
+            if (computer(t, side) && resign_offer(t))
+                continue;
             if (!rules_has_cube(t->g.rules) || !s->can_double) {
                 throw_dice(t);
                 continue;

@@ -776,6 +776,17 @@ grep -q "^you doubles.$" "$dir/game8"
 grep -q "^fern refuses the cube and gives up 1 point.$" "$dir/game8"
 grep -q "^you accepts the cube at 2.$" "$dir/game8"
 grep -q "^you has rolled [1-6] and [1-6].$" "$dir/game8"
+# fern offers to resign a race it has lost for sure: five on its 6 point
+# against one on its opponent's ace. A decline holds until the game moves;
+# the next offer is accepted.
+printf 'set cube use on\nset jacoby on\nset threads 2\nbearoff build 5 6 %s/lost.db\n' "$dir" | $fern > /dev/null
+printf 'load weights %s/9.net\nload bearoff %s/lost.db\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nset turn 0\nset board AQAAgA8AAAAAAA\nplay\nreject\nnew game\nset turn 0\nset board AQAAgA8AAAAAAA\nplay\naccept\n' "$run" "$dir" |
+    $fern > "$dir/resign5"
+[ "$(grep -c "^fern offers to resign a single game.$" "$dir/resign5")" -eq 2 ]
+grep -q "^you declines the single game.$" "$dir/resign5"
+grep -q "^fern moves 6/3 6/3 6/3 6/3.$" "$dir/resign5"
+grep -q "^you accepts and wins a single game.$" "$dir/resign5"
+grep -q "^you wins a single game and 1 point.$" "$dir/resign5"
 # Refusals of move, set board, set turn, hint and the cube without it.
 printf 'set board x\nset turn 1\nset seed 4\nset player 1 name you\nnew game\nmove\nmove 24/1\nset board\nset board x\nset board AAAAAAAAAAAAAA\nset turn\nset turn nobody\nshow turn\nhint 0\nhint 1 2\ndouble\nset cube value 2\nshow cube\n' |
     $fern > "$dir/game8"

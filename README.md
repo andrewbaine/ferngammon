@@ -209,7 +209,10 @@ O, player 0, playing the loaded net, which must have been trained under the
 session's rules. With no net loaded, O picks a legal play at random, never
 doubles, always takes and accepts every resignation, and `hint` is
 refused. With one, fern accepts a resignation worth at least what the net
-expects of the game at 0-ply, as `hint` shows it. `set player` makes either
+expects of the game at 0-ply, as `hint` shows it, and on its own roll,
+before the cube and dice, offers a human the smallest resignation that
+gives up no more than that, within 0.01; never what was declined since
+the game last moved. `set player` makes either
 side human or fern, or renames it; `set board`, `set turn`, `set dice` and
 `set cube` set up a position; `show board`, `pipcount`, `cube`, `dice`,
 `turn`, `score` and `player` report. The prompt says whose turn it is, as
