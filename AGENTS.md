@@ -196,36 +196,32 @@ own worktree.
 
 ### Experiments and cloud jobs
 
-Beads say what work remains. One `docs/experiments/<name>.md` per
-experiment records what happened; see [the template and deep3
-example](docs/experiments/README.md). Label the epic `experiment`, set its
-metadata `exp` and `doc`, and record the question, arm ids, budget and
-completion condition: the verdict is written and acted on.
+Beads hold the work; `docs/experiments/<name>.md` holds the facts (see
+[template and example](docs/experiments/README.md)). Give each experiment
+an epic labelled `experiment`, with metadata `exp=<name>` and `doc=<path>`.
+Record its question, arm ids and budget. Close it when the verdict is
+written and acted on.
 
-Make each step a child bead. Chain them with `bd dep add <step> <prerequisite>`.
-Each owner lands their dated, bead-labelled findings in the document before
-closing. Never put assignments, checklists or planned work in the document.
+Chain child beads with `bd dep add <step> <prerequisite>`. Each step lands
+its findings before closing. The working document may link open beads;
+remove the links as work finishes. A finished report contains no bead ids.
 
-- **Design:** land the recipe in `jobs/sky/<name>.sh`, the arm ids in
-  `jobs/runs.tsv`, and the document's question, comparison and budget.
-- **Launch:** one bead per `tools/sky/launch.sh` invocation, not per job.
-  Record job ids, S3 prefixes, cluster/accelerator, UTC launch times and
-  cost estimates in its notes and metadata; add one row per job to the
-  document. Close once the jobs are running and the rows have landed.
-- **Collect:** at launch create a child blocked by the launch bead. Use
-  `bd defer <collect> --until <expected-end>`; do not hold a claim while
-  the fleet runs. `sky jobs queue` gives live status. Record interim looks
-  on the epic or collect bead, not in the document unless material to the
-  verdict. Collect checks for SUCCEEDED **and** each run's `done` marker.
-  Fill in outcomes, games, hours and costs. Note any failure or preemption
-  and link its bead; a relaunch gets a new launch bead, a tooling bug its
-  own linked bug bead. Close collect once each job is accounted for.
-- **Measure:** after collect, separate benchmark or match beads may work
-  in parallel. Each adds its own results, 0-ply first, under the measuring
-  rules below, and updates `docs/results.md` for the scores it catalogues.
-- **Verdict:** block on all measurements. Answer the question with paired
-  contrasts at equal hours, name the supporting artifacts, and record new
-  best nets in `docs/results.md`. File follow-ups as beads, not prose tasks.
+- **Design:** land `jobs/sky/<name>.sh`, its `jobs/runs.tsv` rows and the
+  experiment design.
+- **Launch:** one bead per `tools/sky/launch.sh` invocation. Record launch
+  details (including cluster) in its notes and metadata. Close when all jobs
+  are running and their rows have landed.
+- **Collect:** at launch, create a collect bead blocked by launch and run
+  `bd defer <collect> --until <expected-end>`. Never hold a claim to wait.
+  Put interim checks on the epic or collect bead. For each job, confirm
+  `SUCCEEDED` and a `done` marker, or link its failure bead. Relaunches
+  need new launch beads; tooling bugs need linked bug beads.
+- **Measure:** after collection, benchmark and match beads can run in
+  parallel. Follow the benchmarking rules below; catalogue scores and new
+  best nets in `docs/results.md`.
+- **Verdict:** wait for all measurements, answer the question with paired
+  contrasts at equal training hours, and file follow-ups as beads. Leave
+  only the evidence and conclusions in the finished report.
 
 ## Build and test
 
