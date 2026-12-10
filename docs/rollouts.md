@@ -1116,6 +1116,19 @@ its shards with `sky`, which must be on PATH. The jobs share
 
   `merge` also takes the shards' names one by one, but a command line holds
   only 16 words, so a pattern is the way for many shards.
+- **The API server.** `sky` talks to a local SkyPilot API server, which
+  starts itself on the first `sky` command after it stops and keeps that
+  shell's cwd. Started from an agent's worktree, it loses its cwd when
+  aoe deletes the worktree, and every launch after that half fails:
+  `Failed to rsync up ... original_user_yaml` (rsync code 3) or getcwd
+  errors, and jobs that are registered but sit PENDING with no submit
+  time and empty controller logs. Cancel them, then
+  `sky api stop; (cd ~ && sky api start)`. Every `tools/sky/*-launch.sh`
+  does this itself before its first launch (`tools/sky/api.sh`): it
+  starts a server that is not running from `$HOME`, and restarts one
+  whose cwd is gone, saying so. A server in a worktree that still exists
+  only gets a warning, since restarting it would cut other agents'
+  requests.
 
 ## Cost
 

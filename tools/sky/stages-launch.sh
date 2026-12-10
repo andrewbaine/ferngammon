@@ -21,6 +21,8 @@ command -v sky > /dev/null || { echo "sky is not on PATH" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the run records the commit it trained" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
+. tools/sky/api.sh
+sky_api_home
 
 ALPHA=0.003 THREADS=4 EVERY=50000 FROM= INSTANCE=
 HIDDEN=128 ACTIVATION=relu ENCODING=tesauro

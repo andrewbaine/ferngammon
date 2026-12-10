@@ -88,6 +88,8 @@ ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000 ARM_HALVINGS= ARM_THRE
 if [ -z "${DRY:-}" ]; then
     DRY=1 sh "$0" "$exp_file" "$@" > /dev/null ||
         { echo "nothing launched" >&2; exit 1; }
+    . tools/sky/api.sh
+    sky_api_home
 fi
 
 echo "$RUNS" | { while read -r name seed phases; do

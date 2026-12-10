@@ -422,9 +422,11 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)         |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 | `test/rollout-launch.sh` | `rollout-launch.sh`'s refusal of a mixed build |
+| `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
 | `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |
+| `tools/sky/api.sh` | Keeps the SkyPilot API server running from `$HOME` |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |

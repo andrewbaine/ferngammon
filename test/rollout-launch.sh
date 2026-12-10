@@ -29,10 +29,12 @@ ls)
 esac
 X
 printf '#!/bin/sh\necho "sky $*" >> "$SKYLOG"\n' > "$tmp/bin/sky"
-chmod +x "$tmp/bin/aws" "$tmp/bin/sky"
+# No API server, so tools/sky/api.sh starts the stand-in sky's.
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/pgrep"
+chmod +x "$tmp/bin/aws" "$tmp/bin/sky" "$tmp/bin/pgrep"
 
 cd "$tmp/repo"
-cp "$top/tools/sky/rollout-launch.sh" tools/sky/
+cp "$top/tools/sky/rollout-launch.sh" "$top/tools/sky/api.sh" tools/sky/
 echo one > src/a.c
 echo all: > Makefile
 echo net > net.net

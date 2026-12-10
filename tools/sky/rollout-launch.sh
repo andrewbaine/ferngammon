@@ -48,6 +48,8 @@ command -v sky > /dev/null || { echo "sky is not on PATH" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the shards record the commit they ran" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
+. tools/sky/api.sh
+sky_api_home
 BUILD="src Makefile tools/fingerprint.c"
 
 remote=s3://fern-runs/rollouts/$run

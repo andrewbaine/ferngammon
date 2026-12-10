@@ -31,6 +31,8 @@ command -v sky > /dev/null || { echo "sky is not on PATH" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: each database records the commit it was built at" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
+. tools/sky/api.sh
+sky_api_home
 
 for r in "$@"; do
     echo "launching $r-$c-$p"
