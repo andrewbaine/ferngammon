@@ -240,9 +240,9 @@ the self-play of PureTD's strongest net, its 512,512,256,256 of the
 rules (`cubeful-4l` for jacoby and cubeful, `prob5-4l` for cubeless,
 `dmp-4l`), sampled at 2-ply and rolled out by the same net under the
 settings below, loaded as `puretd:<export>`. They go to
-`s3://fern-runs/rollouts/puretd-<rules>/`. Once they are in, fern's
-nets, PureTD's and gnubg at 0, 1 and 2-ply are scored on them, and a
-fern net is judged ahead of PureTD only if it is ahead there too.
+`s3://fern-runs/rollouts/puretd-<rules>/`. fern's nets, PureTD's and
+gnubg at 0, 1 and 2-ply are scored on them, and a fern net is judged
+ahead of PureTD only if it is ahead there too.
 
 Shards took about 21 minutes each on a c7i.48xlarge spot machine. They
 are in `../runs/puretd-bench/<rules>/`, made and scored by
@@ -315,6 +315,32 @@ The third layer is worth 0.0006 over the 512,512 start (PureTD 3L less
 `cubeless-4l`, is level with its 3L here (+0.0000 ± 0.0001).
 Unlike cubeful, gnubg 2-ply beats the sampler on its own ground, and
 gnubg 1-ply is about level with fern's best.
+
+`puretd-dmp` (`dmp-4l`, no gammons, no cube; 47 games, 2,077 moves):
+
+| player | all |
+| ------ | --- |
+| gnubg 2-ply | 0.0012 |
+| PureTD `dmp-4l`, the sampler | 0.0021 |
+| fern `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net` (512,512,256) | 0.0022 |
+| fern its twin, s1 | 0.0022 |
+| fern `gpurules/dmp-s1/run/27070609.net` (512,512), their start | 0.0026 |
+| gnubg 1-ply | 0.0026 |
+| PureTD `dmp-3l` | 0.0032 |
+| gnubg 0-ply | 0.0038 |
+
+fern's 512,512,256 is ahead of PureTD 3L by 0.0011 ± 0.0002 and level
+with the sampler, its 4L (4L less fern -0.0001 ± 0.0002, both seeds),
+on the 4L's own ground. On `bench-dmp512` the figures were +0.0011 to
++0.0012 and +0.0002 to +0.0003: fern's lead at dmp is not the bias of
+its own benchmarks. The 512,512 start is ahead of PureTD 3L too, by
+0.0007 ± 0.0002.
+
+On PureTD's benchmarks, then, fern's 512,512,256 is level with PureTD
+3L under jacoby, 0.0004 to 0.0005 behind it cubeful and cubeless, and
+0.0011 ahead of it at dmp, where it is level with PureTD's 4L. Under
+every rules but dmp the sampler, PureTD's 4L, leads fern by about
+0.001, part of it the benchmark's bias to its maker.
 
 ## Every net on every benchmark
 
