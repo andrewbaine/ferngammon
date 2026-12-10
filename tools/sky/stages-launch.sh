@@ -17,8 +17,7 @@ set -eu
 exp_file=$1
 [ -f "$exp_file" ] || { echo "$exp_file: no such file" >&2; exit 1; }
 
-PATH=$HOME/.skypilot_env/bin:$PATH
-command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
+command -v sky > /dev/null || { echo "sky is not on PATH" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the run records the commit it trained" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)

@@ -27,8 +27,7 @@ for r in "$@"; do
     esac
 done
 
-PATH=$HOME/.skypilot_env/bin:$PATH
-command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
+command -v sky > /dev/null || { echo "sky is not on PATH" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: each database records the commit it was built at" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)

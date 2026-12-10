@@ -44,8 +44,7 @@ case $k in '' | *[!0-9]* | 0) echo "k is a positive number" >&2; exit 2 ;; esac
 grep -v '^ *\(#\|$\)' "$settings" | grep -qv '^set \(seed\|rollout\|jacoby\|cube use\|gammons\) ' &&
     { echo "$settings: only set seed, rollout, and the rules (jacoby, cube use, gammons) for a PureTD net" >&2; exit 1; }
 
-PATH=$HOME/.skypilot_env/bin:$PATH
-command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
+command -v sky > /dev/null || { echo "sky is not on PATH" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the shards record the commit they ran" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)

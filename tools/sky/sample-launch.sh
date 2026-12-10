@@ -32,8 +32,7 @@ done
 grep -v '^ *\(#\|$\)' "$settings" | grep -qv '^set \(seed\|sample\|jacoby\|cube use\|gammons\) ' &&
     { echo "$settings: only set seed, sample, and the rules (jacoby, cube use, gammons) for a PureTD net" >&2; exit 1; }
 
-PATH=$HOME/.skypilot_env/bin:$PATH
-command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
+command -v sky > /dev/null || { echo "sky is not on PATH" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the run records the commit it ran" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)

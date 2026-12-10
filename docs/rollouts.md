@@ -1051,8 +1051,8 @@ again. Copy it down with `aws s3 sync` and roll it out as below.
 Large rollouts run as SkyPilot managed jobs, one per shard:
 `tools/sky/rollout.yaml` runs `tools/sky/rollout.sh` on a spot VM, and
 `tools/sky/rollout-launch.sh` puts a run's inputs in the bucket and launches
-its shards. SkyPilot is in the venv at `~/.skypilot_env/`, and the jobs
-share `s3://fern-runs` (us-east-2) with fern's training experiments.
+its shards with `sky`, which must be on PATH. The jobs share
+`s3://fern-runs` (us-east-2) with fern's training experiments.
 
 - **Bucket.** A run is `s3://fern-runs/rollouts/<run>/`:
   - `net.net`, the sample's checkpoint; `sample.bm`; `settings`, a fern
