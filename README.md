@@ -419,9 +419,13 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `src/lockstep.*`   | Self-play of S games a ply at a time (`set slots`)    |
 | `src/lookahead.*`  | The n-ply search batched by tree level (`train ply`)  |
 | `src/gpu.*`        | Values and learner on a GPU, under `make CUDA=1`      |
+| `src/gpu_dev.h`    | What `gpu.c` asks of the device side, `gpu.cu` or `gpu_none.c` |
+| `src/gpu_none.c`   | The device side in a build without CUDA: no device    |
 | `src/config.*`     | The flat JSON of a run's `config.json`                |
 | `src/rng.h`        | Seeded PCG32 and unbiased dice                        |
 | `src/log.*`        | `log_line`: log lines stamped with the local time     |
+| `src/hash.h`       | FNV-1a for checkpoint, benchmark and build identities |
+| `src/stop.h`       | Cancellation flag shared by signal handlers and threads |
 | `src/main.c`       | Command reader: scripts, training jobs, the prompt    |
 | `test/test.c`      | Unit tests, invariants, golden digest                 |
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
@@ -429,19 +433,32 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 | `test/rollout-launch.sh` | `rollout-launch.sh`'s refusal of a mixed build |
 | `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
+| `test/names.sh`    | Run names and `launch.sh`'s checks against `jobs/runs.tsv` |
+| `test/fingerprint.sh` | Dirty source or new flags change a build's identity |
+| `test/signals.sh`  | `fern`'s signal handling, signalling only its own children |
+| `test/pbt-signals.sh` | `tools/pbt.sh`'s signal handling, in its own session |
+| `test/session.c`   | `test-session`: runs a signal test in a session of its own |
+| `test/bearoff_probe.c` | `bearoff-probe`: a bearoff database in use; not a test |
+| `tools/fingerprint.c` | A build's identity: hash of compiler, flags and sources |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
 | [`docs/experiments/`](docs/experiments/README.md) | Experiment records, template and worked example |
 | `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |
+| `tools/sky/arm*`   | One arm of an experiment on a VM, run by `launch.sh`; `arm-gpu.yaml` on a GPU |
+| `tools/sky/contrast.sh` | Two arms at the end of their runs, paired by seed |
+| `tools/sky/score-hours.sh` | An experiment's runs scored at equal training hours |
+| `tools/sky/compare*` | Two arms paired by seed at equal hours, with matches; `compare-job*` on a VM |
+| `tools/sky/bench*` | `bench` on a VM, by backup, cube and threads         |
+| `tools/sky/gpu-*`  | GPU VMs: `gpu-check` the VM, `gpu-test` `make CUDA=1 test` and bench, `gpu-learn-rate` the learner's speed |
 | `tools/sky/api.sh` | Keeps the SkyPilot API server running from `$HOME` |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
 | `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job       |
 | `tools/sky/chart.sh` | An experiment's losses by training hour, as a chart |
-| `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs      |
+| `tools/sky/bearoff*` | Bearoff database builds as SkyPilot spot jobs; `bearoff-probe*` runs `bearoff-probe` |
 | `tools/pbt.sh`     | Population based training of the rates, driving fern  |
-| `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net |
+| `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net: `run.sh` drives `choose.py` inside gnubg, `score.py` scores its choices |
 | `tools/puretd-export.py` | A PureTD checkpoint as the export `puretd:` reads, without torch |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 
