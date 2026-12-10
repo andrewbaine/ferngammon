@@ -34,7 +34,8 @@ TODOs or TODO comments in the code.
 - Keep your bead current as you go: progress, decisions, findings and
   blockers, with `bd update fg-xxx --append-notes` or `bd comment`. A
   note is due at each of these points, not only at the end:
-  - after claiming, before the first edit: the plan;
+  - after claiming, before the first edit: a link to your aoe session
+    ("Linking a bead to its session", below), then the plan;
   - after each measurement or finding: what, the numbers, where they are;
   - on a change of approach: what changed and why;
   - before each commit: what it does;
@@ -68,6 +69,24 @@ A claim lasts until it is closed or released: its lease expiring frees
 nothing, so there is no need to heartbeat. Beads in progress under the
 shared user name were claimed before this rule or by the user. They are
 owned: never take them over, with `--force`, `bd reclaim` or otherwise.
+
+### Linking a bead to its session
+
+Bead Me Up Scotty shows the assignee as plain text but renders notes
+as markdown, so the way from a bead to the aoe session working on it
+is a link in its notes. Right after claiming, give the bead its first
+note:
+
+    id=$(aoe session current --json |
+        sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
+    base=$(aoe url | sed 's/[?#].*//; s:/*$::')
+    bd update fg-xxx --set-metadata aoe_session=$id \
+        --append-notes "Session: [$(basename "$PWD")]($base/session/$id)"
+
+The `sed` on `aoe url` strips its `?token=`, which is a credential:
+never put it in a bead. The browser must already be signed in to the
+dashboard for the link to open. Outside aoe, `aoe session current`
+fails; skip the note and say so in the plan.
 
 ### The database
 
