@@ -1,8 +1,11 @@
 ---
 description: Take up one ready bead and complete it per AGENTS.md
+argument-hint: "[bead id, or guidance on which beads to take]"
 ---
 Take up one ready bead and complete it according to AGENTS.md. These steps
-hold even if this worktree's copy of AGENTS.md is out of date:
+hold even if this worktree's copy of AGENTS.md is out of date.
+
+The user's guidance on which bead to take: ${@:-none, so any ready bead}
 
 1. Start from current main. With a clean tree, `git merge --ff-only main`;
    if that fails, read `../main/AGENTS.md` instead of your own. Read
@@ -11,8 +14,24 @@ hold even if this worktree's copy of AGENTS.md is out of date:
    close the bead yourself.
 2. Your actor is `basename "$(git rev-parse --show-toplevel)"`. Check you
    hold no bead: `bd list --status in_progress --assignee <worktree>`.
-3. Choose one bead from `bd ready --unassigned` and claim it with
+3. Choose one bead and claim it with
    `bd update fg-xxx --claim --actor <worktree>`. See the claim succeed.
+   Follow the guidance above:
+   - If it names a bead, take that one, ready or not; if it is missing,
+     closed or held by someone else, stop and tell the user.
+   - If it describes kinds of bead (a type, label, priority, epic, area,
+     or difficulty such as "easy bug fixes" or "hard problems"), narrow
+     `bd ready --unassigned` with what bd can filter (`-t`, `-l`,
+     `--label-any`, `-p`, `--parent`), then read the candidates with
+     `bd show` and judge the rest, difficulty included, from their
+     descriptions and notes. Prefer the highest priority among those
+     that fit.
+   - If nothing fits, stop and tell the user what you looked at. Do not
+     take a bead outside the guidance, and do not create one to fit it.
+   - With no guidance, choose any bead from `bd ready --unassigned`.
+
+   Say in your plan note (step 4) which guidance you were given and why
+   this bead fits it.
 4. Link the bead to your aoe session, so it can be reached from Bead Me
    Up Scotty (the token stripped from `aoe url` is a credential: never
    put it in a bead):
