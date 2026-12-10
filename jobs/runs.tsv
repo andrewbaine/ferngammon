@@ -28,3 +28,5 @@ wgrofl	deep256	dmp-wgrofl-velcfxs1-d998-x	dmp	512,512,256	velcfxs1	dmp-s1 deepen
 oegffl	deep3r	jac-oegffl-tgxspds2-d999-x	jac	512,512,512	tgxspds2	mgadam-s2 deepened, the dlo recipe (alpha 5e-5)
 ivcsvj	deep3r	cbl-ivcsvj-afulmis1-d999-x	cbl	512,512,512	afulmis1	cl-s1 deepened, the dlo recipe (alpha 5e-5)
 zowvcw	deep3r	dmp-zowvcw-velcfxs1-d999-x	dmp	512,512,512	velcfxs1	dmp-s1 deepened, the dlo recipe (alpha 5e-5)
+mxtcpl	long256	cbf-mxtcpl-qocrihs1-d998-x	cbf	512,512,256	qocrihs1	deep256 cbf (oscnlr) at twice the length: 16 h, schedule over 2x the games past the start (fg-1p1.2)
+zobrca	long256	cbl-zobrca-afulmis1-d998-x	cbl	512,512,256	afulmis1	deep256 cbl (rqqydw) at twice the length: 16 h, schedule over 2x the games past the start (fg-1p1.2)
