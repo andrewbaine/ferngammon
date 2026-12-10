@@ -265,9 +265,33 @@ are in `../runs/puretd-bench/<rules>/`, made and scored by
 The sampler scores best on its own benchmark: the rollouts are its play,
 so the benchmark favours it, as fern's favour fern. On PureTD's own
 ground, fern's 512,512,256 is level with PureTD's net of that shape
-(0.0028 vs 0.0027) and ahead of gnubg 0 and 1-ply. On fern's benchmarks
+(paired, PureTD 3L less fern -0.0001 ± 0.0003) and ahead of gnubg 0 and
+1-ply. On fern's benchmarks
 the same deep256 net trails PureTD 3L by 0.0004-0.0009 (fg-3vc.2), so
 neither benchmark makes the comparison come out differently.
+
+`puretd-cubeful` (cubeful-4l with jacoby off, fern's training rules; 73
+games, 2,179 decisions: 1,806 moves, 273 doubles, 100 takes):
+
+| player | all | move | double | take |
+| ------ | --- | ---- | ------ | ---- |
+| PureTD `cubeful-4l`, the sampler | 0.0019 | 0.0021 | 0.0010 | 0.0013 |
+| gnubg 2-ply | 0.0022 | 0.0020 | 0.0030 | 0.0029 |
+| PureTD `cubeful-3l-27a728cf` | 0.0027 | 0.0027 | 0.0026 | 0.0022 |
+| fern `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net` (512,512,256) | 0.0031 | 0.0031 | 0.0030 | 0.0040 |
+| fern its twin, s2 | 0.0031 | 0.0030 | 0.0031 | 0.0042 |
+| fern `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` (512,512,512), the best on fern's | 0.0032 | 0.0030 | 0.0036 | 0.0047 |
+| fern `optsplit2/gadam-s1/run/35879906.net` (512,512), their start | 0.0038 | 0.0037 | 0.0037 | 0.0061 |
+| gnubg 1-ply | 0.0040 | 0.0034 | 0.0081 | 0.0039 |
+| gnubg 0-ply | 0.0062 | 0.0058 | 0.0080 | 0.0076 |
+
+Here PureTD 3L is ahead of fern's 512,512,256 by 0.0005 ± 0.0002
+(paired; moves 0.0004 ± 0.0002, takes 0.0018 ± 0.0011). On fern's four
+cubeful benchmarks the same net is level with it or ahead by up to
+0.0015 (the deep256 table below). Each benchmark favours its maker by
+roughly that much, so the two are level within about 0.001 either way. deep256 and deep3 are level here (+0.0001
+± 0.0002), and the third layer is worth 0.0006-0.0007 over the 512,512
+start, as on fern's benchmarks.
 
 ## Every net on every benchmark
 
