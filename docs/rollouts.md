@@ -1056,7 +1056,10 @@ share `s3://fern-runs` (us-east-2) with fern's training experiments.
 
 - **Bucket.** A run is `s3://fern-runs/rollouts/<run>/`:
   - `net.net`, the sample's checkpoint; `sample.bm`; `settings`, a fern
-    script of `set seed` and `set rollout` lines; `commit`;
+    script of `set seed` and `set rollout` lines; `commit`, the commit
+    of the first launch;
+  - `launches`, a line for each launch: its time, its commit and the
+    shards it launched;
   - for each shard, `shard-<i>-of-<k>.bm`, its `.log`, the `.machines` it
     ran on, and `.done` when it is finished.
 - **Instances.** `c7i.48xlarge` spot instances in us-east-2 only, one type
@@ -1084,6 +1087,26 @@ share `s3://fern-runs` (us-east-2) with fern's training experiments.
   Inputs are copied up only if the run has none, and refused if it has
   others, so launching again to restart a shard is safe; a shard that is
   done is skipped.
+
+  Shards built from different sources do not merge: `merge` refuses them
+  as made by "another net, setting or build", after they have cost their
+  rollout. So a launch is refused if `src/`, the `Makefile` or
+  `tools/fingerprint.c`, the sources of the build id, differ from those of
+  any commit in the run's `launches`; for a run from before `launches`,
+  those of its `commit`, once it has a shard. To relaunch a shard of
+  such a run, launch it from the commit named in the refusal, from a
+  clean worktree:
+
+  ```
+  git switch --detach <commit>
+  tools/sky/rollout-launch.sh <run> <net> <sample> <settings> <k> <i>
+  git switch -
+  ```
+
+  `ANY_BUILD=1` launches anyway, with a warning, for a shard that will
+  not be merged with the others. A launch from a commit older than this
+  check runs that commit's `rollout-launch.sh`, which neither checks nor
+  adds to `launches`.
 - **Joining.** When every shard is done:
 
   ```

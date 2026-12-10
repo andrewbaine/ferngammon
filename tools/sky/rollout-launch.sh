@@ -21,7 +21,15 @@
 # for small runs; every shard of a run must use the same one.
 #
 # Runs from the worktree's top level, with the worktree clean: SkyPilot
-# uploads it, and the shards record the commit they ran.
+# uploads it and builds fern from it on the VM. Every launch appends a line
+# to the run's launches, "<time> <commit> <shards>". A shard built from
+# other sources than the run's other shards will not merge with them, so a
+# launch is refused if src/, the Makefile or tools/fingerprint.c, the
+# sources of the build id, differ from those of any commit in launches.
+# Relaunch from that commit instead (git switch --detach <commit>), or set
+# ANY_BUILD=1 when no shard of this launch will be merged with the others.
+# A run from before launches were kept is checked against its commit file,
+# once it has a shard.
 set -eu
 [ $# -ge 5 ] || {
     echo "usage: tools/sky/rollout-launch.sh <run> <net> <sample> <settings> <k> [i ...]" >&2
@@ -41,6 +49,7 @@ command -v sky > /dev/null || { echo "sky is not installed" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] ||
     { echo "commit first: the shards record the commit they ran" >&2; exit 1; }
 COMMIT=$(git rev-parse --short HEAD)
+BUILD="src Makefile tools/fingerprint.c"
 
 remote=s3://fern-runs/rollouts/$run
 tmp=$(mktemp -d)
@@ -53,7 +62,37 @@ if aws s3 cp "$remote/sample.bm" "$tmp/sample.bm" --only-show-errors 2> /dev/nul
         cmp -s "$mine" "$tmp/$f" ||
             { echo "$remote has another $f; choose another run name" >&2; exit 1; }
     done
+    if aws s3 cp "$remote/launches" "$tmp/launches" --only-show-errors 2> /dev/null; then
+        awk '{ print $2 }' "$tmp/launches" > "$tmp/built"
+    else
+        : > "$tmp/launches"
+        if aws s3 ls "$remote/" | grep -q ' shard-.*\.bm$'; then
+            aws s3 cp "$remote/commit" "$tmp/built" --only-show-errors
+        else
+            : > "$tmp/built"
+            echo "$COMMIT" | aws s3 cp - "$remote/commit" --only-show-errors
+        fi
+    fi
+    for c in $(sort -u "$tmp/built"); do
+        if ! git rev-parse -q --verify "$c^{commit}" > /dev/null; then
+            why="$run was launched from $c, which is not here: git fetch"
+        elif ! git diff --quiet "$c" HEAD -- $BUILD; then
+            why="$run was launched from $c, whose build differs from this one in
+$(git diff --name-only "$c" HEAD -- $BUILD | sed 's/^/    /')
+its shards would not merge with these: git switch --detach $c"
+        else
+            continue
+        fi
+        if [ "${ANY_BUILD:-}" = 1 ]; then
+            echo "warning: $why" >&2
+            echo "warning: ANY_BUILD=1, launching anyway" >&2
+        else
+            echo "$why" >&2
+            exit 1
+        fi
+    done
 else
+    : > "$tmp/launches"
     aws s3 cp "$net" "$remote/net.net" --only-show-errors
     aws s3 cp "$sample" "$remote/sample.bm" --only-show-errors
     [ ! -f "$sample.games" ] ||
@@ -62,14 +101,26 @@ else
     echo "$COMMIT" | aws s3 cp - "$remote/commit" --only-show-errors
 fi
 
+# want i [shards ...]: whether shard i is to be launched.
+want() {
+    [ $# -gt 1 ] || return 0
+    w=$1
+    shift
+    for s in "$@"; do [ "$s" = "$w" ] && return 0; done
+    return 1
+}
+shards=
 i=0
 while [ "$i" -lt "$k" ]; do
-    want=true
-    if [ $# -gt 0 ]; then
-        want=false
-        for s in "$@"; do [ "$s" = "$i" ] && want=true; done
-    fi
-    if $want; then
+    want "$i" "$@" && shards="$shards $i/$k"
+    i=$((i + 1))
+done
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $COMMIT$shards" >> "$tmp/launches"
+aws s3 cp "$tmp/launches" "$remote/launches" --only-show-errors
+
+i=0
+while [ "$i" -lt "$k" ]; do
+    if want "$i" "$@"; then
         echo "launching $run shard $i/$k"
         sky jobs launch -y -d -n "fern-rollout-$run-$i" tools/sky/rollout.yaml \
             ${INSTANCE:+--instance-type "$INSTANCE"} \

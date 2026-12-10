@@ -421,6 +421,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)         |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
+| `test/rollout-launch.sh` | `rollout-launch.sh`'s refusal of a mixed build |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
 | `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |

@@ -177,6 +177,7 @@ test: build/test build/test-successors build/fern build/test-session
 	sh test/pbt-signals.sh
 	sh test/fingerprint.sh
 	sh test/names.sh
+	sh test/rollout-launch.sh
 
 asan: build/test-asan build/fern-asan
 	./build/test-asan
