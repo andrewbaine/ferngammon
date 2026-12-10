@@ -736,6 +736,13 @@ grep -q "^fern accepts and wins a $kind.$" "$dir/resign3"
 printf 'set cube use off\nset gammons off\nset seed 5\nnew game\nresign backgammon\n' | $fern > "$dir/resign4"
 grep -q "^fern accepts and wins a backgammon.$" "$dir/resign4"
 grep -q "^fern wins a single game and 1 point.$" "$dir/resign4"
+# Under jacoby with the cube centred, a gammon resigned at cube 4 is a
+# single game: hint says +1.000 as gnubg 1.08 does, and it scores 4 points
+# where gnubg scores 8.
+printf 'load weights %s/9.net\nset cube use on\nset jacoby on\nset player 1 name you\nset player 0 human\nnew game\nset turn 1\nset board BgAAAAAA/P8BAA\nset cube value 4\nresign gammon\nhint\naccept\n' "$run" |
+    $fern > "$dir/resign5"
+grep -q "^Equity after resignation : +1.000 ([-+][0-9.]*)$" "$dir/resign5"
+grep -q "^fern wins a single game and 4 points.$" "$dir/resign5"
 # end game: the computer plays both sides to the finish. A cube hint with a
 # net of the game's rules, on the centred cube and on an owned one.
 printf 'load weights %s/9.net\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nnew game\nhint\nset cube owner 1\nhint\nend game\n' "$run" |

@@ -203,8 +203,11 @@ to offer to end it for that many points times the cube, answered by
 `accept` or `reject` (`agree` and `decline` answer only a resignation),
 and `hint`, which before a resignation is answered says whether to accept
 it. A resignation scores what the same win at the end would: under
-jacoby with the cube in the middle a gammon is a single game, as gnubg's
-`hint` values it, though gnubg 1.08 then scores it 2 points. You are X, gnubg's player 1, at the bottom; fern is
+jacoby with the cube in the middle a gammon is a single game. `hint`
+shows it as gnubg's does, in points at a cube of 1, so a gammon resigned
+there is +1.000 at any cube. gnubg 1.08 then scores it as a gammon (8
+points at a cube of 4), against its own `hint` and its own "wins a single
+game"; fern scores what `hint` showed (4 points). You are X, gnubg's player 1, at the bottom; fern is
 O, player 0, playing the loaded net, which must have been trained under the
 session's rules. With no net loaded, O picks a legal play at random, never
 doubles, always takes and accepts every resignation, and `hint` is
