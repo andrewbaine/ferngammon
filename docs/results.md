@@ -293,6 +293,23 @@ roughly that much, so the two are level within about 0.001 either way. deep256 a
 ± 0.0002), and the third layer is worth 0.0006-0.0007 over the 512,512
 start, as on fern's benchmarks.
 
+fern's takes (fg-1p1.8, 2026-12-10). On every take record of
+`puretd-cubeful`, `bench-money` and `bench-mc0`, each net's 0-ply
+double-take equity was put beside the rollout's (fern's deep256 512,512,256
+of the rules, both seeds; PureTD `cubeful-3l-27a728cf` and `cubeful-4l`;
+`../runs/takes-fg-1p1.8/`). fern's dt is not biased: every net's mean
+signed error is about 0, and fern's mean absolute error is level with
+PureTD 3L's on the money benchmarks (+0.0017 and +0.0040 ± 0.0046) and a
+little worse on `puretd-cubeful` (+0.0090 ± 0.0044). Its extra loss comes
+from a few large misses, wrong takes and wrong drops alike, and the two
+worst make up 50 to 78% of it. Those misses come when the taker has a
+checker on the bar: blitzes, closed boards and ace-point games. Over the
+253 takes, fern less PureTD 3L is +0.0083 ± 0.0041 and +0.0099 ± 0.0044
+(s1, s2; errors per record) a take on the 107 with the taker on the bar, and +0.0003 ± 0.0004
+and +0.0015 ± 0.0009 on the other 146. The cube logic is not at fault. The
+net values these positions badly, so better checker values, not a cube
+change, will close the gap.
+
 `puretd-cubeless` (`prob5-4l` with gammons, no cube; 57 games, 2,071
 moves). Loss at 0-ply unless named:
 
