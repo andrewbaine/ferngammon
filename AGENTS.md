@@ -129,13 +129,10 @@ A session takes one bead from start to finish, then stops:
     bd update fg-xxx --claim --actor <worktree>
     git switch -c fg-xxx main         # git switch fg-xxx to resume one
     ...                               # implement, make test, commit
-    ...                               # land on main (below)
-    bd close fg-xxx --reason "landed in <commit>" --actor <worktree>
+    ...                               # land the plane (below)
 
-Then report to the user: the bead's id and title, what was done, the
-test results, the commits landed on main, and any concerns or follow-up
-beads, quoting the bead's notes. Then stop and wait. Do not take another bead unasked, and do not
-end the pi session.
+Then stop and wait. Do not take another bead unasked, and do not end
+the pi session.
 
 ## Your worktree
 
@@ -183,6 +180,110 @@ and `bd unclaim fg-xxx --actor <worktree>` if you are giving it up.
 Never close a bead whose work is not done. The branch name is the bead's
 id, so whoever takes it next resumes with `git switch fg-xxx` in their
 own worktree.
+
+## Land the plane
+
+A session ends by landing the plane: the bead closed or handed over,
+main pushed, the tree clean, and the user told what was done and what
+to do next. Work down this list in order. A step that does not apply
+is passed over on purpose, not forgotten. Where `bd prime`'s close
+protocol differs, this list wins.
+
+1. **File what is left.** Every loose end you found, follow-up, bug or
+   idea, becomes a bead, linked with `bd dep add` if it bears on yours.
+   Nothing is left only in your head, a code comment or the report.
+2. **Run the gates.** `make test`, and `make asan` or `make tsan` where
+   "Build and test" asks, with no new warnings. Never land a failure:
+   fix it, or stop early (below) and say why.
+3. **Commit.** Everything on the bead's branch, the bead's id in each
+   message, a note in the bead of what each commit does. `git status`
+   is clean.
+4. **Land.** `git rebase main`, `make test`, then
+   `git -C ../main merge --ff-only fg-xxx`, rebasing again if main has
+   moved. Check that the hook pushed it: `git -C ../main status -sb`
+   shows main level with origin/main. If not, push by hand.
+5. **Record what git does not hold.** Runs in `../runs`, files on S3,
+   cloud jobs and their clusters go in the bead's notes. A job still
+   running has a collect bead.
+6. **Write the closing note.** What was done, the results with their
+   numbers and errors, where they live, and the commits on main.
+7. **Close the bead.**
+   `bd close fg-xxx --reason "landed in <commit>" --actor <worktree>`.
+8. **Clean up.** `git branch -d fg-xxx`, never forced. Leave no stash
+   of yours in `git stash list`, no stray files in the worktree, and no
+   process of yours running that a bead does not record.
+   `bd list --status in_progress --assignee <worktree>` shows nothing.
+9. **Report and hand off.** Tell the user the bead's id and title, what
+   was done, the test results, the commits landed on main, and any
+   concerns and follow-up beads, quoting the bead's notes. Recommend
+   one bead to take up next, from those you filed or from
+   `bd ready --unassigned`, and say why that one. End with a prompt for
+   the next session in a code block, ready to paste: the bead's id and
+   title, what it is for, and anything the next agent needs that its
+   notes do not say. Then stop and wait. Do not take that bead
+   yourself.
+
+Stopping before the bead is done is landing too, on the branch rather
+than on main. Do steps 1, 2, 3 and 5, then what "Your worktree" says
+for stopping early: the branch kept, a note of what is done and what is
+left in place of the closing note, the bead unclaimed if you are giving
+it up, and never closed. The report says the bead is unfinished, and
+the hand-off prompt resumes it with `git switch fg-xxx`.
+
+### An example landing
+
+The ids and hashes are made up. The bead was fg-q7d, "hint shows the
+cube decision's equities", and the work is committed.
+
+    $ bd create --title "hint --json has no cube equities" --type bug \
+        --priority 3 --description "..."
+    ✓ Created issue: fg-r2k — hint --json has no cube equities
+    $ bd dep add fg-r2k fg-q7d
+    $ make test
+    ...
+    sky-api ok
+    $ git rebase main
+    Successfully rebased and updated refs/heads/fg-q7d.
+    $ make test
+    ...
+    sky-api ok
+    $ git -C ../main merge --ff-only fg-q7d
+    Updating 81c0d2a..4be19c0
+    Fast-forward
+     README.md      |  4 ++++
+     src/main.c     | 31 +++++++++++++++++++++++--------
+     test/smoke.sh  |  6 ++++++
+    $ git -C ../main status -sb | head -1
+    ## main...origin/main
+    $ bd update fg-q7d --append-notes "Done: hint prints no-double,
+        double/take and double/pass equities under the play list.
+        make test passes. Landed in 4be19c0. Follow-up fg-r2k."
+    $ bd close fg-q7d --reason "landed in 4be19c0" --actor land-the-plane
+    $ git branch -d fg-q7d
+    Deleted branch fg-q7d (was 4be19c0).
+    $ git status --short; git stash list
+    $ bd list --status in_progress --assignee land-the-plane
+    No issues found.
+
+And the report:
+
+> **fg-q7d, "hint shows the cube decision's equities"**, is closed.
+> `hint` now prints the no-double, double/take and double/pass equities
+> under the play list, at the ply it is set to. `make test` passes. It
+> landed on main as 4be19c0, which is pushed. Bead notes: "Done: hint
+> prints no-double, double/take and double/pass equities under the play
+> list. make test passes. Landed in 4be19c0. Follow-up fg-r2k."
+>
+> I filed fg-r2k (P3): `hint --json` has no cube equities yet.
+>
+> **Next:** fg-r2k. It is small, it finishes this feature, and the
+> notes on fg-q7d say where the equities come from. A prompt for the
+> next session:
+>
+>     Take up fg-r2k, "hint --json has no cube equities". fg-q7d made
+>     plain `hint` print the cube equities (commit 4be19c0, see
+>     cube_line in src/main.c); --json should carry the same three
+>     numbers. Add a check to test/smoke.sh.
 
 ## Runs
 
