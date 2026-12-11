@@ -189,6 +189,12 @@ to do next. Work down this list in order. A step that does not apply
 is passed over on purpose, not forgotten. Where `bd prime`'s close
 protocol differs, this list wins.
 
+When the user says "land the plane", "ltp" or "LTP", in any case and
+as the whole message, work down this list now, whatever you were
+doing. If the bead's work is done, land it; if not, stop early as
+below, and do not rush the work to finish it. With no bead claimed,
+steps 1 and 9 still apply: file what is left, report and hand off.
+
 1. **File what is left.** Every loose end you found, follow-up, bug or
    idea, becomes a bead, linked with `bd dep add` if it bears on yours.
    Nothing is left only in your head, a code comment or the report.
