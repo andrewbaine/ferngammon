@@ -53,8 +53,8 @@ dmp-s2 1502 sextet:28800
 "
 
 # Results (fg-t36.3), 2026-12-11. All six runs ran to their episodes:
-# jacoby in 6.6 and 6.8 h (5.0M games an hour, not the 4.6M planned),
-# cubeless 7.3 h, dmp 7.4 and 7.6 h. Final nets, 0-ply loss, all
+# jacoby in 6.6 and 6.8 h (5.0 and 4.9M games an hour, not the 4.6M
+# planned), cubeless 7.3 h, dmp 7.4 and 7.6 h. Final nets, 0-ply loss, all
 # decisions (seeds 1, 2), and each paired with deep256's 512,512,256 of
 # its rules and seed, 512,512,512 less 512,512,256, and with its parent
 # (runs/deep3r/score.sh, score.log, fern f04c010):
@@ -71,15 +71,23 @@ dmp-s2 1502 sextet:28800
 #             bench-dmp256     0.0028 0.0028  -0.0001 -0.0001   -0.0002 -0.0002
 #             puretd-dmp       0.0021 0.0021  -0.0001 -0.0001   -0.0005 -0.0005
 #
-# Paired errors are 0.0001 to 0.0003 against deep256 (0.0005 on
-# bench-money against the parent). Verdict: depth pays under every rules,
+# Paired errors are 0.0001 to 0.0003 against deep256, and 0.0001 to
+# 0.0005 against the parent. All twenty differences from the parent are
+# negative, sixteen of them by two errors or more; the four within two
+# errors are jacoby s1 on bench-money, cubeless s2 on bench-cl256 and
+# both dmp seeds on bench-dmp256. Verdict: depth pays under every rules,
 # as for cubeful, but a third layer of 512 is no better than one of 256:
-# 512,512,512 and 512,512,256 are level within two errors on all ten
-# benchmarks, both seeds, with the signs split. The narrower layer costs
-# less a ply, so 512,512,256 stays the shape and deep256's nets stay
-# listed. Against PureTD's 3-layer net nothing changes: at money it still
-# trails on bench-mgadam (-0.0003 / -0.0002 +/- 0.0002) and bench-money
-# (-0.0011 / -0.0007 +/- 0.0006), level on bench-mc0 and puretd-jacoby.
+# of the twenty differences from deep256, eighteen are within two errors
+# and two are at two errors, one each way (bench-dmp512 s1 -0.0002 and
+# puretd-cubeless s1 +0.0002, +/- 0.0001), and the signs are split.
+# The narrower layer costs less a ply, so 512,512,256 stays the shape and
+# deep256's nets stay listed. Against PureTD's 3-layer net the picture is
+# deep256's: PureTD 3L less 512,512,512 at money is -0.0003 / -0.0002
+# (+/- 0.0002) on bench-mgadam, -0.0011 / -0.0007 (+/- 0.0006, 0.0005)
+# on bench-money, -0.0002 / -0.0003 (+/- 0.0003, 0.0002) on bench-mc0
+# and -0.0001 / +0.0000 (+/- 0.0003) on puretd-jacoby: PureTD 3L ahead
+# on all three of fern's, each within two errors alone, level on
+# PureTD's.
 #
 # In play, 2026-12-11 (runs/deep3r/match.sh, match.log, fern f04c010):
 # paired dice, seed 21, every side at 0-ply; the 512,512,512 net's points
@@ -104,7 +112,11 @@ dmp-s2 1502 sextet:28800
 #             PureTD 3L    +0.022 / +0.0225   deep256 +0.0221
 #
 # Level in play as on the benchmarks: no head to head is two errors from
-# zero, and every row against gnubg and PureTD is within two errors of
-# deep256's. Under money fern still trails PureTD's 3-layer net by 0.011
-# a game adjusted, whichever third layer it has: the gap fg-3vc.2 is
-# about is not the third layer's width.
+# zero. Against gnubg and PureTD each row differs from deep256's by
+# less than two errors of the difference (separate matches, each +/-
+# 0.0009 to 0.0025): by 0.5 errors or less against PureTD, by 1.3 for dmp
+# against gnubg (+0.0388 to +0.0369) and 1.7 for cubeless against gnubg
+# (+0.0361 to +0.0334, +/- 0.0011 each). Under money fern still trails
+# PureTD's 3-layer net by 0.011 a game adjusted, six errors, whichever
+# third layer it has: the gap fg-3vc.2 is about is not the third layer's
+# width.

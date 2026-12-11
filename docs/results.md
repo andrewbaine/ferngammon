@@ -236,9 +236,11 @@ decided at 1-ply, and `score` refuses them.
 
 PureTD's benchmarks (fg-7xk.5, `jobs/sky/puretd-bench.sh`) are the
 first not of fern's making: for each rules, 2,000 hard decisions from
-the self-play of PureTD's strongest net, its 512,512,256,256 of the
-rules (`cubeful-4l` for jacoby and cubeful, `prob5-4l` for cubeless,
-`dmp-4l`), sampled at 2-ply and rolled out by the same net under the
+the self-play of PureTD's main net of each rules, its 512,512,256,256
+(`cubeful-4l` for jacoby and cubeful, `prob5-4l` for cubeless,
+`dmp-4l`; PureTD's wide 768,768,256,256,256 nets for money and
+cubeless, in its `best_models/experimental/`, are stronger and not yet
+scored here), sampled at 2-ply and rolled out by the same net under the
 settings below, loaded as `puretd:<export>`. They go to
 `s3://fern-runs/rollouts/puretd-<rules>/`. fern's nets, PureTD's and
 gnubg at 0, 1 and 2-ply are scored on them, and a fern net is judged
@@ -461,7 +463,7 @@ by its key ("Names"):
   on `bench-mgadam`, +0.0002 / -0.0003 on `bench-money`, +0.0003 /
   +0.0001 on `bench-mc0` and -0.0001 / -0.0003 on `puretd-jacoby` (s1 /
   s2, +/- 0.0001 to 0.0003), and head to head in play +0.0003 and
-  +0.0006 a game adjusted (+/- 0.0018). The narrower layer is as good
+  +0.0006 a game adjusted (+/- 0.0018 and 0.0017). The narrower layer is as good
   and costs less a ply, so 512,512,256 stays listed.
 - **money before it: `gpurules/mgadam-s2/run/26640000.net`, or
   `gpurules/mgadam-s1`'s, alike.** jacoby: the best cubeful net,
@@ -755,7 +757,10 @@ said; cubeless it trails it by 0.008 to 0.014 and PureTD's 3-layer by
 checker-play gap fg-3vc.2 is about. The same parents deepened to
 512,512,512 instead (`jobs/sky/deep3r.sh`) play level with these nets
 head to head (+0.0003 to +0.0008 a game adjusted, +/- 0.0008 to 0.0018)
-and within two errors of every row above against gnubg and PureTD. The raw figures of the 512,512
+and differ from every row above against gnubg and PureTD by less than
+two errors of the difference: 0.5 or less against PureTD, 1.3 for dmp
+and 1.7 for cubeless against gnubg (+0.0388 against +0.0369, and
++0.0361 against +0.0334). The raw figures of the 512,512
 bests are fg-fz0's (fern 8344ac9); the adjusted ones were played with
 the deep256 nets'. All earlier matches, at 40,000 games raw:
 
@@ -794,7 +799,9 @@ net less `deep3r`'s 512,512,512 there is -0.0010 on `bench-mgadam`,
 -0.0009 `bench-cl512` and -0.0004 to -0.0006 `bench-cl256` (+/- 0.0002
 to 0.0006, both seeds, moves where neither missed), where the 512,512
 parents trailed by 0.0017 to 0.0022 (0.0009 on `bench-cl256`).
-deep256's 512,512,256 nets do as well ("The best nets").
+deep256's 512,512,256 nets close about as much: -0.0011 to -0.0013,
+-0.0012 to -0.0014, -0.0008 to -0.0009, -0.0007 to -0.0008 and -0.0005
+to -0.0006 on the same five.
 It is not that fern's values are off in gammonish positions: on
 `bench-cl512`'s 2,024 positions after each move record's best play,
 `cl-s1`'s 0-ply equity is as close to the benchmark's rollout as
