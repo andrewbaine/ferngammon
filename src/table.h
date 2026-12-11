@@ -71,7 +71,8 @@ void table_on_board(Table *t, TableBoard board, void *ctx);
  * TableBoard, or with s NULL the game in progress, or the last one, or the
  * start position before any. Players are gnubg's numbers, 0 for O and 1 for
  * X, and the checkers are from X's side, as state.h has them for the player
- * on turn. Returns the length, as snprintf. */
+ * on turn. A game's board has its gnubg Match ID, as drawn. Returns the
+ * length, as snprintf. */
 int table_json(const Table *t, const GameState *s, bool game, char *out,
                size_t size);
 

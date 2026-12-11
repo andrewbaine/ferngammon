@@ -248,6 +248,17 @@ says nothing. gnubg's tutor warns before a play and asks to confirm it;
 fern's tells after, and does not stop the game. In the browser (`gui`)
 the tutor's line also goes over the board until the next command.
 
+`gui [port]` moves the prompt to a browser, at `http://127.0.0.1:<port>/`
+(default 8086), over a board drawn from each board the game draws, until
+Ctrl-C or `quit` there. The page keeps the game's Position ID and Match ID
+in its URL, as `?pos=<id>&match=<id>`, so that a reload after fern
+restarts, or a bookmark, finds the game again: on loading, if fern's game
+is not that one, the page starts a game if there is none and sends `set
+board` and `set matchid`. A refusal, such as a cube in a session without
+one, is printed and leaves the URL as it was. The URL holds only the
+position, the cube, the dice, a resignation and the score: not the game
+record, the rules, the net, the players' names or any setting.
+
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
 `bearoff build <C> <P> <file>` solves a bearoff database under the

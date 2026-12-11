@@ -315,6 +315,8 @@ static const char *serve(int fd, const GuiHost *h) {
     size_t len;
     if (!read_request(fd, method, path, line, sizeof line, &len))
         return NULL;
+    /* The page keeps its game in the query string, which is the page's. */
+    path[strcspn(path, "?")] = '\0';
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
     const char *err = NULL;
     if (get && strcmp(path, "/") == 0) {

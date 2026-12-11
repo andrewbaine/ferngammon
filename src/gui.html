@@ -422,6 +422,7 @@ async function run(line) {
   // A bare position stays until the next command; otherwise the game, which
   // may have moved on since its last board, as when it ends.
   if (!last || last.game) await moveTo(r.board);
+  keep(r.board);
   promptEl.textContent = r.prompt;
   if (r.quit) {
     print("fern has quit.\n");
@@ -448,8 +449,63 @@ document.getElementById("term").addEventListener("click", () => {
   if (!getSelection().toString()) input.focus();
 });
 
+// The game's Position ID and Match ID live in the URL, as ?pos=..&match=..,
+// so that a reload after fern restarts finds the game again, and a position
+// can be bookmarked or shared. Nothing else comes back: not the game record,
+// the rules, the net, the names or the settings.
+function keep(board) {
+  const url = new URL(location.href);
+  if (board.game) {
+    url.searchParams.set("pos", board.id);
+    url.searchParams.set("match", board.matchid);
+  } else {
+    url.searchParams.delete("pos");
+    url.searchParams.delete("match");
+  }
+  if (url.href !== location.href) history.replaceState(null, "", url);
+}
+
+// Sends one line as the page would, quietly. Returns what it printed if it
+// drew no board: set board and set matchid draw one unless they refuse.
+async function quietly(line) {
+  const res = await fetch("/command", {method: "POST", body: line});
+  if (!res.ok) throw new Error(await res.text());
+  const r = await res.json();
+  return r.frames.length ? "" : r.text;
+}
+
+// The URL's game, set up in fern unless fern is already there: a game is
+// started if there is none, then the board and the Match ID are set. A
+// refusal, as of a cube in a session without one, is printed. Then the
+// URL follows fern's game, unless fern refused it.
+async function restore(r) {
+  const q = new URLSearchParams(location.search);
+  const pos = q.get("pos"), match = q.get("match");
+  if (!pos || !match ||
+      (r.board.game && r.board.id === pos && r.board.matchid === match)) {
+    keep(r.board);
+    return r;
+  }
+  let ok = true;
+  try {
+    if (!r.board.game) await quietly("new game");
+    for (const line of ["set board " + pos, "set matchid " + match]) {
+      const refused = await quietly(line);
+      if (refused) print(line + "\n" + refused);
+      ok = ok && !refused;
+    }
+    r = await (await fetch("/state")).json();
+  } catch (e) {
+    print("fern is not answering: " + e.message + "\n");
+    ok = false;
+  }
+  // A URL that did not take is left for a reload once fern can take it.
+  if (ok) keep(r.board);
+  return r;
+}
+
 async function main() {
-  const r = await (await fetch("/state")).json();
+  const r = await restore(await (await fetch("/state")).json());
   promptEl.textContent = r.prompt;
   await moveTo(r.board);
 }

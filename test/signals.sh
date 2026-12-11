@@ -101,6 +101,8 @@ if command -v curl > /dev/null; then
     await grep -q 'gui at http://127.0.0.1:[0-9]*/$' "$dir/gui.out"
     url=$(sed -n 's|.*gui at \(http://[^ ]*\)$|\1|p' "$dir/gui.out")
     curl -sf "$url" | grep -q '<svg id="board"'
+    curl -sf "${url}?pos=4HPwATDgc%2FABMA&match=cAkAAAAAAAAA" |
+        grep -q '<svg id="board"'
     curl -sf "${url}state" > "$dir/gui.state"
     grep -q '"prompt":"(No game) ".*"id":"4HPwATDgc/ABMA","game":false' \
         "$dir/gui.state"
@@ -109,6 +111,7 @@ if command -v curl > /dev/null; then
     grep -q '"frames":\[{"text":"fern rolls 2, [^,]* rolls 5.\\n","board":{"id":"4HPwATDgc/ABMA","game":true' \
         "$dir/gui.new"
     grep -q '"dice":\[5,2\]' "$dir/gui.new"
+    grep -q '"matchid":"cIkKAAAAAAAA","phase":"rolled"' "$dir/gui.new"
     curl -sf -d '13/8 13/11' "${url}command" > "$dir/gui.move"
     grep -q '"text":"fern moves [^"]*\\n"' "$dir/gui.move"
     curl -sf -d 'roll' "${url}command" | grep -q '"text":"You have already rolled the dice.\\n"'

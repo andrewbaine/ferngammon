@@ -752,8 +752,10 @@ int table_json(const Table *t, const GameState *s, bool game, char *out,
     PUT("],\"pips\":[%d,%d]", state_pips(&o), state_pips(&x));
     if (game) {
         bool rolled = t->phase == ROLLED;
-        PUT(",\"phase\":\"%s\",\"acting\":%d", PHASE[t->phase],
-            player_of(acting(t)));
+        char mid[13];
+        match_id(t, mid);
+        PUT(",\"matchid\":\"%s\",\"phase\":\"%s\",\"acting\":%d", mid,
+            PHASE[t->phase], player_of(acting(t)));
         if (t->resign > 0)
             PUT(",\"resign\":%d", t->resign);
         if (rolled)
