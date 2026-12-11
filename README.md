@@ -217,7 +217,12 @@ before the cube and dice, offers a human the smallest resignation that
 gives up no more than that, within 0.01; never what was declined since
 the game last moved. `set player` makes either
 side human or fern, or renames it; `set board`, `set turn`, `set dice` and
-`set cube` set up a position; `show board`, `pipcount`, `cube`, `dice`,
+`set cube` set up a position, and `set matchid` reads a gnubg Match ID
+back, as fern draws it: the cube, who is on roll, whose decision it is,
+the dice, a resignation and the score, the Position ID unchanged. It
+refuses an ID of a match, of Crawford or with the cube when the cube is
+not in use; a double waiting stays waiting, where gnubg steps back to the
+offer; `show board`, `pipcount`, `cube`, `dice`,
 `turn`, `score` and `player` report. The prompt says whose turn it is, as
 `(name)`, or `(No game)`. The board is gnubg's, Match ID included, and each
 play and cube action is told on a line of its own, as gnubg tells them. A

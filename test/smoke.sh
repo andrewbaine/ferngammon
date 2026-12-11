@@ -712,6 +712,35 @@ grep -q "^fern wins a gammon and 4 points.$" "$dir/resign"
 grep -q "^you offers to resign a backgammon.$" "$dir/resign"
 grep -q "^fern accepts and wins a backgammon.$" "$dir/resign"
 grep -q "^fern wins a backgammon and 3 points.$" "$dir/resign"
+# set matchid reads back every board drawn above, with its Position ID:
+# the same two IDs are drawn again. Then gnubg's refusals, and fern's.
+ids() {
+    sed -n 's/^ ferngammon      Position ID: //p' "$1" > "$dir/ids.pos"
+    sed -n 's/^                 Match ID   : //p' "$1" > "$dir/ids.mid"
+    paste -d' ' "$dir/ids.pos" "$dir/ids.mid" | sort -u
+}
+ids "$dir/resign" > "$dir/matchids"
+[ "$(wc -l < "$dir/matchids")" -ge 8 ]
+{ printf 'set cube use on\nset player both human\nnew game\n'
+  awk '{print "set board " $1 "\nset matchid " $2 "\nshow board"}' \
+      "$dir/matchids"; } | $fern > "$dir/matchid"
+ids "$dir/matchid" > "$dir/matchids2"
+[ -z "$(comm -23 "$dir/matchids" "$dir/matchids2")" ]
+printf 'set matchid cAkAAAAAAAAA\nset seed 4\nset cube use on\nset player 1 name you\nnew session\nset matchid EgEAADAAEAAA\nshow score\nset matchid cIkOAAAAAAAA\nset matchid\nset matchid !!!!\nset matchid cAkAAAAAAAA\nset matchid cIkPAAAAAAAA\nset matchid 8AkAAAAAAAAA\nset matchid cAmgAAAAAAAA\nset cube use off\nnew game\nset matchid cQkAAAAAAAAA\nset matchid cIkOAAAAAAAA\n' |
+    $fern > "$dir/matchid2"
+grep -q "^There must be a game in progress to set the match ID.$" "$dir/matchid2"
+grep -q "^The cube has been set to 4.$" "$dir/matchid2"
+grep -q "^The score (after 0 games) is: fern 3, you 2 (money session, without Jacoby rule).$" "$dir/matchid2"
+grep -q "^                 Match ID   : EgEAADAAEAAA$" "$dir/matchid2"
+grep -q "^The dice have been set to 5 and 3.$" "$dir/matchid2"
+grep -q "^Usage: set matchid <matchid>$" "$dir/matchid2"
+grep -q "^Illegal match ID '!!!!'$" "$dir/matchid2"
+grep -q "^Illegal match ID 'cAkAAAAAAAA'$" "$dir/matchid2"
+grep -q "^Illegal match ID 'cIkPAAAAAAAA'$" "$dir/matchid2" # a die of 7
+grep -q "^Illegal match ID '8AkAAAAAAAAA'$" "$dir/matchid2" # Crawford
+grep -q "^fern has no match play; 'cAmgAAAAAAAA' is a match to 5 points.$" "$dir/matchid2"
+grep -q "^The cube is disabled (see \`help set cube use').$" "$dir/matchid2"
+grep -q "^                 Match ID   : cIkOAAAAAAAA$" "$dir/matchid2"
 # fern answers by the net at 0-ply, as hint advises: the first offer, in
 # rising order, that hint would accept is the one fern accepts. A
 # backgammon is the most a game is worth, so it is always accepted. The

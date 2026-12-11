@@ -216,11 +216,20 @@ static void put_bits(uint8_t *key, int *bit, unsigned v, int n) {
             key[*bit / 8] |= (uint8_t)(1u << (*bit % 8));
 }
 
+static const char BASE64[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/* Takes the next n bits of key, lowest first, as put_bits packs them. */
+static unsigned get_bits(const uint8_t *key, int *bit, int n) {
+    unsigned v = 0;
+    for (int i = 0; i < n; i++, (*bit)++)
+        v |= (unsigned)((key[*bit / 8] >> (*bit % 8)) & 1) << i;
+    return v;
+}
+
 /* gnubg's match ID: the cube, who is on roll, the dice and the score, packed
  * into 9 bytes and written in base64. A money session has match length 0. */
 static void match_id(const Table *t, char *out) {
-    static const char BASE64[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     enum { MAX_SCORE = (1 << 15) - 1 };
     uint8_t key[9] = {0};
     int bit = 0;
@@ -1359,6 +1368,90 @@ static const char *set_cube(Table *t, char **words, int n) {
     return NULL;
 }
 
+/* set matchid: gnubg's match ID read back, as match_id writes it. The
+ * Position ID stays; the cube, who is on roll, whose decision it is, the dice,
+ * a resignation and the score are taken from the ID. gnubg steps back from
+ * a double to its offer; fern keeps the double waiting, so that every ID it
+ * writes reads back to the same board. A match, Crawford, a game not in
+ * play, fields that disagree and a cube the rules lack are refused. */
+static const char *set_matchid(Table *t, char **words, int n) {
+    if (t->phase == NO_GAME)
+        return "There must be a game in progress to set the match ID.";
+    if (n != 1)
+        return "Usage: set matchid <matchid>";
+    const char *id = words[0];
+    snprintf(t->msg, sizeof t->msg, "Illegal match ID '%.64s'", id);
+    uint8_t key[9];
+    if (strlen(id) != 12)
+        return t->msg;
+    for (int i = 0; i < 3; i++) {
+        unsigned v = 0;
+        for (int j = 0; j < 4; j++) {
+            const char *c = strchr(BASE64, id[4 * i + j]);
+            if (c == NULL)
+                return t->msg;
+            v = v << 6 | (unsigned)(c - BASE64);
+        }
+        key[3 * i] = (uint8_t)(v >> 16);
+        key[3 * i + 1] = (uint8_t)(v >> 8);
+        key[3 * i + 2] = (uint8_t)v;
+    }
+    int bit = 0;
+    unsigned turns = get_bits(key, &bit, 4);
+    unsigned owner = get_bits(key, &bit, 2);
+    int roller = (int)get_bits(key, &bit, 1);
+    unsigned crawford = get_bits(key, &bit, 1);
+    unsigned state = get_bits(key, &bit, 3);
+    int actor = (int)get_bits(key, &bit, 1);
+    bool doubled = get_bits(key, &bit, 1);
+    int resign = (int)get_bits(key, &bit, 2);
+    int d1 = (int)get_bits(key, &bit, 3), d2 = (int)get_bits(key, &bit, 3);
+    unsigned length = get_bits(key, &bit, 15);
+    int score[2];
+    for (int p = 0; p < 2; p++)
+        score[p] = (int)get_bits(key, &bit, 15);
+
+    bool rolled = d1 != 0 || d2 != 0;
+    /* Who must act: the side doubled, the side a resignation is offered
+     * to, or else the one on roll. */
+    if (turns > CUBE_TURNS_MAX || owner == 2 || crawford || state != 1 ||
+        (rolled && (d1 < 1 || d1 > 6 || d2 < 1 || d2 > 6)) ||
+        (doubled && (rolled || (owner != 3 && (int)owner != roller) ||
+                     turns == CUBE_TURNS_MAX)) ||
+        (resign == 0 && actor != (doubled ? !roller : roller)))
+        return t->msg;
+    if (length != 0) {
+        snprintf(t->msg, sizeof t->msg,
+                 "fern has no match play; '%.64s' is a match to %u points.",
+                 id, length);
+        return t->msg;
+    }
+    if (!rules_has_cube(t->g.rules) && (turns != 0 || owner != 3 || doubled))
+        return "The cube is disabled (see `help set cube use').";
+
+    /* As in gnubg, the checkers stay those of the side on roll, so the
+     * Position ID stays the same when the roller changes. */
+    GameState *s = &t->g.state;
+    s->turn = (int8_t)side_of(roller);
+    s->cube_turns = (uint8_t)turns;
+    s->cube = owner == 3 ? CUBE_CENTERED : (int8_t)side_of((int)owner);
+    allow_double(s);
+    t->phase = doubled ? DOUBLED : rolled ? ROLLED : ON_ROLL;
+    t->g.dice[0] = d1;
+    t->g.dice[1] = d2;
+    t->resign = resign;
+    t->resigner = !side_of(actor);
+    t->declined = 0;
+    for (int p = 0; p < 2; p++)
+        t->score[side_of(p)] = score[p];
+    if (rolled)
+        say(t, "The dice have been set to %d and %d.", d1, d2);
+    if (turns > 0)
+        say(t, "The cube has been set to %d.", 1 << turns);
+    draw(t);
+    return NULL;
+}
+
 static const char *set_player(Table *t, char **words, int n) {
     if (n < 1)
         return "You must specify a player (see `help set player').";
@@ -1451,6 +1544,8 @@ static const char *cmd_set(Table *t, char **words, int n) {
         return set_board(t, words + 1, n - 1);
     if (strcmp(key, "turn") == 0)
         return set_turn(t, words + 1, n - 1);
+    if (strcmp(key, "matchid") == 0)
+        return set_matchid(t, words + 1, n - 1);
     if (strcmp(key, "dice") == 0)
         return set_dice(t, words + 1, n - 1);
     if (strcmp(key, "player") == 0)

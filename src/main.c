@@ -72,6 +72,7 @@ static const char HELP[] =
     "show pipcount|cube|dice|turn|score|player|tutor\n"
     "set board <position ID>        the checkers, from the side on roll\n"
     "set turn <player>              who is on roll: 0, 1 or a name\n"
+    "set matchid <match ID>         gnubg's: cube, roller, dice, score\n"
     "set dice <d1> <d2>             the roll of the side on roll\n"
     "set cube value <n>             a power of 2\n"
     "set cube owner <player>|centre\n"
