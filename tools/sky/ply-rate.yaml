@@ -1,0 +1,70 @@
+# train's speed at train ply 0, 1 and 2 under set gpu learn (fg-1p1.11),
+# from each rules' best 512,512,256 net (deep256), on one g6.4xlarge (an
+# L4 and 16 vCPUs), the VM the training runs use. bench starts from random
+# weights, whose games and candidate counts are not a trained net's, so
+# this trains the real parents for a few minutes each and reads plies/s
+# from the line train logs when timeout stops it. Adam, alpha 5e-6, batch
+# the smaller of 1024 and the slots. Run it as a cluster that takes itself
+# down:
+#
+#   sky launch -y -c fern-ply-rate --down -i 15 tools/sky/ply-rate.yaml
+name: fern-ply-rate
+
+resources:
+  any_of:
+    - {infra: aws/us-east-1, instance_type: g6.4xlarge, use_spot: false}
+    - {infra: aws/us-east-2, instance_type: g6.4xlarge, use_spot: false}
+
+workdir: .
+
+envs:
+  BUCKET: s3://fern-runs
+  # rules:net, the deep256 bests (docs/results.md)
+  PARENTS: >-
+    cubeful:deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net
+    jacoby:deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net
+    cubeless:deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net
+    dmp:deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net
+  # ply:backup:slots:seconds, tried for every rules
+  CASES: >-
+    0:sextet:4096:120 0:bellman:4096:120 1:bellman:4096:240
+    2:bellman:256:420 2:bellman:1024:420
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
+
+run: |
+  set -e
+  export PATH=/usr/local/cuda/bin:$PATH
+  cpus=$(nproc --all)
+  echo "== $(nvidia-smi --query-gpu=name --format=csv,noheader), $cpus cpus, $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  make CUDA=1 -j"$cpus" build/fern 2>&1 | grep -E 'warning|error' || :
+  w=$HOME/ply-rate
+  mkdir -p "$w"
+  for p in $PARENTS; do
+      rules=${p%%:*}
+      net=$w/$rules.net
+      aws s3 cp "$BUCKET/${p#*:}" "$net" --only-show-errors
+      case $rules in
+      dmp) r="set cube use off\nset gammons off\nset jacoby off" ;;
+      cubeless) r="set cube use off\nset gammons on\nset jacoby off" ;;
+      cubeful) r="set cube use on\nset gammons on\nset jacoby off" ;;
+      jacoby) r="set cube use on\nset gammons on\nset jacoby on" ;;
+      esac
+      for c in $CASES; do
+          set -- $(echo "$c" | tr : ' ')
+          ply=$1 backup=$2 slots=$3 secs=$4
+          batch=$((slots < 1024 ? slots : 1024))
+          rm -rf "$w/run"
+          printf "load weights $net\n$r\nset seed 1\nset alpha 5e-6\nset optimizer adam\nset batch $batch\nset slots $slots\nset gpu learn\nset backup $backup\nset train ply $ply\nset episodes 1000000000\nset checkpoint-every 1000000000\nset threads $cpus\nset checkpoints $w/run\ntrain\n" > "$w/cmd"
+          timeout -s TERM -k 900 "$secs" ./build/fern "$w/cmd" > "$w/log" 2>&1 || :
+          rate=$(awk '$4 == "plies/s" { r = $5 } END { print r }' "$w/log")
+          games=$(awk '$2 == "games" { g = $3 } END { print g }' "$w/log")
+          printf 'rate\t%s\tply %s\t%s\t%s slots\t%s plies/s\tto %s games in %s s\n' \
+              "$rules" "$ply" "$backup" "$slots" "${rate:-?}" "${games:-?}" "$secs"
+          grep -iE 'error|line [0-9]' "$w/log" | head -n 3 || :
+      done
+  done
+  echo "== done"
