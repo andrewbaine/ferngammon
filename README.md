@@ -450,6 +450,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/sky/compare*` | Two arms paired by seed at equal hours, with matches; `compare-job*` on a VM |
 | `tools/sky/bench*` | `bench` on a VM, by backup, cube and threads         |
 | `tools/sky/gpu-*`  | GPU VMs: `gpu-check` the VM, `gpu-test` `make CUDA=1 test` and bench, `gpu-learn-rate` the learner's speed |
+| `tools/sky/ply-rate.yaml` | `train`'s speed on a GPU VM at each `train ply`, from the best nets |
 | `tools/sky/api.sh` | Keeps the SkyPilot API server running from `$HOME` |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
@@ -766,6 +767,22 @@ searches what it was not carried. On this laptop (8 threads), 128,64
 cubeless trains at about 12,800 plies/s at 0-ply, 1,200 at 1-ply and 97
 at 2-ply, and cubeful at 2-ply at about 31, where each turn searches the
 cube's turned half too: some 330,000 positions a ply.
+
+On the GPU (a g6.4xlarge, an L4 and 16 vCPUs, `set gpu learn`, adam),
+training on from each rules' best 512,512,256 net, in plies a second and
+thousands of games an hour (`tools/sky/ply-rate.yaml`, 2026-12-11, one
+run each, so to about 10%):
+
+| rules    | 0-ply sextet, 4096 slots | 0-ply bellman, 4096 | 1-ply, 4096 | 2-ply, 256 | 2-ply, 1024 |
+| -------- | -----------: | -----------: | ---------: | --------: | --------: |
+| cubeful  | 66,600 (5,870) | 20,300 (1,790) | 3,040 (268) | 85 (7.5) | 62 (5.5) |
+| jacoby   | 64,600 (6,110) | 20,100 (1,900) | 2,980 (282) | 87 (8.2) | 62 (5.9) |
+| cubeless | 72,800 (4,570) | 21,900 (1,380) | 5,580 (350) | 293 (18.4) | 276 (17.3) |
+| dmp      | 68,800 (4,100) | 20,800 (1,240) | 4,500 (268) | 238 (14.2) | 214 (12.8) |
+
+So a 2-ply ply costs about 780 times a 0-ply sextet one with the cube,
+and about 270 times without it. Fewer slots are faster at 2-ply: the
+batches are large already, and more slots only make the targets older.
 
 `set clamp on` clamps every TD target to what a position can be worth
 under the run's rules with the cube at 1: 3, a backgammon, or 1 under
