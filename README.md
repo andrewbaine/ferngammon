@@ -259,6 +259,12 @@ one, is printed and leaves the URL as it was. The URL holds only the
 position, the cube, the dice, a resignation and the score: not the game
 record, the rules, the net, the players' names or any setting.
 
+fern serves the embedded page by default. To edit the page while
+playing, start `FERN_GUI_HTML=src/gui.html build/fern --exec gui` from the
+repository root. Edit the file and refresh the browser: fern reads it on
+each `GET /`, without restarting the game. If the file cannot be read,
+refresh again after fixing it.
+
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
 `bearoff build <C> <P> <file>` solves a bearoff database under the

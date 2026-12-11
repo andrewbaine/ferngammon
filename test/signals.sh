@@ -96,6 +96,7 @@ grep -q 'stopped by signal' "$dir/exec.out"
 # printed and each board drawn; a signal stops it, and the command after it
 # in the script never runs. quit at the page quits fern.
 if command -v curl > /dev/null; then
+    unset FERN_GUI_HTML
     printf 'gui 0\nsave weights %s/after-gui.net\n' "$dir" > "$dir/gui.fern"
     "$fern" "$dir/gui.fern" > "$dir/gui.out" 2> "$dir/gui.err" & child=$!
     await grep -q 'gui at http://127.0.0.1:[0-9]*/$' "$dir/gui.out"
@@ -123,9 +124,26 @@ if command -v curl > /dev/null; then
     test ! -s "$dir/gui.err"
 
     printf 'gui 0\nsave weights %s/after-quit.net\n' "$dir" > "$dir/quit.fern"
-    "$fern" "$dir/quit.fern" > "$dir/quit.out" 2>&1 & child=$!
+    page="$dir/editable page.html"
+    cp src/gui.html "$page"
+    FERN_GUI_HTML="$page" "$fern" "$dir/quit.fern" > "$dir/quit.out" 2>&1 &
+    child=$!
     await grep -q 'gui at' "$dir/quit.out"
     url=$(sed -n 's|.*gui at \(http://[^ ]*\)$|\1|p' "$dir/quit.out")
+    grep -Fq "gui: reading $page on each GET /" "$dir/quit.out"
+    curl -sf -d 'new game' "${url}command" > /dev/null
+    curl -sf "${url}state" > "$dir/before"
+    grep -q '"game":true' "$dir/before"
+    curl -sf "$url" > "$dir/body"
+    cmp "$page" "$dir/body"
+    rm "$page"
+    test "$(curl -s -o "$dir/body" -w '%{http_code}' "$url")" = 500
+    grep -qx 'cannot read FERN_GUI_HTML' "$dir/body"
+    printf '<p>edited</p>\n' > "$page"
+    curl -sf "$url" > "$dir/body"
+    cmp "$page" "$dir/body"
+    curl -sf "${url}state" > "$dir/after"
+    cmp "$dir/before" "$dir/after"
     curl -sf -d 'quit' "${url}command" | grep -q '"quit":true'
     wait "$child"
     child=

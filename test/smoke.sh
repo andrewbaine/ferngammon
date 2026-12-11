@@ -850,6 +850,8 @@ if printf 'selfplay 0\n' | $fern 2> "$dir/err30"; then echo "expected an error";
 grep -q "^${ts}line 1: usage: selfplay <games>" "$dir/err30"
 if printf 'bench 0\n' | $fern 2> "$dir/err31"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: bench <threads> \[plies\]" "$dir/err31"
+$fern --exec help > "$dir/help"
+grep -q 'FERN_GUI_HTML' "$dir/help"
 for bad in 'gui 65536' 'gui x' 'gui 1 2'; do
     if printf '%s\n' "$bad" | $fern 2> "$dir/err32"; then
         echo "expected an error: $bad"; exit 1

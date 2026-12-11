@@ -84,6 +84,8 @@ static const char HELP[] =
     "                               http://127.0.0.1:<port>/ (default 8086;\n"
     "                               0 picks a free port), until Ctrl-C\n"
     "                               the page keeps the game in its URL\n"
+    "                               FERN_GUI_HTML: read this file on refresh\n"
+    "                               instead of serving the embedded page\n"
     "\n";
 
 /* The second half, as one literal would pass the length C requires

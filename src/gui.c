@@ -308,9 +308,36 @@ static bool read_request(int fd, char *method, char *path, char *body,
     return true;
 }
 
+/* In development, open the page anew even if the last read failed. Read
+ * it all before sending a 200 so a read error never serves half a page. */
+static void serve_page(int fd, const char *file) {
+    const char *type = "text/html; charset=utf-8";
+    if (file == NULL || *file == '\0') {
+        respond(fd, "200 OK", type, GUI_HTML, GUI_HTML_LEN);
+        return;
+    }
+
+    FILE *f = fopen(file, "rb");
+    Buf page = {0};
+    bool ok = false;
+    if (f != NULL) {
+        char chunk[8192];
+        size_t n;
+        while ((n = fread(chunk, 1, sizeof chunk, f)) > 0)
+            buf_add(&page, chunk, n);
+        ok = !ferror(f);
+        fclose(f);
+    }
+    if (ok)
+        respond(fd, "200 OK", type, page.p, page.n);
+    else
+        refuse(fd, "500 Internal Server Error", "cannot read FERN_GUI_HTML\n");
+    free(page.p);
+}
+
 /* Answers one request. Returns the command's result for a POST /command,
  * and otherwise NULL. */
-static const char *serve(int fd, const GuiHost *h) {
+static const char *serve(int fd, const GuiHost *h, const char *page_file) {
     char method[8], path[256], line[COMMAND_MAX];
     size_t len;
     if (!read_request(fd, method, path, line, sizeof line, &len))
@@ -320,8 +347,7 @@ static const char *serve(int fd, const GuiHost *h) {
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
     const char *err = NULL;
     if (get && strcmp(path, "/") == 0) {
-        respond(fd, "200 OK", "text/html; charset=utf-8", GUI_HTML,
-                GUI_HTML_LEN);
+        serve_page(fd, page_file);
     } else if (get && strcmp(path, "/state") == 0) {
         Buf out = {0};
         buf_str(&out, "{\"ok\":true");
@@ -370,6 +396,9 @@ const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
         close(sock);
         return msg;
     }
+    const char *page_file = getenv("FERN_GUI_HTML");
+    if (page_file != NULL && *page_file != '\0')
+        log_line(stdout, "gui: reading %s on each GET /", page_file);
     log_line(stdout, "gui at http://127.0.0.1:%d/", ntohs(addr.sin_port));
 
     serving = true;
@@ -390,7 +419,7 @@ const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
 #ifdef SO_NOSIGPIPE
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
 #endif
-        const char *err = serve(fd, host);
+        const char *err = serve(fd, host, page_file);
         close(fd);
         if (err != NULL && strcmp(err, "quit") == 0)
             result = "quit";
