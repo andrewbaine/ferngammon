@@ -633,9 +633,15 @@ at 0-ply, all decisions; the games of the 2-hour checkpoint in brackets:
 
 Paired by seed against the control at 2 h, before any run diverged,
 1-ply is behind by 0.0000 to 0.0004 and 2-ply by 0.0000 to 0.0009 (the
-mean of two seeds, +/- 0.0001 to 0.0002); their takes are within noise of the control's on
-all four cube benchmarks. The tables by decision kind are in the
-experiment doc.
+mean of two seeds, +/- 0.0001 to 0.0002); their takes are within noise
+of the control's on all four cube benchmarks. The tables by decision
+kind are in the experiment doc. Neither deeper target pays per hour or
+per dollar: each arm had one L4 for 4 hours, and 0-ply played 12 to 22
+times the games of 1-ply and 250 to 800 times those of 2-ply. Every
+2-ply run drifts, because its target, `H2`, leaves a uniform offset on
+the net's values undamped (the experiment doc, "Why 2-ply training
+diverges"): its numbers measure that fault, not what a corrected 2-ply
+target is worth.
 
 ## Against gnubg and PureTD
 
