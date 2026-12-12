@@ -578,6 +578,65 @@ by its key ("Names"):
   found the reverse with the much stronger `optsplit2/gadam-s1` as the
   cubeful start.
 
+### Trained on at 1-ply and 2-ply
+
+Each rules' best 512,512,256 net trained on 4 more hours from its own
+final rate, 5e-6, on an L4 (`jobs/sky/ply256.sh`,
+`docs/experiments/ply256.md`): at `train ply 0` (sextet, the
+control, `x`), `train ply 1` (`b1`) and `train ply 2` (`b2`), two seeds
+each. None is a new best. The 0-ply control ends level with the parent
+(within 0.0003 on every benchmark); both deeper arms end level with it
+or behind on every benchmark, losing most in the doubles; the one
+seed ahead, 1-ply `s2` on `puretd-cubeful` by 0.0003 +/- 0.0001, has a
+twin level. Four of the eight 2-ply runs diverge after 2 hours. Loss
+at 0-ply, all decisions; the games of the 2-hour checkpoint in brackets:
+
+| cubeful | bench-gadam at 2 h | bench-gadam at 4 h | puretd-cubeful at 4 h |
+| --- | --- | --- | --- |
+| `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net`, the parent | 0.0031 | 0.0031 | 0.0031 |
+| `ply256/cbf-ylhsmy-oscnlrs1-c998-b1-s1/run/78749677.net` | 0.0035 (78129906) | 0.0035 | 0.0032 |
+| `ply256/cbf-ylhsmy-oscnlrs1-c998-b1-s2/run/78733656.net` | 0.0035 (78129906) | 0.0035 | 0.0030 |
+| `ply256/cbf-andpgb-oscnlrs1-c998-b2-s1/run/77669906.net` | 0.0037 (77653906) | 0.0042 | 0.0035 |
+| `ply256/cbf-andpgb-oscnlrs1-c998-b2-s2/run/77666305.net` | 0.0040 (77653906) | 0.0251 | 0.0249 |
+| `ply256/cbf-lyzolb-oscnlrs1-c998-x-s1/run/100946250.net` | 0.0029 (88139906) | 0.0030 | 0.0032 |
+| `ply256/cbf-lyzolb-oscnlrs1-c998-x-s2/run/100771857.net` | 0.0030 (88139906) | 0.0032 | 0.0033 |
+
+| money | bench-mgadam at 2 h | bench-mgadam at 4 h | puretd-jacoby at 4 h |
+| --- | --- | --- | --- |
+| `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, the parent | 0.0032 | 0.0032 | 0.0029 |
+| `ply256/jac-smnkzy-zijkois2-c998-b1-s1/run/69514971.net` | 0.0035 (68890000) | 0.0036 | 0.0034 |
+| `ply256/jac-smnkzy-zijkois2-c998-b1-s2/run/69541136.net` | 0.0036 (68960000) | 0.0036 | 0.0034 |
+| `ply256/jac-mxvjuo-zijkois2-c998-b2-s1/run/68429743.net` | 0.0039 (68414000) | 0.0112 | 0.0105 |
+| `ply256/jac-mxvjuo-zijkois2-c998-b2-s2/run/68431277.net` | 0.0038 (68414000) | 0.0040 | 0.0033 |
+| `ply256/jac-pkkebg-zijkois2-c998-x-s1/run/92662596.net` | 0.0032 (80400000) | 0.0034 | 0.0030 |
+| `ply256/jac-pkkebg-zijkois2-c998-x-s2/run/92400419.net` | 0.0033 (80400000) | 0.0033 | 0.0028 |
+
+| cubeless | bench-cl512 at 2 h | bench-cl512 at 4 h | puretd-cubeless at 4 h |
+| --- | --- | --- | --- |
+| `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net`, the parent | 0.0021 | 0.0021 | 0.0022 |
+| `ply256/cbl-vtllmb-rqqydws1-c998-b1-s1/run/64623774.net` | 0.0023 (63820937) | 0.0023 | 0.0023 |
+| `ply256/cbl-vtllmb-rqqydws1-c998-b1-s2/run/64597966.net` | 0.0023 (63820937) | 0.0023 | 0.0023 |
+| `ply256/cbl-aitsxf-rqqydws1-c998-b2-s1/run/63262136.net` | 0.0024 (63222437) | 0.0025 | 0.0023 |
+| `ply256/cbl-aitsxf-rqqydws1-c998-b2-s2/run/63260568.net` | 0.0024 (63222437) | 0.0024 | 0.0023 |
+| `ply256/cbl-djxgfi-rqqydws1-c998-x-s1/run/81077257.net` | 0.0023 (71990937) | 0.0022 | 0.0022 |
+| `ply256/cbl-djxgfi-rqqydws1-c998-x-s2/run/81163470.net` | 0.0022 (71990937) | 0.0021 | 0.0021 |
+
+| dmp | bench-dmp512 at 2 h | bench-dmp512 at 4 h | puretd-dmp at 4 h |
+| --- | --- | --- | --- |
+| `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net`, the parent | 0.0016 | 0.0016 | 0.0022 |
+| `ply256/dmp-pyamid-wgrofls2-c998-b1-s1/run/59126963.net` | 0.0019 (58520609) | 0.0018 | 0.0021 |
+| `ply256/dmp-pyamid-wgrofls2-c998-b1-s2/run/59127602.net` | 0.0018 (58520609) | 0.0018 | 0.0021 |
+| `ply256/dmp-mkmvjs-wgrofls2-c998-b2-s1/run/58062893.net` | 0.0019 (58055109) | 0.0318 | 0.0313 |
+| `ply256/dmp-mkmvjs-wgrofls2-c998-b2-s2/run/58062552.net` | 0.0018 (58055109) | 0.0353 | 0.0341 |
+| `ply256/dmp-oythwr-wgrofls2-c998-x-s1/run/74494943.net` | 0.0016 (66030609) | 0.0016 | 0.0021 |
+| `ply256/dmp-oythwr-wgrofls2-c998-x-s2/run/74181847.net` | 0.0016 (66030609) | 0.0016 | 0.0021 |
+
+Paired by seed against the control at 2 h, before any run diverged,
+1-ply is behind by 0.0000 to 0.0004 and 2-ply by 0.0000 to 0.0009 (the
+mean of two seeds, +/- 0.0001 to 0.0002); their takes are within noise of the control's on
+all four cube benchmarks. The tables by decision kind are in the
+experiment doc.
+
 ## Against gnubg and PureTD
 
 Every benchmark has gnubg 1.07 at 0, 1
