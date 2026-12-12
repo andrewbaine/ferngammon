@@ -445,8 +445,8 @@ What they say:
   worth a half to a third of independent ones, so lockstep games are the
   right way to batch. Under the cube the effect is near 1.5 for cube0.
 
-**At batch 1024 on the GPU: is Bellman needed? Is sextet?** (fg-v6e,
-step 1, 2026-12-09.) `noise 200000`, seed 11, on the best net of each
+**At batch 1024 on the GPU: is Bellman needed? Is sextet?** (Measured
+2026-12-09.) `noise 200000`, seed 11, on the best net of each
 rules, all trained by the GPU recipe (adam, batch 1024, sextet), so late
 in a run. Noise scale `tr Σ / |G|²` of the whole net:
 
@@ -483,7 +483,7 @@ Bellman**, the choice resting on sextet's GPU plies/s, which is the
 first thing to measure (`bench` with `set backup sextet`, `gpu learn`,
 on an L4).
 
-Measured (fg-mo6, README's "The GPU", 2026-12-09): under `gpu learn`
+Measured (README's "The GPU", 2026-12-09): under `gpu learn`
 sextet runs 3.2 to 3.7 times Bellman's plies a second (3.5 at
 512,512,512, 3.2 at 512,512,256,256), which puts sextet at 0.6 to 1.0
 of Bellman's time to the same loss: level, or a little ahead, so the
@@ -492,8 +492,8 @@ GPU recipe's sextet stays. Bellman itself measured 14,500 plies/s at
 9.2, and sampled is 1.8 to 3.8 times slower than Bellman late in a run
 rather than 3 to 6: still behind, and further behind sextet. Early in a run, when the noise scale is 16 to 500 (the table
 above), sampled at 1024 is already past its critical batch and is the
-cheapest. This is the model's answer, not an experiment's; step 2 of
-fg-v6e, paired arms at equal hours, would check it.
+cheapest. This is the model's answer, not an experiment's;
+paired arms at equal hours would check it.
 
 ### Phase 1: lockstep engine (CPU, reference)
 

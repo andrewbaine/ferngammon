@@ -46,6 +46,13 @@ TODOs or TODO comments in the code.
   record.
 - Work you find that is not your bead's becomes a new bead, linked with
   `bd dep add` if it bears on yours, not more commits on your branch.
+- The project's files never cite beads: not README.md, `docs/`, code
+  comments or `fern`'s HELP. A bead id means nothing to a reader
+  without the tracker. Cite what it stands for instead: the commit, the
+  job file, the experiment doc, the date or the measurement itself, and
+  open work as its question in words. Run paths under `../runs` that
+  carry a bead id are cited as they are; never rename a run. Commit
+  messages and the bd examples here (`fg-xxx`) are not project files.
 
 ### Who you are to bd
 
@@ -321,7 +328,8 @@ written and acted on.
 
 Chain child beads with `bd dep add <step> <prerequisite>`. Each step lands
 its findings before closing. The working document may link open beads;
-remove the links as work finishes. A finished report contains no bead ids.
+remove the links as work finishes. A finished report contains no bead
+ids.
 
 - **Design:** land `jobs/sky/<name>.sh`, its `jobs/runs.tsv` rows and the
   experiment design.

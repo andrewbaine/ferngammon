@@ -160,7 +160,7 @@ As a check of the plumbing, PureTD's 4-layer cubeful net scores +0.067
 its prob5 net +0.058 (se 0.009) cubeless; PureTD reports +0.097 and
 +0.049, by a luck-adjusted estimator over 400,000 games. With that
 estimator here (`set match reference`, each net its own reference;
-fern as fg-7xk.3 left it, seed 21, 4,000 games), the cubeful net
+fern at 2b19e7f, seed 21, 4,000 games), the cubeful net
 scores +0.0996 (se 0.0045) jacoby, raw +0.131 (se 0.046), and prob5
 +0.0510 (se 0.0018) cubeless, raw +0.049 (se 0.020): both within 1.3
 errors of PureTD's, and each error a tenth of the raw one, worth 100
@@ -371,9 +371,9 @@ last:
   grades its own net and line up to 0.0005 high;
 - fern's older benchmarks, from other lines of training;
 - other engines' benchmarks: positions from PureTD's self-play rolled
-  out by PureTD's 4-layer net of the rules (fg-7xk.5), and from gnubg's
-  rolled out by gnubg (fg-7xk.2). These lean away from fern, so a lead
-  there is a lead.
+  out by PureTD's 4-layer net of the rules (`jobs/sky/puretd-bench.sh`),
+  and, once they are made, from gnubg's rolled out by gnubg. These lean
+  away from fern, so a lead there is a lead.
 
 The error is known in advance. A net's loss on a benchmark of about
 2,000 decisions has a standard error of 0.0002 to 0.0010; two nets
@@ -601,7 +601,7 @@ are refused with the reason; their checkpoint values, 0 and 1, are never
 reused.
 
 PureTD's `perspective196` carries the same information as tesauro and no
-more (fg-1p1.7). Its bars and borne-off counts are the same up to sign,
+more. Its bars and borne-off counts are the same up to sign,
 and fern's 5 cube inputs cover its 3 and its cube-action bit. The one
 difference is each point's count: PureTD's is a thermometer, n >= 1, n >= 2,
 n >= 3, (n - 3) / 2, so a stack of 4 or more shares the inputs of a
@@ -716,7 +716,7 @@ Measured on a g6.4xlarge (an NVIDIA L4 and 16 vCPUs), 512,512,256,256,
 | sextet  | 2,800 to 4,500 | 6,100  | —           |
 | bellman | 1,300 to 1,600 | 5,200  | 23,300      |
 
-Measured again on 2026-12-09 (fg-mo6, `tools/sky/gpu-learn-rate.yaml`,
+Measured again on 2026-12-09 on an L4 (`tools/sky/gpu-learn-rate.yaml`,
 main 18aa1e4), `gpu learn` only, the same settings, by shape, with the
 cube on and off:
 

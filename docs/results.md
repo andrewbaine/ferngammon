@@ -234,7 +234,7 @@ decided at 1-ply, and `score` refuses them.
 
 ### PureTD's benchmarks
 
-PureTD's benchmarks (fg-7xk.5, `jobs/sky/puretd-bench.sh`) are the
+PureTD's benchmarks (`jobs/sky/puretd-bench.sh`) are the
 first not of fern's making: for each rules, 2,000 hard decisions from
 the self-play of PureTD's main net of each rules, its 512,512,256,256
 (`cubeful-4l` for jacoby and cubeful, `prob5-4l` for cubeless,
@@ -269,7 +269,7 @@ so the benchmark favours it, as fern's favour fern. On PureTD's own
 ground, fern's 512,512,256 is level with PureTD's net of that shape
 (paired, PureTD 3L less fern -0.0001 ± 0.0003) and ahead of gnubg 0 and
 1-ply. On fern's benchmarks
-the same deep256 net trails PureTD 3L by 0.0004-0.0009 (fg-3vc.2), so
+the same deep256 net trails PureTD 3L by 0.0004-0.0009, so
 neither benchmark makes the comparison come out differently.
 
 `puretd-cubeful` (cubeful-4l with jacoby off, fern's training rules; 73
@@ -295,7 +295,7 @@ roughly that much, so the two are level within about 0.001 either way. deep256 a
 ± 0.0002), and the third layer is worth 0.0006-0.0007 over the 512,512
 start, as on fern's benchmarks.
 
-fern's takes (fg-1p1.8, 2026-12-10). On every take record of
+fern's takes (2026-12-10). On every take record of
 `puretd-cubeful`, `bench-money` and `bench-mc0`, each net's 0-ply
 double-take equity was put beside the rollout's (fern's deep256 512,512,256
 of the rules, both seeds; PureTD `cubeful-3l-27a728cf` and `cubeful-4l`;
@@ -664,7 +664,7 @@ or fern's (+/- 0.0004 to 0.0008), and the takes are fern's worst decisions on
 `bench-money` and `bench-mc0`: 0.0146 and 0.0052 a take against
 PureTD's 0.0039 and 0.0008, on 66 and 87 takes (`s2`), -0.0108 +/- 0.0064 and
 -0.0043 +/- 0.0023. Whether fern can beat PureTD's 3-layer net at money
-is fg-3vc.2.
+is still open.
 
 At 0-ply, PureTD's 4-layer nets are fern's 512,512 best's equal or
 better on every benchmark, though every one was made by a fern net.
@@ -714,7 +714,7 @@ footing is +0.0007 to +0.0023, behind on every benchmark; gnubg 1-ply
 -0.0012 to -0.0001, a little ahead on most; and gnubg 2-ply -0.0033 to
 -0.0011, ahead on all. The other lean, that the candidates and the
 rollout are a fern net's, is not measured: that needs benchmarks of
-each engine's own (fg-7xk).
+each engine's own.
 
 ### In play
 
@@ -754,14 +754,14 @@ the benchmarks have it. At dmp fern now beats PureTD's 4-layer net,
 said; cubeless it trails it by 0.008 to 0.014 and PureTD's 3-layer by
 0.006; under money it trails the 4-layer by 0.026 and the 3-layer by
 0.011, raw level with the 3-layer but adjusted 6 errors behind it, the
-checker-play gap fg-3vc.2 is about. The same parents deepened to
+checker-play gap the benchmarks show. The same parents deepened to
 512,512,512 instead (`jobs/sky/deep3r.sh`) play level with these nets
 head to head (+0.0003 to +0.0008 a game adjusted, +/- 0.0008 to 0.0018)
 and differ from every row above against gnubg and PureTD by less than
 two errors of the difference: 0.5 or less against PureTD, 1.3 for dmp
 and 1.7 for cubeless against gnubg (+0.0388 against +0.0369, and
 +0.0361 against +0.0334). The raw figures of the 512,512
-bests are fg-fz0's (fern 8344ac9); the adjusted ones were played with
+bests are from fern 8344ac9's matches; the adjusted ones were played with
 the deep256 nets'. All earlier matches, at 40,000 games raw:
 
 | rules | fern's net | vs gnubg 0-ply | vs PureTD 4-layer |
@@ -782,7 +782,7 @@ about half the gap to PureTD's 4-layer net and puts fern ahead of its
 their start in play, as on the benchmarks (`jobs/sky/deep3.sh`).
 
 Where PureTD's lead over the 512,512 nets came from shows in how the
-games ended (`match`'s breakdown, fg-fz0's games). Cubeless, it is gammons: each side wins about
+games ended (`match`'s breakdown, the 8344ac9 matches). Cubeless, it is gammons: each side wins about
 14,400 single games, but PureTD wins 5,500 gammons to fern's 5,105,
 -0.020 of the -0.025. Under money, gammons (-0.029) and singles (-0.025)
 both trail, -0.048 of it from games where the cube was turned and only
@@ -809,7 +809,7 @@ PureTD `prob5-4l`'s (rms 0.027 to 0.031, mean +0.005 to +0.004), and
 against 200 games played out from each it is as close at every share of
 gammons; PureTD's five probabilities are also on the mark, within 0.001
 of the frequencies played out. So the cubeless gap is in which plays the
-values pick, not in their level (fg-f61).
+values pick, not in their level.
 
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
 `cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
