@@ -884,9 +884,24 @@ few large misplays do not decide it:
   at 28.2M games to 68.4M, the capped gap went from -0.0010 to -0.0002
   overall and from -0.0015 to -0.0005 behind with checkers back, which
   stood at -0.0006 from 51M games on, through the annealed tail.
+- Its targets are no noisier, but its gradient is. In `s2`'s own 0-ply
+  self-play (3 seeds of 500,000 trained positions, as `noise` measures),
+  behind with checkers back is 15% of them. Its TD error (rms 0.021),
+  dice spread of the target (sextet 0.051, sampled 0.240) and the ratio
+  of sextet's gradient noise to Bellman's (5.7) match other contact's
+  (0.021; 0.053, 0.225; 6.2). Its mean gradient is the largest of any
+  class, |G|^2 2.8 times other contact's, and other contact pushes
+  slightly against it. Along it, on seeds held out, the critical batch is
+  9,500 by Bellman, 68,600 by sextet and 1.2M sampled. At batch 1024,
+  sextet needs 6.6 times Bellman's plies along it, against 3.0 along the
+  mean gradient of all positions. At the GPU's 3.2 to 3.7 times
+  sextet's plies a second, Bellman should move this class 1.8 to 2.1
+  times as fast at equal hours while level overall. This is the
+  critical-batch model's answer for sgd, not an experiment's.
 
 The per-decision details, the class split and the self-play counts are
-in `../runs/money-gap/` (its `README`).
+in `../runs/money-gap/` (its `README`), and the noise by class in
+`../runs/money-noise/`.
 
 At 0-ply, PureTD's 4-layer nets are fern's 512,512 best's equal or
 better on every benchmark, though every one was made by a fern net.
