@@ -260,6 +260,7 @@ are in `../runs/puretd-bench/<rules>/`, made and scored by
 | PureTD `cubeful-3l-27a728cf` | 0.0027 | 0.0028 | 0.0022 | 0.0012 |
 | fern `deep256/jac-zijkoi-tgxspds2-d998-x-s1/run/68400000.net` (512,512,256) | 0.0028 | | | |
 | fern its twin, s2 | 0.0029 | | | |
+| PureTD `cubeful-3l` (799f8c75), TD alone | 0.0030 | 0.0033 | 0.0015 | 0.0005 |
 | fern `gpurules/mgadam-s2/run/26640000.net` (512,512), their parent | 0.0035 | 0.0037 | 0.0031 | 0.0001 |
 | gnubg 1-ply | 0.0042 | 0.0034 | 0.0120 | 0.0014 |
 | gnubg 0-ply | 0.0060 | 0.0053 | 0.0137 | 0.0023 |
@@ -665,6 +666,40 @@ or fern's (+/- 0.0004 to 0.0008), and the takes are fern's worst decisions on
 PureTD's 0.0039 and 0.0008, on 66 and 87 takes (`s2`), -0.0108 +/- 0.0064 and
 -0.0043 +/- 0.0023. Whether fern can beat PureTD's 3-layer net at money
 is still open.
+
+PureTD's stronger 3-layer money net was not made by TD alone, and fern
+already beats the one that was. `small_models/cubeful_money_512_512_256`
+(27a728cf) started from `cubeful_money_512_512_256` (799f8c75, export
+`cubeful-3l.bin`), PureTD's TD-only net of that shape: sampled TD, then
+exact-Bellman (`--oneply`) legs. It was distilled for 150 minutes from an
+unpublished 6-layer money net, then trained on by two Bellman TD legs of
+12M and 30M episodes at low rates. PureTD published no checkpoint between
+the distillation and the TD legs, so the two cannot be told apart; for
+its 512,512 money net, the TD legs after distillation gained +1.0
+[-1.7, +3.7] mEq a game. Paired at 0-ply, 799f8c75 less 27a728cf, all
+decisions (moves where neither missed):
+
+| benchmark | 799f8c75 less 27a728cf | 799f8c75 less fern `s1` / `s2` |
+| --------- | ---------------------- | ------------------------------ |
+| `puretd-jacoby` | +0.0004 +/- 0.0002 (+0.0004) | +0.0002 / +0.0001 (+/- 0.0003) |
+| `bench-mgadam` | +0.0009 +/- 0.0003 (+0.0009) | +0.0003 / +0.0005 (+/- 0.0003) |
+| `bench-money` | +0.0007 +/- 0.0004 (+0.0008) | -0.0001 / -0.0003 (+/- 0.0005) |
+| `bench-mc0` | +0.0010 +/- 0.0004 (+0.0008) | +0.0011 / +0.0008 (+/- 0.0004) |
+
+In play (`match`, jacoby, seed 21, 10,000 games, luck by PureTD's
+4-layer net, `../runs/distil-fg-1p1.13/`), 27a728cf beats 799f8c75 by
++0.0212 +/- 0.0019 a game adjusted (raw +0.057 +/- 0.023), and fern's
+`deep256/jac-zijkoi-tgxspds2-d998-x-s2` beats 799f8c75 by +0.0093 +/-
+0.0019 (raw +0.008 +/- 0.025). With fern's -0.0106 against 27a728cf
+above, the three agree: fern stands a little under halfway from
+PureTD's TD-only net to its distilled one. fern's TD-only 512,512,256
+is level with or ahead of PureTD's TD-only one on every money benchmark
+and ahead of it in play. All of 27a728cf's lead over fern, 0.0003 to
+0.0010 a decision and 0.011 a game, is no more than what distillation
+and its TD legs bought, 0.0004 to 0.0010 and 0.021. 799f8c75 is the
+fair target for 0-ply TD without distillation, and fern has passed it;
+27a728cf is the target only if TD alone at this shape can match a
+distilled net, which nothing here shows.
 
 At 0-ply, PureTD's 4-layer nets are fern's 512,512 best's equal or
 better on every benchmark, though every one was made by a fern net.
