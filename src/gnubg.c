@@ -47,6 +47,9 @@ struct GnubgPlayer {
     size_t have;
 };
 
+/* Records the first error only. Formats quoting a reply bound it with
+   %.160s: a reply can be a whole line, longer than error, and the start
+   of it says enough. */
 static void set_error(GnubgPlayer *p, const char *fmt, const char *what) {
     if (p->error[0] == '\0')
         snprintf(p->error, sizeof p->error, fmt, what);
@@ -346,7 +349,7 @@ static int gnubg_move(const Game *g, const Expansion *e, int roll,
             if (memcmp(back.checkers, after, sizeof after) == 0)
                 return i;
         }
-    set_error(p, "gnubg answered a move with \"%s\", which is not a legal "
+    set_error(p, "gnubg answered a move with \"%.160s\", which is not a legal "
               "play", reply);
     return 0;
 }
@@ -360,7 +363,7 @@ static bool gnubg_offer(const Game *g, void *ctx) {
     if (strcmp(reply, "double") == 0)
         return true;
     if (strcmp(reply, "roll") != 0)
-        set_error(p, "gnubg answered a cube decision with \"%s\"", reply);
+        set_error(p, "gnubg answered a cube decision with \"%.160s\"", reply);
     return false;
 }
 
@@ -373,7 +376,7 @@ static bool gnubg_take(const Game *g, void *ctx) {
     if (strcmp(reply, "drop") == 0)
         return false;
     if (strcmp(reply, "take") != 0)
-        set_error(p, "gnubg answered a double with \"%s\"", reply);
+        set_error(p, "gnubg answered a double with \"%.160s\"", reply);
     return true;
 }
 
