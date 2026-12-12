@@ -19,6 +19,7 @@ says how each is taken and when a difference is real.
     make test       # tests, including a scripted training job
     make asan       # tests under ASan and UBSan
     make tsan       # tests under TSan
+    make gcc        # build and unit tests under gcc 13, in docker
 
 `fern` reads commands, one per line, from stdin. At a terminal it gives a
 prompt with line editing, if libedit was found at build time (macOS has it;
@@ -473,6 +474,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/session.c`   | `test-session`: runs a signal test in a session of its own |
 | `test/bearoff_probe.c` | `bearoff-probe`: a bearoff database in use; not a test |
 | `tools/fingerprint.c` | A build's identity: hash of compiler, flags and sources |
+| `tools/gcc.sh`     | `make gcc`: the tree built and tested under gcc 13 in docker |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
 | [`docs/experiments/`](docs/experiments/README.md) | Experiment records, template and worked example |
@@ -1176,14 +1178,17 @@ takes about two and a half minutes on an idle 8-core laptop (i9-9880H),
 most of it in `build/test` and `smoke.sh`, and much longer on a loaded
 machine. `make asan` takes about 15 minutes and `make tsan` about 37.
 
-macOS's allocator hands out better-aligned blocks than glibc's, so an
-under-aligned heap `GameState` (malloc promises 16 bytes, it needs 32)
-passes on the Mac and faults on Linux under gcc 13, which uses aligned
-stores. After changing an allocation, build a clean export under gcc 13
-with the alignment sanitizer:
+The Mac builds with clang, and some faults and warnings show only under
+gcc on Linux. gcc 13 warns of a `snprintf` that may truncate where clang
+does not. And macOS's allocator hands out better-aligned blocks than
+glibc's, so an under-aligned heap `GameState` (malloc promises 16 bytes,
+it needs 32) passes on the Mac and faults on Linux under gcc 13, which
+uses aligned stores. `make gcc` (`tools/gcc.sh`) copies the tree as it
+stands into docker's `gcc:13`, builds `fern` and the tests from clean
+with warnings as errors, and runs `build/test` and the successor goldens.
+It takes about five minutes, most of it `build/test`, which runs slower
+in docker than on the Mac. After changing an allocation, add the
+alignment sanitizer, which stops at the first misaligned access whether
+or not it faults; it takes about 20 minutes:
 
-    git archive HEAD | (mkdir -p /tmp/fg && tar -x -C /tmp/fg)
-    docker run --rm -v /tmp/fg:/src -w /src gcc:13 make CCACHE= \
-        CFLAGS='-std=c11 -O2 -g -march=native -pthread -Wall -Wextra \
-        -fsanitize=alignment -fno-sanitize-recover=alignment' build/test
-    docker run --rm -v /tmp/fg:/src -w /src gcc:13 ./build/test
+    GCC_ALIGN=1 make gcc
