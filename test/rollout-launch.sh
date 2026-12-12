@@ -15,15 +15,15 @@ cat > "$tmp/bin/aws" <<'X'
 #!/bin/sh
 # aws s3 cp <from> <to> and aws s3 ls <prefix>, on $S3 for s3://.
 set -eu
-local() { case $1 in s3://*) echo "$S3/${1#s3://}" ;; *) echo "$1" ;; esac; }
+s3_path() { case $1 in s3://*) echo "$S3/${1#s3://}" ;; *) echo "$1" ;; esac; }
 case $2 in
 cp)
-    from=$(local "$3") to=$(local "$4")
+    from=$(s3_path "$3") to=$(s3_path "$4")
     [ "$from" = - ] || [ -f "$from" ] || exit 1
     mkdir -p "$(dirname "$to")"
     if [ "$from" = - ]; then cat > "$to"; else cp "$from" "$to"; fi ;;
 ls)
-    d=$(local "$3")
+    d=$(s3_path "$3")
     [ -d "$d" ] || exit 1
     ls "$d" | sed 's/^/2026-12-10 00:00:00 1 /' ;;
 esac
