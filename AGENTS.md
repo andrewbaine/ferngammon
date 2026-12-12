@@ -351,13 +351,17 @@ ids.
 ## Build and test
 
     make            # build/fern
-    make test       # build/test, the speedy goldens, test/smoke.sh
+    make test       # build/test, the speedy goldens, the test/*.sh scripts
     make asan       # tests under ASan + UBSan
     make tsan       # tests under TSan
     make clean
 
-`make test` takes about 100 s: `build/test` about 30 s and `test/smoke.sh`
-about 70 s, most of it in the smoke test's one cubeful training job.
+`make test` runs `build/test`, the speedy goldens, and `test/smoke.sh`,
+`signals.sh`, `pbt-signals.sh`, `fingerprint.sh`, `names.sh`,
+`rollout-launch.sh` and `sky-api.sh`. It takes about 2.5 min on an idle
+i9-9880H laptop, most of it in `build/test` and `test/smoke.sh`, and
+several times that on a loaded machine. `make asan` takes about 15 min
+and `make tsan` about 37 min: give the shell timeouts to match.
 README.md ("Building") explains the build: objects, flags, ccache.
 
 - Run `make test` after every change. Also run `make asan` after changes to

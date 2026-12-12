@@ -47,8 +47,13 @@ prints a line per checkpoint and writes `<games>.net` and `latest.net`.
 `resume <dir>` continues a run from nothing but its directory: the settings
 come from `config.json` (threads excepted, since that belongs to the machine)
 and the weights from `latest.net`. The JSON must be complete and have no
-duplicate or unknown keys; the checkpoint's rules, encoding, widths and
-activations must match it. A failed resume leaves the live net and settings
+duplicate or unknown keys. Its keys are `version` and the names of the
+training settings, as `set` takes them (`cube use`, `hidden`, `alpha`,
+`schedule end`, `train ply` and the rest), with what the run records
+beside them: `from` and `from games` for a run started from loaded
+weights, `start` for a schedule's first game, and `bearoff` and `bearoff
+hash` for the database it trains with, from `load bearoff`. The
+checkpoint's rules, encoding, widths and activations must match it. A failed resume leaves the live net and settings
 unchanged. To extend a finished run, raise `episodes` in `config.json` and
 resume. SIGINT or SIGTERM makes training checkpoint after its current ply
 and stop. Match and sampling jobs cancel between plies, discarding incomplete
@@ -1164,7 +1169,12 @@ moves must read back, with `play_parse`, as the play that reaches its board.
 The tesauro encoding is checked by hand on the points, bars and borne-off
 counts, and its sparse form against its dense one on random boards.
 
-`make test` takes about 100 seconds.
+`make test` runs `build/test`, the speedy goldens (`build/test-successors`)
+and the scripts in `test/`: `smoke.sh`, `signals.sh`, `pbt-signals.sh`,
+`fingerprint.sh`, `names.sh`, `rollout-launch.sh` and `sky-api.sh`. It
+takes about two and a half minutes on an idle 8-core laptop (i9-9880H),
+most of it in `build/test` and `smoke.sh`, and much longer on a loaded
+machine. `make asan` takes about 15 minutes and `make tsan` about 37.
 
 macOS's allocator hands out better-aligned blocks than glibc's, so an
 under-aligned heap `GameState` (malloc promises 16 bytes, it needs 32)
