@@ -143,6 +143,11 @@ void lockstep_set_rates(Lockstep *l, const NetRates *rates);
  *      its play is the candidate of highest -En, whose Hn and Hn(^) the
  *      slot keeps for its next turn. The backup setting is not used.
  *
+ * At n = 2 both updates are toward the mean of the 2-ply target and the
+ * 1-ply one the search makes on its way, E1 or H1: H2 alone keeps an
+ * error common to every value, which then grows unchecked. The decisions
+ * are still made at 2-ply.
+ *
  * A run may change its ply between a save and a load. */
 void lockstep_set_ply(Lockstep *l, int ply, int candidates, double delta);
 

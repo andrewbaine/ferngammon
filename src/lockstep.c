@@ -37,9 +37,12 @@ typedef struct {
     /* At train ply n >= 1, hold and owned are Hn and Hn(^) of the slot's
      * position, carried from the search that chose the move to it, and
      * carried is that n, or 0 if they are not: after an opening, or at
-     * ply 0. next_hold and next_owned are next's, for the next turn. */
+     * ply 0. next_hold and next_owned are next's, for the next turn.
+     * hold1, owned1 and next_hold1, next_owned1 are the same at 1-ply,
+     * which train ply 2 trains toward as well (lockstep.h). */
     int carried, next_depth;
     float next_hold, next_owned;
+    float hold1, owned1, next_hold1, next_owned1;
     bool taken;          /* this step's cube was doubled and taken */
     int cand_at, ncand;  /* its candidates in the step's search */
     int own_at;          /* its own position there, or -1 */
@@ -437,6 +440,8 @@ static void cube_search(Lockstep *l) {
             Slot *s = &l->slots[owner[k]];
             s->hold = res[k].hold;
             s->owned = res[k].owned;
+            s->hold1 = res[k].hold1;
+            s->owned1 = res[k].owned1;
             s->carried = l->ply;
         }
     }
@@ -573,13 +578,33 @@ static int by_value(const void *a, const void *b) {
     return (x->index > y->index) - (x->index < y->index);
 }
 
+/* What the update is trained toward at train ply n >= 1, from the n-ply
+ * backup and the 1-ply one of the same position: the n-ply one at 1, and
+ * their mean at 2. Training toward H2 alone would leave an error common to
+ * every value where it is: H2 is the net's value two negations on, so a
+ * constant c added to every value adds c to H2 as well, and no update
+ * sees it. H1 is one negation on and takes c away, so the mean holds none
+ * of it, and training toward it pulls c back as a plain regression would
+ * (docs/train-ply.md, "Which backup"). */
+static float backup_of(const Lockstep *l, float deep, float once) {
+    return l->ply >= 2 ? (deep + once) / 2 : deep;
+}
+
+/* The backup carried to this turn: of the position, or of it with the
+ * cube turned if the cube was. */
+static float trained_backup(const Lockstep *l, const Slot *s) {
+    return s->taken ? backup_of(l, s->owned, s->owned1)
+                    : backup_of(l, s->hold, s->hold1);
+}
+
 /* 4 at train ply n >= 1: each slot's thrown roll ranked by 0-ply, its
  * candidates kept by the play filter, and every slot's candidates searched
  * together. Each plays the candidate of highest -En, the first of any that
  * tie, as search_best does, and keeps its Hn and Hn(^) for its next turn.
  * The chosen play is searched even when it is the only candidate, so that
  * they exist. The ply's target is the backup carried to this turn: Hn of
- * the position, or Hn(^) if the cube was turned. */
+ * the position, or Hn(^) if the cube was turned, each with H1 at ply 2
+ * (backup_of). */
 static void ply_search(Lockstep *l) {
     Trainer *t = l->t;
     GameState *states = l->states.p;
@@ -595,7 +620,7 @@ static void ply_search(Lockstep *l) {
         Slot *s = &l->slots[i];
         if (!s->plays)
             continue;
-        s->target = s->taken ? s->owned : s->hold;
+        s->target = trained_backup(l, s);
         /* Not carried only where the ply changed in a step a resume
          * went on with: then the position the cube left is searched for
          * its target too. */
@@ -637,7 +662,8 @@ static void ply_search(Lockstep *l) {
         if (!s->plays)
             continue;
         if (s->own_at >= 0)
-            s->target = res[s->own_at].hold;
+            s->target = backup_of(l, res[s->own_at].hold,
+                                  res[s->own_at].hold1);
         int best = s->cand_at;
         for (int k = s->cand_at + 1; k < s->cand_at + s->ncand; k++)
             if (-res[k].value > -res[best].value)
@@ -645,6 +671,8 @@ static void ply_search(Lockstep *l) {
         s->next = roots[best];
         s->next_hold = res[best].hold;
         s->next_owned = res[best].owned;
+        s->next_hold1 = res[best].hold1;
+        s->next_owned1 = res[best].owned1;
         s->next_depth = l->ply;
     }
 }
@@ -671,6 +699,11 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
                 continue;
             float target;
             CubeAction action = cube_action(s->hold, 2 * s->owned, &target);
+            if (l->ply >= 2) {
+                float once;
+                cube_action(s->hold1, 2 * s->owned1, &once);
+                target = backup_of(l, target, once);
+            }
             trainer_check_finite(t, update(l, &s->g.state,
                                            trained_target(t, target),
                                            false));
@@ -710,6 +743,8 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
         if (l->ply > 0) {
             s->hold = s->next_hold;
             s->owned = s->next_owned;
+            s->hold1 = s->next_hold1;
+            s->owned1 = s->next_owned1;
         }
         s->carried = s->next_depth;
         if (points > 0) {
@@ -744,6 +779,12 @@ typedef struct {
 } StateHeader;
 
 static const char STATE_MAGIC[8] = {
+    'f', 'e', 'r', 'n', 'l', 's', 't', '2'};
+
+/* The first version, before the 1-ply backups were kept. It loads, with
+ * them taken from the n-ply ones, which is exact at ply 0 and 1; a slot
+ * that carried them from ply 2 is searched again. */
+static const char STATE_MAGIC_1[8] = {
     'f', 'e', 'r', 'n', 'l', 's', 't', '1'};
 
 /* What a slot keeps between the phases of a step, as explicit fields, so
@@ -757,9 +798,14 @@ typedef struct {
     uint8_t plays, taken, carried, next_depth;
     float next_hold, next_owned;
     uint8_t reserved[8];
+    /* Not in the first version, whose slots end here. */
+    float hold1, owned1, next_hold1, next_owned1;
+    uint8_t reserved2[16];
 } SlotState;
 
-_Static_assert(sizeof(SlotState) == 128, "SlotState has no padding");
+enum { SLOT_STATE_1 = 128 }; /* a slot's size in the first version */
+
+_Static_assert(sizeof(SlotState) == 160, "SlotState has no padding");
 _Static_assert(sizeof(StateHeader) == 72, "StateHeader has no padding");
 
 static int moments_of(const Trainer *t) {
@@ -826,6 +872,10 @@ bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
         ss.next_depth = (uint8_t)s->next_depth;
         ss.next_hold = s->next_hold;
         ss.next_owned = s->next_owned;
+        ss.hold1 = s->hold1;
+        ss.owned1 = s->owned1;
+        ss.next_hold1 = s->next_hold1;
+        ss.next_owned1 = s->next_owned1;
         ok = fwrite(&ss, sizeof ss, 1, f) == 1;
     }
     if (ok && moments >= 1)
@@ -852,8 +902,12 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
     }
     StateHeader h;
     const char *bad = NULL;
-    if (fread(&h, sizeof h, 1, f) != 1 ||
-        memcmp(h.magic, STATE_MAGIC, sizeof h.magic) != 0)
+    bool first = false;
+    if (fread(&h, sizeof h, 1, f) != 1)
+        bad = "not a training state";
+    else if (memcmp(h.magic, STATE_MAGIC_1, sizeof h.magic) == 0)
+        first = true;
+    else if (memcmp(h.magic, STATE_MAGIC, sizeof h.magic) != 0)
         bad = "not a training state";
     else if (h.net_hash != net_hash)
         bad = "the state of another checkpoint";
@@ -877,9 +931,20 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
     }
     for (int i = 0; bad == NULL && i < l->nslots; i++) {
         SlotState ss;
-        if (fread(&ss, sizeof ss, 1, f) != 1) {
+        memset(&ss, 0, sizeof ss);
+        if (fread(&ss, first ? SLOT_STATE_1 : sizeof ss, 1, f) != 1) {
             bad = "truncated";
             break;
+        }
+        if (first) {
+            ss.hold1 = ss.hold;
+            ss.owned1 = ss.owned;
+            ss.next_hold1 = ss.next_hold;
+            ss.next_owned1 = ss.next_owned;
+            if (ss.carried >= 2)
+                ss.carried = 0;
+            if (ss.next_depth >= 2)
+                ss.next_depth = 0;
         }
         Slot *s = &slots[i];
         s->g = (Game){.rules = l->rules,
@@ -900,6 +965,10 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
         s->next_depth = ss.next_depth;
         s->next_hold = ss.next_hold;
         s->next_owned = ss.next_owned;
+        s->hold1 = ss.hold1;
+        s->owned1 = ss.owned1;
+        s->next_hold1 = ss.next_hold1;
+        s->next_owned1 = ss.next_owned1;
         if (ss.carried > LOOKAHEAD_MAX_PLY ||
             ss.next_depth > LOOKAHEAD_MAX_PLY)
             bad = "damaged";

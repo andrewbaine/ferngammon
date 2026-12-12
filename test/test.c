@@ -1739,23 +1739,32 @@ static bool ply_turn(PlyCheck *k, Game *g, Rng *rng) {
     bool over = false;
     if (!state_is_opening(&at)) {
         float target;
+        /* At ply 2 each target is the mean of the 2-ply and 1-ply ones. */
+        bool mix = k->ply >= 2;
         if (rules_has_cube(rules) && at.can_double) {
-            float nd, dt, v;
+            float nd, dt, v, nd1 = 0, dt1 = 0, v1;
             search_cube(k->s, &at, k->ply, &nd, &dt);
             CubeAction a = cube_action(nd, dt, &v);
+            if (mix) {
+                search_cube(k->s, &at, 1, &nd1, &dt1);
+                cube_action(nd1, dt1, &v1);
+                v = (v + v1) / 2;
+            }
             td[want++] = v - net_value(k->n, &at);
             over = a == CUBE_DROPPED;
             k->dropped += over;
             k->taken += a == CUBE_TAKEN;
             if (a == CUBE_TAKEN) {
                 at = state_double(&at);
-                target = dt / 2;
+                target = mix ? (dt / 2 + dt1 / 2) / 2 : dt / 2;
             } else {
                 at.can_double = false;
-                target = nd;
+                target = mix ? (nd + nd1) / 2 : nd;
             }
         } else {
             target = search_hold(k->s, &at, k->ply);
+            if (mix)
+                target = (target + search_hold(k->s, &at, 1)) / 2;
         }
         if (!over)
             td[want++] = target - net_value(k->n, &at);
@@ -1798,7 +1807,8 @@ static bool ply_turn(PlyCheck *k, Game *g, Rng *rng) {
  * search_cube at n, the move by search_best over search_filter's
  * candidates of search_rank. With the rates at 0 the net stays put, so
  * each update's delta is exactly its target less V(s): the cube's En, and
- * the ply's Hn of the position the cube left. From the start, then in
+ * the ply's Hn of the position the cube left, each meaned with its 1-ply
+ * one at n = 2. From the start, then in
  * races set up by hand and played to their ends, where the cube is turned
  * and dropped and a database covers the last positions. */
 static void test_lockstep_ply(void) {
@@ -1857,6 +1867,28 @@ static void test_lockstep_ply(void) {
     }
 }
 
+/* Writes to the state at from as the first version wrote it: its own
+ * magic, and each of the slots without the 1-ply backups, the last 32 of
+ * its 160 bytes. */
+static bool first_version_state(const char *from, const char *to,
+                                int slots) {
+    enum { HEADER = 72, SLOT = 160, SLOT_1 = 128 };
+    FILE *f = fopen(from, "rb"), *g = fopen(to, "wb");
+    if (f == NULL || g == NULL)
+        return false;
+    unsigned char buf[SLOT];
+    bool ok = fread(buf, HEADER, 1, f) == 1;
+    buf[7] = '1';
+    ok = ok && fwrite(buf, HEADER, 1, g) == 1;
+    for (int i = 0; ok && i < slots; i++)
+        ok = fread(buf, SLOT, 1, f) == 1 && fwrite(buf, SLOT_1, 1, g) == 1;
+    int c;
+    while (ok && (c = fgetc(f)) != EOF)
+        ok = fputc(c, g) != EOF;
+    fclose(f);
+    return fclose(g) == 0 && ok;
+}
+
 /* At train ply 2, the same weights at any thread count, and a run saved
  * and resumed goes on exactly as one not stopped; one resumed at another
  * ply goes on, searching the backups it was not carried. */
@@ -1913,9 +1945,44 @@ static void test_lockstep_ply_resume(void) {
         trainer_free(t);
         net_free(b);
     }
+    /* A state of the first version, without the 1-ply backups, resumes at
+     * ply 1 as the same state of this one does, and at ply 2 runs on. */
+    char old_path[] = "/tmp/fern-test-XXXXXX";
+    fd = mkstemp(old_path);
+    CHECK(fd >= 0);
+    close(fd);
+    CHECK(first_version_state(state_path, old_path, 3));
+    Net *one = NULL;
+    for (int v = 0; v < 3; v++) {
+        uint64_t games, hash;
+        Net *b = net_load_hashed(net_path, &games, &hash);
+        CHECK(b != NULL);
+        Trainer *t = trainer_new(b, 2, &cfg);
+        Lockstep *l = lockstep_new(t, CUBEFUL, 3, 12345);
+        lockstep_set_ply(l, v == 2 ? 2 : 1, 3, 0.1);
+        CHECK(lockstep_load(l, v == 0 ? state_path : old_path, hash, err,
+                            sizeof err));
+        LockstepSave d = {.games = 2, .wanted = 4, .l = l, .t = t};
+        long plies = 0;
+        while (lockstep_step(l, lockstep_save_at, &d, &plies))
+            ;
+        lockstep_sync(l);
+        CHECK(d.games == 4);
+        lockstep_free(l);
+        trainer_free(t);
+        if (v == 0) {
+            one = b;
+        } else {
+            if (v == 1)
+                CHECK(net_equal(one, b));
+            net_free(b);
+        }
+    }
+    net_free(one);
     net_free(a);
     remove(net_path);
     remove(state_path);
+    remove(old_path);
 }
 
 /* The GPU's values against net_values, on every successor of positions
@@ -3872,13 +3939,17 @@ static void test_lookahead(void) {
                     if (rules_points(rules, t) > 0)
                         continue;
                     CHECK(got[i].hold == search_hold(s, t, ply));
+                    CHECK(got[i].hold1 == search_hold(s, t, 1));
                     if (rules_has_cube(rules) && t->can_double) {
-                        float nd, dt;
+                        float nd, dt, nd1, dt1;
                         search_cube(s, t, ply, &nd, &dt);
+                        search_cube(s, t, 1, &nd1, &dt1);
                         CHECK(got[i].hold == nd &&
                               2 * got[i].owned == dt);
+                        CHECK(got[i].hold1 == nd1 &&
+                              2 * got[i].owned1 == dt1);
                     } else {
-                        CHECK(got[i].owned == 0);
+                        CHECK(got[i].owned == 0 && got[i].owned1 == 0);
                     }
                 }
             }

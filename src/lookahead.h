@@ -4,7 +4,8 @@
  *
  * For each root x it gives what search.h's would: En(x), and the backups
  * a turn at x is decided and trained by, Hn(x) and, where the rules have a
- * cube and the player on turn at x may double, Hn(x^). Each is the same
+ * cube and the player on turn at x may double, Hn(x^), and the same at
+ * 1-ply, which a 2-ply search makes on its way. Each is the same
  * to the bit as search_value, search_hold and search_cube's, given an
  * evaluator with net_values' bits: the sums are made in the same order,
  * and every position's value does not depend on its batch. A finished
@@ -30,9 +31,11 @@ typedef void LookaheadEval(void *ctx, const GameState *states, int n,
  * available. Where x ends the game all three are what the rules score it.
  * Where the database covers x they are its exact values: value
  * bearoff_value's, hold and owned bearoff_cube_equities', or with no
- * double available hold the value of x with none. */
+ * double available hold the value of x with none. hold1 and owned1 are
+ * H1(x) and H1(x^), the same as hold and owned at n = 1 and where x is
+ * settled. */
 typedef struct {
-    float value, hold, owned;
+    float value, hold, owned, hold1, owned1;
 } LookaheadResult;
 
 typedef struct Lookahead Lookahead;

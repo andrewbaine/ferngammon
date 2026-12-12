@@ -81,11 +81,13 @@ changes. For n >= 1, a turn at `s`, after its game's opening, does this:
 
 1. **The cube.** If a double is available at `s`, decide it by
    `cube_action(ND, DT)` with `ND = Hn(s)` and `DT = 2 Hn(s^)`. Train
-   `V(s)` toward the value of the action, `En(s)`. A drop ends the game.
+   `V(s)` toward the value of the action, `En(s)` (at n = 2, its mean
+   with `E1(s)`: "Which backup", below). A drop ends the game.
    Otherwise the turn goes on from `s'`, which is `s` held (no double
    available) or `s^`.
 2. **The target.** Train `V(s')` toward `Hn(s')`: `Hn(s)` if held, since
-   holding does not change the successors, or `Hn(s^)` if taken.
+   holding does not change the successors, or `Hn(s^)` if taken; at
+   n = 2, the mean of that and the same at 1-ply.
 3. **The move.** Rank the thrown roll's plays by 0-ply, using fresh
    values. Keep the best, plus up to N - 1 more within delta of it
    (`search_filter`). Play the candidate with the highest `-En(x)`, the
@@ -105,17 +107,31 @@ main): it has no cube, no update and no `Hn`. Its turn only searches its
 candidates and plays. Every later turn was reached by a searched move, so
 every update at n >= 1 uses backups that are already computed.
 
-### Which backup: the lowest variance available
+### Which backup: one that damps a common error
 
-Each update trains toward the best estimate the search has already made,
-never toward a worse one:
+Each update trains toward a backup the search has already made:
 
-- `V(s')` is trained toward `Hn(s')`. The search also computes `H1(s')`
-  on the way to `H2(s')`, and both are free. Both are exact expectations
-  over every roll, so neither has any dice noise. `H2` rests on the net
-  one ply further off, so it carries less of the net's error. There is no
-  reason to train toward `H1` at ply 2.
-- `V(s)`'s cube update is trained toward `En(s)`, from the same backups.
+- At n = 1, `V(s')` is trained toward `H1(s')`.
+- At n = 2, `V(s')` is trained toward `(H1(s') + H2(s')) / 2`. The search
+  computes `H1(s')` on the way to `H2(s')`, so both are free, and both
+  are exact expectations over every roll, with no dice noise.
+- `V(s)`'s cube update is trained toward `En(s)` at n = 1 and
+  `(E1(s) + E2(s)) / 2` at n = 2, from the same backups.
+- The decisions, cube and play, are made at n-ply either way.
+
+`H2` alone, which this spec first chose as resting on the net one ply
+further off, does not work. Say every value the net gives is off by the
+same `c`. `H1` is the opponent's values one ply on, negated, so it is
+off by `-c`; `H2` is two negations on, off by `+c`. Training toward `H1`
+pulls `c` back by about `2 alpha c` an update; training toward `H2`
+leaves it where it is, so only the game's ends, which are exact, hold
+it. In the ply256 experiment every 2-ply run drifted that way, and once
+`c` was well below 0 a play that ends the game looked better than any
+that does not, so the net put off ending its games. Fewer games ended,
+the anchor weakened, and four of eight runs ran away within four hours
+(`docs/experiments/ply256.md`, "Why 2-ply training diverges"). The mean
+is off by 0, so training toward it pulls `c` back as plain regression
+does.
 - Where a bearoff database covers a position, under `bearoff training
   backup` or `stop`, its exact values take the place of the search's, as
   they do in `search.c`. That is the lowest variance of all.
@@ -191,8 +207,8 @@ The lockstep's step at n >= 1: (1) each slot's cube and its update, from
 its carried backups; (2) each slot's `V(s')` update; (3) rank and filter
 each slot's thrown roll, from one batch; (4) the lookahead of every
 slot's candidates; (5) each slot's play, keeping the chosen candidate's
-`Hn(x)` and `Hn(x^)` for its next turn. The slot state, saved by
-`lockstep_save`, gains those two values. Expansion is shared among the
+`Hn(x)` and `Hn(x^)` for its next turn, and `H1(x)` and `H1(x^)`. The
+slot state, saved by `lockstep_save`, gains those values. Expansion is shared among the
 threads by slot, as now. `net_values` gives every position the same bits
 in any batch, so the results do not depend on the thread count. The step
 at ply 0 is not touched. `trainer_ply` stays at ply 0, and the
@@ -232,7 +248,8 @@ evaluations.
 ### As built
 
 - **Where the backups live.** Each slot carries `Hn` and `Hn(^)` of its
-  position, and the depth they were made at. The training state saves
+  position, `H1` and `H1(^)` beside them, and the depth they were made
+  at. The training state saves
   them, so a resumed run goes on to the bit. If they are not carried, as
   after a resume at another ply or a game set up by hand
   (`lockstep_set_game`), the step searches them first. That costs one
@@ -251,11 +268,11 @@ evaluations.
 - `build/test`: at random positions under all four rules, with and
   without a bearoff database, lookahead's `En(x)`, `Hn(x)` and `Hn(x^)`
   equal `search_value`, `search_hold` and `search_cube` to the bit, for
-  n = 1 and 2.
+  n = 1 and 2, and its `H1(x)` and `H1(x^)` theirs at 1.
 - `build/test`: from fixed weights with the rates at 0, a lockstep slot
   at `train ply 2` plays the sampler's game move for move and cube for
-  cube, and each update's target equals `search_hold` or `search_value`
-  of its position.
+  cube, and each update's target equals the mean of `search_hold` or
+  `search_value` of its position at 2 and 1.
 - `build/test`: at `train ply 2`, the same weights at 1, 2 and 5 threads
   and any slot count's games game by game; a saved and loaded lockstep
   goes on to the bit.
@@ -268,8 +285,9 @@ evaluations.
 
 ## Decided
 
-1. Train toward the lowest-variance free backup there is: `Hn` from the
-   deepest level searched, or the database's exact value.
+1. Train toward a free backup that damps an error common to every value:
+   `H1` at n = 1, the mean of `H1` and `H2` at n = 2, or the database's
+   exact value. `H2` alone was tried and drifts.
 2. A ply is one turn. At n >= 1 the whole turn, cube included, is
    decided at n-ply. Interior nodes decide their cubes at the depth they
    have left. Approved; AGENTS.md and the README state the rule.

@@ -69,7 +69,7 @@ struct Lookahead {
     int job_count;
     Buffer done, states, idx, values;
     /* Level 0, the roots' nodes; level 1, their best replies'. */
-    Buffer root_node, l0, held0, map, l1, v1, l1x, l1x_of, held1;
+    Buffer root_node, l0, held0, once0, map, l1, v1, l1x, l1x_of, held1;
 };
 
 Lookahead *lookahead_new(Rules rules, int threads) {
@@ -99,7 +99,7 @@ void lookahead_free(Lookahead *la) {
     }
     free(la->scratch);
     Buffer *bufs[] = {&la->done, &la->states, &la->idx, &la->values,
-                      &la->root_node, &la->l0, &la->held0, &la->map,
+                      &la->root_node, &la->l0, &la->held0, &la->once0, &la->map,
                       &la->l1, &la->v1, &la->l1x, &la->l1x_of, &la->held1};
     for (size_t i = 0; i < sizeof bufs / sizeof bufs[0]; i++)
         free(bufs[i]->p);
@@ -253,22 +253,28 @@ static void leaf_level(Lookahead *la, const Node *nodes, int count,
 
 /* The best play of each roll of each node and half, as level 1's nodes,
  * each distinct one of a half once: map[(2 k + half) * ROLLS + roll] is
- * its index in la->l1. */
+ * its index in la->l1. held is H1 of each node and half, as leaf_level
+ * gives it. */
 static void pick_level(Lookahead *la, const Node *nodes, int count, int *map,
-                       const Bearoff *b, NetPool *pool, LookaheadEval *eval,
-                       void *ctx) {
+                       float *held, const Bearoff *b, NetPool *pool,
+                       LookaheadEval *eval, void *ctx) {
     for (int at = 0; at < count; at += CHUNK) {
         int n = count - at < CHUNK ? count - at : CHUNK;
         chunk(la, nodes + at, n, b, pool, eval, ctx);
         const Expanded *done = la->done.p;
         const GameState *states = la->states.p;
+        const float *values = la->values.p;
         for (int i = 0; i < n; i++) {
             const Expanded *x = &done[i];
             for (int half = 0; half <= nodes[at + i].turned; half++) {
                 int *m = map + (size_t)(2 * (at + i) + half) * ROLLS;
+                const float *v = values + x->states_at +
+                                 (size_t)half * (size_t)x->nstates;
                 int best[ROLLS];
+                float top[ROLLS];
                 for (int roll = 0; roll < ROLLS; roll++) {
                     best[roll] = best_play(la, x, half, roll);
+                    top[roll] = -v[best[roll]];
                     int same = -1;
                     for (int r = 0; r < roll && same < 0; r++)
                         if (best[r] == best[roll])
@@ -284,6 +290,7 @@ static void pick_level(Lookahead *la, const Node *nodes, int count, int *map,
                                        (size_t)best[roll]];
                     nd->turned = false;
                 }
+                held[2 * (at + i) + half] = mean_of_rolls(top);
             }
         }
     }
@@ -319,7 +326,7 @@ void lookahead_run(Lookahead *la, int n, const Bearoff *b, NetPool *pool,
         float value;
         root_node[i] = -1;
         if (settled(la, b, r, &value)) {
-            out[i] = (LookaheadResult){value, value, 0};
+            out[i] = (LookaheadResult){value, value, 0, value, 0};
             if (rules_points(la->rules, r) > 0)
                 continue;
             /* As search_hold and search_cube take them. */
@@ -332,6 +339,8 @@ void lookahead_run(Lookahead *la, int n, const Bearoff *b, NetPool *pool,
                 held.can_double = false;
                 bearoff_value(b, &held, &out[i].hold);
             }
+            out[i].hold1 = out[i].hold;
+            out[i].owned1 = out[i].owned;
             continue;
         }
         root_node[i] = (int)la->l0.n;
@@ -343,13 +352,15 @@ void lookahead_run(Lookahead *la, int n, const Bearoff *b, NetPool *pool,
     const Node *l0 = la->l0.p;
     la->held0.n = 0;
     float *held0 = grow(&la->held0, 2 * (size_t)n0, sizeof(float));
+    float *once0 = held0; /* H1 of each root and half */
 
     if (n == 1) {
         leaf_level(la, l0, n0, held0, b, pool, eval, ctx);
     } else {
-        la->map.n = la->l1.n = 0;
+        la->once0.n = la->map.n = la->l1.n = 0;
+        once0 = grow(&la->once0, 2 * (size_t)n0, sizeof(float));
         int *map = grow(&la->map, 2 * (size_t)n0 * ROLLS, sizeof(int));
-        pick_level(la, l0, n0, map, b, pool, eval, ctx);
+        pick_level(la, l0, n0, map, once0, b, pool, eval, ctx);
 
         /* Level 1: E1 of each best reply. */
         int n1 = (int)la->l1.n;
@@ -397,9 +408,10 @@ void lookahead_run(Lookahead *la, int n, const Bearoff *b, NetPool *pool,
         if (k < 0)
             continue;
         float hold = held0[2 * k];
-        out[i] = (LookaheadResult){hold, hold, 0};
+        out[i] = (LookaheadResult){hold, hold, 0, once0[2 * k], 0};
         if (l0[k].turned) {
             out[i].owned = held0[2 * k + 1];
+            out[i].owned1 = once0[2 * k + 1];
             cube_action(hold, 2 * out[i].owned, &out[i].value);
         }
     }

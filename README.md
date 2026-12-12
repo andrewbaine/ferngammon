@@ -785,11 +785,15 @@ rule is that training at n-ply decides the cube at n-ply.
 
 The search that chooses a play has already made the full backups of the
 position it leads to, `Hn` and, where the opponent may double, `Hn(^)`.
-The next turn decides its cube by them and trains toward them, so its
-target is the lowest-variance backup there is, one ply deeper than
-Bellman's at 2-ply, and evaluates nothing for it. The cube update is
-toward `En`, the ply's toward `Hn` of the position the cube left. Nothing
-off the game's path is trained. The backup setting has nothing to
+The next turn decides its cube by them and trains toward them, and
+evaluates nothing for it. The cube update is toward `En`, the ply's
+toward `Hn` of the position the cube left. At 2-ply each target is the
+mean of the 2-ply backup and the 1-ply one the search made on its way
+(`E1`, `H1`): `H2` alone cannot see an error common to every value,
+which passes through its two negations unchanged, while `H1` takes it
+away, so training toward `H2` alone lets that error wander until the net
+puts off finishing its games and runs away; the mean holds none of it.
+The decisions stay at 2-ply. Nothing off the game's path is trained. The backup setting has nothing to
 estimate, so it must be `bellman`.
 
 Every slot's candidates are searched together, a tree level at a time
@@ -1152,7 +1156,8 @@ and machine, to the bit. A state names its checkpoint by the hash of its
 file, and one that is not of latest.net, or of another optimizer or number
 of slots, is refused. A run from before states were kept resumes as every
 run did then, its dice from the seed and the games and its moments from
-zero, with a warning.
+zero, with a warning. A state from before the 1-ply backups were kept
+(`fernlst1`) loads, searching again any slot that carried 2-ply ones.
 
 ## Testing
 
