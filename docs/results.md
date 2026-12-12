@@ -239,8 +239,8 @@ first not of fern's making: for each rules, 2,000 hard decisions from
 the self-play of PureTD's main net of each rules, its 512,512,256,256
 (`cubeful-4l` for jacoby and cubeful, `prob5-4l` for cubeless,
 `dmp-4l`; PureTD's wide 768,768,256,256,256 nets for money and
-cubeless, in its `best_models/experimental/`, are stronger and not yet
-scored here), sampled at 2-ply and rolled out by the same net under the
+cubeless, in its `best_models/experimental/`, are stronger, and are
+scored here beside it), sampled at 2-ply and rolled out by the same net under the
 settings below, loaded as `puretd:<export>`. They go to
 `s3://fern-runs/rollouts/puretd-<rules>/`. fern's nets, PureTD's and
 gnubg at 0, 1 and 2-ply are scored on them, and a fern net is judged
@@ -255,6 +255,7 @@ are in `../runs/puretd-bench/<rules>/`, made and scored by
 
 | player | all | move | double | take |
 | ------ | --- | ---- | ------ | ---- |
+| PureTD `cubeful-5lw` (768,768,256,256,256) | 0.0013 | 0.0013 | 0.0014 | 0.0014 |
 | PureTD `cubeful-4l`, the sampler | 0.0016 | 0.0017 | 0.0015 | 0.0001 |
 | gnubg 2-ply | 0.0016 | 0.0018 | 0.0007 | 0.0001 |
 | PureTD `cubeful-3l-27a728cf` | 0.0027 | 0.0028 | 0.0022 | 0.0012 |
@@ -278,6 +279,7 @@ games, 2,179 decisions: 1,806 moves, 273 doubles, 100 takes):
 
 | player | all | move | double | take |
 | ------ | --- | ---- | ------ | ---- |
+| PureTD `cubeful-5lw` (768,768,256,256,256) | 0.0016 | 0.0017 | 0.0014 | 0.0014 |
 | PureTD `cubeful-4l`, the sampler | 0.0019 | 0.0021 | 0.0010 | 0.0013 |
 | gnubg 2-ply | 0.0022 | 0.0020 | 0.0030 | 0.0029 |
 | PureTD `cubeful-3l-27a728cf` | 0.0027 | 0.0027 | 0.0026 | 0.0022 |
@@ -319,6 +321,7 @@ moves). Loss at 0-ply unless named:
 | player | all |
 | ------ | --- |
 | gnubg 2-ply | 0.0008 |
+| PureTD `prob5-5lw` (768,768,256,256,256) | 0.0010 |
 | PureTD `prob5-4l`, the sampler | 0.0013 |
 | PureTD `prob5-3l` | 0.0018 |
 | PureTD `cubeless-4l` | 0.0018 |
@@ -361,6 +364,15 @@ On PureTD's benchmarks, then, fern's 512,512,256 is level with PureTD
 0.0011 ahead of it at dmp, where it is level with PureTD's 4L. Under
 every rules but dmp the sampler, PureTD's 4L, leads fern by about
 0.001, part of it the benchmark's bias to its maker.
+
+PureTD's wide 5-layer nets (2026-12-12, `../runs/puretd-5lw/score.sh`)
+beat the sampler on its own ground: 5L less 4L is -0.0003 ± 0.0002
+jacoby, -0.0003 ± 0.0002 cubeful and -0.0003 ± 0.0001 cubeless, all of
+it in checker play (moves where neither missed -0.0005, -0.0004 and
+-0.0003); their doubles and takes are level with the 4L's within two
+errors. Against fern's best of the rules the 5L is ahead by 0.0016 ±
+0.0002 jacoby (`deep256/jac-...-s2`), 0.0016 ± 0.0003 cubeful
+(`deep3/cbf-...-s1`) and 0.0012 ± 0.0002 cubeless (`deep256/cbl-...-s1`).
 
 ## Every net on every benchmark
 
@@ -580,6 +592,7 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, fern's best | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
 | `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net`, 512,512,256 | 0.0031 (0.0017) | 0.0065 (0.0028) | 0.0055 (0.0034) | 0.0050 (0.0031) |
 | `optsplit2/gadam-s1/run/35879906.net`, fern's best before | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
+| PureTD `experimental/cubeful_money_768_768_256_256_256`, its strongest money net, played cubeful | 0.0041 (0.0095) | 0.0075 (0.0096) | 0.0056 (0.0077) | 0.0049 (0.0049) |
 | PureTD `cubeful_money_512_512_256_256` | 0.0043 (0.0073) | 0.0062 (0.0034) | 0.0056 (0.0047) | 0.0052 (0.0047) |
 | PureTD `small_models/cubeful_money_512_512_256` | 0.0046 (0.0074) | 0.0064 (0.0039) | 0.0060 (0.0049) | 0.0052 (0.0044) |
 | PureTD `cubeful_money_512_512_256` | 0.0049 (0.0083) | 0.0079 (0.0037) | 0.0070 (0.0099) | 0.0058 (0.0072) |
@@ -591,6 +604,7 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 | ----- | ------------ | ----------- | --------- |
 | `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, fern's best | 0.0032 (0.0009) | 0.0084 (0.0032) | 0.0048 (0.0013) |
 | `gpurules/mgadam-s2/run/26640000.net`, fern's best before | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
+| PureTD `experimental/cubeful_money_768_768_256_256_256`, its strongest | 0.0022 (0.0011) | 0.0064 (0.0045) | 0.0035 (0.0011) |
 | PureTD `cubeful_money_512_512_256_256` | 0.0022 (0.0010) | 0.0076 (0.0037) | 0.0038 (0.0010) |
 | PureTD `small_models/cubeful_money_512_512_256` | 0.0029 (0.0010) | 0.0074 (0.0044) | 0.0046 (0.0010) |
 | PureTD `cubeful_money_512_512_256` | 0.0037 (0.0015) | 0.0081 (0.0040) | 0.0057 (0.0015) |
@@ -602,6 +616,7 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 | -------- | ----------- | ----------- |
 | `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net`, fern's best | 0.0021 | 0.0029 |
 | `gpurules/cl-s1/run/29350937.net`, fern's best before | 0.0030 | 0.0032 |
+| PureTD `experimental/cubeless_prob5_768_768_256_256_256`, its strongest | 0.0012 | 0.0023 |
 | PureTD `cubeless_prob5_512_512_256_256` | 0.0015 | 0.0025 |
 | PureTD `cubeless_money_512_512_256_256` | 0.0019 | 0.0029 |
 | PureTD `small_models/cubeless_prob5_512_512_256` | 0.0021 | 0.0029 |
@@ -624,6 +639,64 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 the stronger of its 512,512,256 nets for cubeful and cubeless; its
 exports are `cubeful-3l-27a728cf.bin` and `prob5-3l.bin` in
 `../runs/puretd/`.
+
+PureTD's nets are named by their file in its repo (commit 8761df7) and
+exported to `../runs/puretd/` by `tools/puretd-export.py`. The
+checkpoints' md5s, as PureTD's README names them, and the exports':
+
+| export | PureTD checkpoint | its md5 | the export's md5 |
+| ------ | ----------------- | ------- | ---------------- |
+| `cubeful-5lw.bin` | `experimental/cubeful_money_768_768_256_256_256.pt` | `16039ea7` | `611e59a9` |
+| `prob5-5lw.bin` | `experimental/cubeless_prob5_768_768_256_256_256.pt` | `b8d4306c` | `c36554ad` |
+| `cubeful-4l.bin` | `cubeful_money_512_512_256_256.pt` | `3aad8855` | `5acc11a0` |
+| `prob5-4l.bin` | `cubeless_prob5_512_512_256_256.pt` | `1cbd8a17` | `bf013cd0` |
+| `cubeless-4l.bin` | `cubeless_money_512_512_256_256.pt` | `db0cb827` | `d739fa1e` |
+| `dmp-4l.bin` | `dmp_512_512_256_256.pt` | `efa3fc96` | `cfeec967` |
+| `cubeful-3l.bin` | `cubeful_money_512_512_256.pt` | `799f8c75` | `73fe9b78` |
+| `cubeful-3l-27a728cf.bin` | `experimental/small_models/cubeful_money_512_512_256.pt` | `27a728cf` | `f9dcb39a` |
+| `prob5-3l.bin` | `experimental/small_models/cubeless_prob5_512_512_256.pt` | `3da8e498` | `ce99a9f8` |
+| `dmp-3l.bin` | `dmp_512_512_256.pt` | `ead71c11` | `9fdab329` |
+| `cubeless-3l.bin` | `cubeless_money_512_512_256.pt` | `b65642b4` | `ad71b2c8` |
+
+**PureTD's strongest nets, the wide 5-layer 768,768,256,256,256**
+(2026-12-12, fern fff4f10, `../runs/puretd-5lw/score.sh`), at 0-ply,
+paired, the 5L less the other, all decisions:
+
+| rules | benchmark | 5L | 5L less fern's best | 5L less PureTD 4L |
+| ----- | --------- | -- | ------------------- | ----------------- |
+| money | `bench-mgadam` | 0.0022 | -0.0010 +/- 0.0003 | -0.0001 +/- 0.0002 |
+| money | `bench-money` | 0.0064 | -0.0020 +/- 0.0006 | -0.0011 +/- 0.0004 |
+| money | `bench-mc0` | 0.0035 | -0.0013 +/- 0.0003 | -0.0003 +/- 0.0003 |
+| money | `puretd-jacoby` | 0.0013 | -0.0016 +/- 0.0002 | -0.0003 +/- 0.0002 |
+| cubeful | `bench-gadam` | 0.0041 | +0.0011 +/- 0.0011 | -0.0002 +/- 0.0003 |
+| cubeful | `bench-ref` | 0.0075 | +0.0011 +/- 0.0012 | +0.0014 +/- 0.0009 |
+| cubeful | `bench-cube0` | 0.0056 | +0.0002 +/- 0.0004 | -0.0000 +/- 0.0003 |
+| cubeful | `bench-c3m` | 0.0049 | -0.0002 +/- 0.0004 | -0.0003 +/- 0.0003 |
+| cubeful | `puretd-cubeful` | 0.0016 | -0.0016 +/- 0.0003 | -0.0003 +/- 0.0002 |
+| cubeless | `bench-cl512` | 0.0012 | -0.0009 +/- 0.0001 | -0.0003 +/- 0.0001 |
+| cubeless | `bench-cl256` | 0.0023 | -0.0006 +/- 0.0002 | -0.0002 +/- 0.0001 |
+| cubeless | `puretd-cubeless` | 0.0010 | -0.0012 +/- 0.0002 | -0.0003 +/- 0.0001 |
+
+fern's best is `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`
+for money, `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` for
+cubeful and `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net`
+for cubeless. The money and prob5 5L are PureTD's strongest nets and
+the strongest either engine has at 0-ply: ahead of fern's best on every
+money and cubeless benchmark, fern's own included, by 0.0006 to 0.0020,
+and of PureTD's 4L by 0.0001 to 0.0011. The lead is checker play: on
+the moves where neither missed, the 5L less fern's best is -0.0013,
+-0.0026, -0.0017 and -0.0018 on the four money benchmarks and -0.0010,
+-0.0007 and -0.0012 on the three cubeless (+/- 0.0001 to 0.0006).
+
+Cubeful, played without the jacoby it was trained under, the 5L is
+level with fern's best and with PureTD's 4L on fern's four benchmarks,
+but for its doubles, about as bad as gnubg 0-ply's: 0.0049 to 0.0096 a
+double against fern's 0.0015 to 0.0037 and the 4L's 0.0034 to 0.0073
+(5L less 4L +0.0023 +/- 0.0014 `bench-gadam`, +0.0062 +/- 0.0032
+`bench-ref`, +0.0030 +/- 0.0016 `bench-cube0`). Its moves are ahead of
+fern's by 0.0002 to 0.0008 where neither missed. On `puretd-cubeful`,
+where the 4L sampled and rolled out, it is ahead of both, its doubles
+included.
 
 **fern at PureTD's 3-layer shape (`jobs/sky/deep256.sh`).** Each rules'
 512,512 best deepened to 512,512,256 and trained on for about 7 hours
@@ -821,11 +894,13 @@ adjusted so too, for the contrast:
 | rules | fern's net | opponent | raw | adjusted |
 | ----- | ---------- | -------- | --- | -------- |
 | money | `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net` | gnubg 0-ply | +0.076 +/- 0.014 | +0.0679 +/- 0.0025 |
+| | | PureTD 5-layer `cubeful_money_768_768_256_256_256` | -0.030 +/- 0.013 | -0.0347 +/- 0.0020 |
 | | | PureTD 4-layer `cubeful_money` | -0.040 +/- 0.013 | -0.0261 +/- 0.0018 |
 | | | PureTD 3-layer `small_models` | -0.004 +/- 0.012 | -0.0106 +/- 0.0018 |
 | | `gpurules/mgadam-s2/run/26640000.net`, before | gnubg 0-ply | +0.058 +/- 0.013 | +0.0435 +/- 0.0024 |
 | | | PureTD 4-layer `cubeful_money` | -0.060 +/- 0.013 | -0.0433 +/- 0.0021 |
 | cubeless | `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net` | gnubg 0-ply | +0.040 +/- 0.006 | +0.0334 +/- 0.0011 |
+| | | PureTD 5-layer `cubeless_prob5_768_768_256_256_256` | -0.024 +/- 0.006 | -0.0214 +/- 0.0009 |
 | | | PureTD 4-layer `prob5` | -0.007 +/- 0.006 | -0.0141 +/- 0.0009 |
 | | | PureTD 4-layer `cubeless_money` | -0.011 +/- 0.006 | -0.0078 +/- 0.0009 |
 | | | PureTD 3-layer `small_models` `prob5` | -0.006 +/- 0.006 | -0.0062 +/- 0.0009 |
@@ -847,12 +922,36 @@ said; cubeless it trails it by 0.008 to 0.014 and PureTD's 3-layer by
 checker-play gap the benchmarks show. The same parents deepened to
 512,512,512 instead (`jobs/sky/deep3r.sh`) play level with these nets
 head to head (+0.0003 to +0.0008 a game adjusted, +/- 0.0008 to 0.0018)
-and differ from every row above against gnubg and PureTD by less than
+and differ from every row above against gnubg and PureTD's 3 and
+4-layer nets by less than
 two errors of the difference: 0.5 or less against PureTD, 1.3 for dmp
 and 1.7 for cubeless against gnubg (+0.0388 against +0.0369, and
 +0.0361 against +0.0334). The raw figures of the 512,512
 bests are from fern 8344ac9's matches; the adjusted ones were played with
-the deep256 nets'. All earlier matches, at 40,000 games raw:
+the deep256 nets'.
+
+PureTD's wide 5-layer nets, its strongest (fern fff4f10,
+`../runs/puretd-5lw/match.sh`, the same settings and reference), beat
+fern's best by more than its 4-layer nets do: by 0.035 a game adjusted
+under money and by 0.021 cubeless, where the 4-layer nets lead by
+0.026 and 0.014. Cubeful, without the jacoby it was trained under, the
+money 5L is level with fern's best,
+`deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`:
+-0.009 +/- 0.013 raw, -0.0041 +/- 0.0027 adjusted (fern's points). As
+a check against PureTD's own figures, the 5L against gnubg 0-ply:
+
+| rules | PureTD's net | vs gnubg 0-ply, raw | adjusted | PureTD's own figure |
+| ----- | ------------ | ------------------- | -------- | ------------------- |
+| money | `cubeful_money_768_768_256_256_256` | +0.106 +/- 0.014 | +0.1062 +/- 0.0026 | +0.1068 [+0.1055, +0.1080] |
+| cubeless | `cubeless_prob5_768_768_256_256_256` | +0.063 +/- 0.006 | +0.0566 +/- 0.0011 | +0.0556 [+0.0551, +0.0561] |
+
+Both agree with PureTD's within one error, though PureTD's were played
+against gnubg 1.08 over its socket with the former 4-layer net as the
+reference, over 200,000 games. Here the 5-layer nets beat gnubg by
+0.007 and 0.006 a game more than the 4-layer nets did (+0.0996 and
++0.0510 adjusted, README.md); PureTD reports 0.010 and 0.007.
+
+All earlier matches, at 40,000 games raw:
 
 | rules | fern's net | vs gnubg 0-ply | vs PureTD 4-layer |
 | ----- | ---------- | -------------- | ----------------- |
