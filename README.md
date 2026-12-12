@@ -259,6 +259,12 @@ one, is printed and leaves the URL as it was. The URL holds only the
 position, the cube, the dice, a resignation and the score: not the game
 record, the rules, the net, the players' names or any setting.
 
+Only the page itself may drive fern: a request whose `Host` is not
+`127.0.0.1:<port>` or `localhost:<port>`, or whose `Origin`, if it has
+one, is not `http://` and one of those, is refused with 403. Another
+site open in the browser, or a hostname rebound to 127.0.0.1, cannot
+send fern commands, which can read and write files.
+
 fern serves the embedded page by default. To edit the page while
 playing, start `FERN_GUI_HTML=src/gui.html build/fern --exec gui` from the
 repository root. Edit the file and refresh the browser: fern reads it on

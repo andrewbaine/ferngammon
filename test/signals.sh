@@ -119,6 +119,27 @@ if command -v curl > /dev/null; then
     curl -sf -d 'bogus' "${url}command" | grep -q '"text":"unknown command; try help\\n"'
     test "$(curl -s -o /dev/null -w '%{http_code}' "${url}nope")" = 404
     test "$(curl -s -o /dev/null -w '%{http_code}' -d x "$url")" = 405
+    # Another site, or a hostname rebound to 127.0.0.1, is refused; the
+    # page's own origin, by either name, is not.
+    port=${url#http://127.0.0.1:}
+    port=${port%/}
+    curl -sf -H "Origin: http://127.0.0.1:$port" -d 'set seed 3' \
+        "${url}command" > /dev/null
+    curl -sf -H "Host: localhost:$port" -H "Origin: http://localhost:$port" \
+        "${url}state" > /dev/null
+    test "$(curl -s -o "$dir/body" -w '%{http_code}' \
+        -H 'Origin: http://evil.example' \
+        -d "save weights $dir/after-gui.net" "${url}command")" = 403
+    grep -qx 'forbidden: requests from other sites are refused' "$dir/body"
+    test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: null' \
+        -d 'set seed 3' "${url}command")" = 403
+    test "$(curl -s -o "$dir/body" -w '%{http_code}' \
+        -H 'Host: evil.example' \
+        -d "save weights $dir/after-gui.net" "${url}command")" = 403
+    grep -qx "forbidden: the Host must be 127.0.0.1 or localhost, at fern's port" \
+        "$dir/body"
+    test "$(curl -s -o /dev/null -w '%{http_code}' \
+        -H "Host: evil.example:$port" "$url")" = 403
     stop_child INT 130
     test ! -e "$dir/after-gui.net"
     test ! -s "$dir/gui.err"

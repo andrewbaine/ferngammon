@@ -14,6 +14,9 @@
  * it prints arrives, whichever module printed it. A board's place in the
  * text is the file's offset when the table hands the board over.
  *
+ * A request must name 127.0.0.1 or localhost at fern's port as its Host,
+ * and any Origin it has must be the same; others get a 403 (see serve).
+ *
  * Connections are served one at a time and closed after each response. The
  * listening socket is polled with a timeout, so that a stop is noticed even
  * with no requests coming in. */
@@ -255,11 +258,33 @@ static void refuse(int fd, const char *status, const char *why) {
     respond(fd, status, "text/plain", why, strlen(why));
 }
 
+/* A request's Host and Origin headers, empty if absent. */
+typedef struct {
+    char host[256], origin[256];
+    bool has_origin;
+} Headers;
+
+/* Copies the value of the header at h, after its name's n bytes, into out
+ * without the spaces around it, cut to fit. */
+static void header_value(const char *h, size_t n, const char *end,
+                         char *out, size_t size) {
+    const char *v = h + n, *e = strstr(v, "\r\n");
+    if (e == NULL || e > end)
+        e = end;
+    while (v < e && (*v == ' ' || *v == '\t'))
+        v++;
+    while (e > v && (e[-1] == ' ' || e[-1] == '\t'))
+        e--;
+    size_t len = (size_t)(e - v) < size - 1 ? (size_t)(e - v) : size - 1;
+    memcpy(out, v, len);
+    out[len] = '\0';
+}
+
 /* Reads a request: the head, and for a POST its body, into body. Returns
  * false if the client went away or sent something unreadable, after
  * answering it if there is any point. */
-static bool read_request(int fd, char *method, char *path, char *body,
-                         size_t body_size, size_t *body_len) {
+static bool read_request(int fd, char *method, char *path, Headers *hd,
+                         char *body, size_t body_size, size_t *body_len) {
     char head[HEAD_MAX + COMMAND_MAX];
     size_t n = 0;
     head[0] = '\0';
@@ -283,9 +308,17 @@ static bool read_request(int fd, char *method, char *path, char *body,
     size_t length = 0;
     for (char *h = strstr(head, "\r\n"); h != NULL && h < end;
          h = strstr(h + 2, "\r\n")) {
-        static const char CL[] = "\r\ncontent-length:";
+        static const char CL[] = "\r\ncontent-length:",
+                          HOST[] = "\r\nhost:", ORIGIN[] = "\r\norigin:";
         if (strncasecmp(h, CL, sizeof CL - 1) == 0)
             length = strtoul(h + sizeof CL - 1, NULL, 10);
+        else if (strncasecmp(h, HOST, sizeof HOST - 1) == 0)
+            header_value(h, sizeof HOST - 1, end, hd->host, sizeof hd->host);
+        else if (strncasecmp(h, ORIGIN, sizeof ORIGIN - 1) == 0) {
+            header_value(h, sizeof ORIGIN - 1, end, hd->origin,
+                         sizeof hd->origin);
+            hd->has_origin = true;
+        }
     }
     if (length >= body_size) {
         refuse(fd, "413 Content Too Large", "the line is too long\n");
@@ -335,13 +368,48 @@ static void serve_page(int fd, const char *file) {
     free(page.p);
 }
 
+/* Whether host, a Host header or an origin without its scheme, names this
+ * server: 127.0.0.1 or localhost, at its port. A page on another site, or
+ * a hostname rebound to 127.0.0.1, names something else. */
+static bool own_host(const char *host, int port) {
+    char want[32];
+    static const char *const NAMES[] = {"127.0.0.1", "localhost"};
+    for (size_t i = 0; i < sizeof NAMES / sizeof *NAMES; i++) {
+        snprintf(want, sizeof want, "%s:%d", NAMES[i], port);
+        if (strcasecmp(host, want) == 0)
+            return true;
+        if (port == 80 && strcasecmp(host, NAMES[i]) == 0)
+            return true;
+    }
+    return false;
+}
+
 /* Answers one request. Returns the command's result for a POST /command,
- * and otherwise NULL. */
-static const char *serve(int fd, const GuiHost *h, const char *page_file) {
+ * and otherwise NULL. Any page in the user's browser can send a request
+ * here, so a request must name this server as its Host, and come from
+ * the page itself if it says where it comes from: otherwise another site
+ * could drive fern, which reads and writes files. */
+static const char *serve(int fd, const GuiHost *h, const char *page_file,
+                         int port) {
     char method[8], path[256], line[COMMAND_MAX];
+    Headers hd = {0};
     size_t len;
-    if (!read_request(fd, method, path, line, sizeof line, &len))
+    if (!read_request(fd, method, path, &hd, line, sizeof line, &len))
         return NULL;
+    if (!own_host(hd.host, port)) {
+        refuse(fd, "403 Forbidden",
+               "forbidden: the Host must be 127.0.0.1 or localhost, "
+               "at fern's port\n");
+        return NULL;
+    }
+    static const char SCHEME[] = "http://";
+    if (hd.has_origin &&
+        (strncasecmp(hd.origin, SCHEME, sizeof SCHEME - 1) != 0 ||
+         !own_host(hd.origin + sizeof SCHEME - 1, port))) {
+        refuse(fd, "403 Forbidden",
+               "forbidden: requests from other sites are refused\n");
+        return NULL;
+    }
     /* The page keeps its game in the query string, which is the page's. */
     path[strcspn(path, "?")] = '\0';
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
@@ -419,7 +487,7 @@ const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
 #ifdef SO_NOSIGPIPE
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
 #endif
-        const char *err = serve(fd, host, page_file);
+        const char *err = serve(fd, host, page_file, ntohs(addr.sin_port));
         close(fd);
         if (err != NULL && strcmp(err, "quit") == 0)
             result = "quit";
