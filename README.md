@@ -1165,3 +1165,15 @@ The tesauro encoding is checked by hand on the points, bars and borne-off
 counts, and its sparse form against its dense one on random boards.
 
 `make test` takes about 100 seconds.
+
+macOS's allocator hands out better-aligned blocks than glibc's, so an
+under-aligned heap `GameState` (malloc promises 16 bytes, it needs 32)
+passes on the Mac and faults on Linux under gcc 13, which uses aligned
+stores. After changing an allocation, build a clean export under gcc 13
+with the alignment sanitizer:
+
+    git archive HEAD | (mkdir -p /tmp/fg && tar -x -C /tmp/fg)
+    docker run --rm -v /tmp/fg:/src -w /src gcc:13 make CCACHE= \
+        CFLAGS='-std=c11 -O2 -g -march=native -pthread -Wall -Wextra \
+        -fsanitize=alignment -fno-sanitize-recover=alignment' build/test
+    docker run --rm -v /tmp/fg:/src -w /src gcc:13 ./build/test
