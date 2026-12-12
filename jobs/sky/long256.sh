@@ -1,7 +1,7 @@
-# deep256 at twice the length (fg-1p1.2): does a longer schedule close
-# the gap to PureTD's 3-layer nets? fg-1p1.1 found the last 2 hours of
-# deep256's runs, the cosine's tail, bought 0.0000-0.0002, which cannot
-# say what more steps at a high rate would reach. These arms are
+# deep256 at twice the length: does a longer schedule close the gap to
+# PureTD's 3-layer nets? Scoring deep256's checkpoints over its runs
+# found the last 2 hours, the cosine's tail, bought 0.0000-0.0002,
+# which cannot say what more steps at a high rate would reach. These arms are
 # deep256's cubeful and cubeless arms with nothing changed but the
 # length: the same parents deepened by deepen 2 256, the same recipe
 # (alpha 5e-5, adam, batch 1024, 4096 slots, set gpu learn, sextet,

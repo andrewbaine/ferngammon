@@ -1,4 +1,4 @@
-# fern at PureTD's 3-layer shape (fg-3vc): each rules' best 512,512 net
+# fern at PureTD's 3-layer shape: each rules' best 512,512 net
 # deepened to 512,512,256 by deepen 2 256, a relu layer of 256 before the
 # output that sums the last layer's units in groups of one sign of output
 # weight, so that it starts computing what its parent did; trained by
@@ -33,7 +33,7 @@
 #
 # Judge each against its parent and PureTD's 3-layer net of its rules, on
 # every benchmark of its rules, and on PureTD's and gnubg's own
-# benchmarks once fg-7xk makes them:
+# benchmarks once they are made:
 #
 #   score ../runs/bench-mgadam/money.bm puretd:../runs/puretd/cubeful-3l-27a728cf.bin \
 #       ../runs/deep256/jac-zijkoi-tgxspds2-d998-x-s1/run/68400000.net

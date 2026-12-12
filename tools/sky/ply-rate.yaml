@@ -1,4 +1,4 @@
-# train's speed at train ply 0, 1 and 2 under set gpu learn (fg-1p1.11),
+# train's speed at train ply 0, 1 and 2 under set gpu learn, for ply256,
 # from each rules' best 512,512,256 net (deep256), on one g6.4xlarge (an
 # L4 and 16 vCPUs), the VM the training runs use. bench starts from random
 # weights, whose games and candidate counts are not a trained net's, so

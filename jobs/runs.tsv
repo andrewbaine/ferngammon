@@ -28,19 +28,19 @@ wgrofl	deep256	dmp-wgrofl-velcfxs1-d998-x	dmp	512,512,256	velcfxs1	dmp-s1 deepen
 oegffl	deep3r	jac-oegffl-tgxspds2-d999-x	jac	512,512,512	tgxspds2	mgadam-s2 deepened, the dlo recipe (alpha 5e-5)
 ivcsvj	deep3r	cbl-ivcsvj-afulmis1-d999-x	cbl	512,512,512	afulmis1	cl-s1 deepened, the dlo recipe (alpha 5e-5)
 zowvcw	deep3r	dmp-zowvcw-velcfxs1-d999-x	dmp	512,512,512	velcfxs1	dmp-s1 deepened, the dlo recipe (alpha 5e-5)
-mxtcpl	long256	cbf-mxtcpl-qocrihs1-d998-x	cbf	512,512,256	qocrihs1	deep256 cbf (oscnlr) at twice the length: 16 h, schedule over 2x the games past the start (fg-1p1.2)
-zobrca	long256	cbl-zobrca-afulmis1-d998-x	cbl	512,512,256	afulmis1	deep256 cbl (rqqydw) at twice the length: 16 h, schedule over 2x the games past the start (fg-1p1.2)
-ztainp	cont256	cbf-ztainp-oscnlrs1-c998-x	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 8 h, peak 2e-5, warmup 2M, cosine to 0.1 (fg-1p1.10)
-bjezmm	cont256	cbl-bjezmm-rqqydws1-c998-x	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 8 h, peak 2e-5, warmup 2M, cosine to 0.1 (fg-1p1.10)
-lyzolb	ply256	cbf-lyzolb-oscnlrs1-c998-x	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control (fg-1p1.11)
-ylhsmy	ply256	cbf-ylhsmy-oscnlrs1-c998-b1	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots (fg-1p1.11)
-andpgb	ply256	cbf-andpgb-oscnlrs1-c998-b2	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16) (fg-1p1.11)
-pkkebg	ply256	jac-pkkebg-zijkois2-c998-x	jac	512,512,256	zijkois2	deep256 jac s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control (fg-1p1.11)
-smnkzy	ply256	jac-smnkzy-zijkois2-c998-b1	jac	512,512,256	zijkois2	deep256 jac s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots (fg-1p1.11)
-mxvjuo	ply256	jac-mxvjuo-zijkois2-c998-b2	jac	512,512,256	zijkois2	deep256 jac s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16) (fg-1p1.11)
-djxgfi	ply256	cbl-djxgfi-rqqydws1-c998-x	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control (fg-1p1.11)
-vtllmb	ply256	cbl-vtllmb-rqqydws1-c998-b1	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots (fg-1p1.11)
-aitsxf	ply256	cbl-aitsxf-rqqydws1-c998-b2	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16) (fg-1p1.11)
-oythwr	ply256	dmp-oythwr-wgrofls2-c998-x	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control (fg-1p1.11)
-pyamid	ply256	dmp-pyamid-wgrofls2-c998-b1	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots (fg-1p1.11)
-mkmvjs	ply256	dmp-mkmvjs-wgrofls2-c998-b2	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16) (fg-1p1.11)
+mxtcpl	long256	cbf-mxtcpl-qocrihs1-d998-x	cbf	512,512,256	qocrihs1	deep256 cbf (oscnlr) at twice the length: 16 h, schedule over 2x the games past the start
+zobrca	long256	cbl-zobrca-afulmis1-d998-x	cbl	512,512,256	afulmis1	deep256 cbl (rqqydw) at twice the length: 16 h, schedule over 2x the games past the start
+ztainp	cont256	cbf-ztainp-oscnlrs1-c998-x	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 8 h, peak 2e-5, warmup 2M, cosine to 0.1
+bjezmm	cont256	cbl-bjezmm-rqqydws1-c998-x	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 8 h, peak 2e-5, warmup 2M, cosine to 0.1
+lyzolb	ply256	cbf-lyzolb-oscnlrs1-c998-x	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control
+ylhsmy	ply256	cbf-ylhsmy-oscnlrs1-c998-b1	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots
+andpgb	ply256	cbf-andpgb-oscnlrs1-c998-b2	cbf	512,512,256	oscnlrs1	deep256 cbf s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16)
+pkkebg	ply256	jac-pkkebg-zijkois2-c998-x	jac	512,512,256	zijkois2	deep256 jac s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control
+smnkzy	ply256	jac-smnkzy-zijkois2-c998-b1	jac	512,512,256	zijkois2	deep256 jac s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots
+mxvjuo	ply256	jac-mxvjuo-zijkois2-c998-b2	jac	512,512,256	zijkois2	deep256 jac s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16)
+djxgfi	ply256	cbl-djxgfi-rqqydws1-c998-x	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control
+vtllmb	ply256	cbl-vtllmb-rqqydws1-c998-b1	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots
+aitsxf	ply256	cbl-aitsxf-rqqydws1-c998-b2	cbl	512,512,256	rqqydws1	deep256 cbl s1 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16)
+oythwr	ply256	dmp-oythwr-wgrofls2-c998-x	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control
+pyamid	ply256	dmp-pyamid-wgrofls2-c998-b1	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots
+mkmvjs	ply256	dmp-mkmvjs-wgrofls2-c998-b2	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16)

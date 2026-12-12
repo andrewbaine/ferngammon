@@ -1,4 +1,4 @@
-# The learner on the GPU's speed by backup and shape (fg-mo6): bench of
+# The learner on the GPU's speed by backup and shape: bench of
 # each backup under set gpu learn, adam, batch 1024, 4096 slots, at
 # 512,512, 512,512,256, 512,512,512 and 512,512,256,256, on one
 # g6.4xlarge (an L4 and 16 vCPUs), the VM the training runs use. It

@@ -105,7 +105,7 @@ dwu-s2 1302 sextet:28800
 # +/- 0.0003 bench-gadam, -0.0005 +/- 0.0002 bench-ref, -0.0006 +/- 0.0003
 # bench-cube0, -0.0011 +/- 0.0004 bench-c3m.
 #
-# In play (fg-t36.4), 2026-12-09: match, cubeful, 40,000 games, paired
+# In play, 2026-12-09: match, cubeful, 40,000 games, paired
 # dice, seed 21, every side at 0-ply, fern 2c8a693; the row's net's points
 # a game, each +/- 0.012 to 0.013 (s1, s2):
 #   arm   vs ctl, same seed   vs start         vs gnubg 0-ply

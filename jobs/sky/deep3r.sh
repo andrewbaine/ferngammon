@@ -1,4 +1,4 @@
-# deep3's winning recipe on the other rules (fg-t36.3): each rules' best
+# deep3's winning recipe on the other rules: each rules' best
 # 512,512 net deepened to 512,512,512 by deepen 2 and trained as deep3's
 # dlo arm was (alpha 5e-5, adam, batch 1024, 4096 slots, set gpu learn,
 # sextet, cosine to 0.1 of alpha), 8 hours on demand, one g6.4xlarge a
@@ -52,7 +52,7 @@ cbl-s2 1502 sextet:28800
 dmp-s2 1502 sextet:28800
 "
 
-# Results (fg-t36.3), 2026-12-11. All six runs ran to their episodes:
+# Results, 2026-12-11. All six runs ran to their episodes:
 # jacoby in 6.6 and 6.8 h (5.0 and 4.9M games an hour, not the 4.6M
 # planned), cubeless 7.3 h, dmp 7.4 and 7.6 h. Final nets, 0-ply loss, all
 # decisions (seeds 1, 2), and each paired with deep256's 512,512,256 of
@@ -118,5 +118,5 @@ dmp-s2 1502 sextet:28800
 # against gnubg (+0.0388 to +0.0369) and 1.7 for cubeless against gnubg
 # (+0.0361 to +0.0334, +/- 0.0011 each). Under money fern still trails
 # PureTD's 3-layer net by 0.011 a game adjusted, six errors, whichever
-# third layer it has: the gap fg-3vc.2 is about is not the third layer's
-# width.
+# third layer it has: the rest of the gap to PureTD is not the third
+# layer's width.

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Pushes main to origin whenever a merge moves it, so origin/main follows
 # every land. aoe starts each new worktree from origin/main, not the local
-# main, so without this new agents begin from a stale tree (fg-ech).
+# main, so without this new agents begin from a stale tree (in December
+# 2026, before this hook, origin/main fell 97 commits behind).
 # Landing is `git -C ../main merge --ff-only <branch>`, which runs this hook
 # in the main worktree once the merge has succeeded. A failed push (no
 # network, no rights, origin ahead) only warns: the land has happened and

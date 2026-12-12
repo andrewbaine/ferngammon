@@ -1,5 +1,5 @@
 #!/bin/sh
-# PureTD's own benchmarks (fg-7xk.5): for each rules, hard decisions from
+# PureTD's own benchmarks: for each rules, hard decisions from
 # self-play by PureTD's strongest net of those rules, sampled at 2-ply as
 # bench-gadam was (2000 decisions), then rolled out by the same net, 1296
 # games a decision with variance reduction, in 8 shards on c7i.48xlarge

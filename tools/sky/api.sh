@@ -5,7 +5,7 @@
 # keeps that shell's cwd. Started from an agent's worktree, it loses its
 # cwd when aoe moves the worktree to .aoe-trash and deletes it, and from
 # then on every subprocess it spawns fails in getcwd: jobs are registered
-# but sit PENDING, half made (fg-x4d). So the server is started from
+# but sit PENDING, half made (seen 2026-12-09). So the server is started from
 # $HOME before the first launch, and restarted from $HOME if its cwd is
 # gone. A cwd in a worktree that still exists only gets a warning: the
 # server is shared by every agent, and a restart cuts their requests.

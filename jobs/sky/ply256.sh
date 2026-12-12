@@ -1,4 +1,4 @@
-# Does searching deeper in self-play pay at 512,512,256 (fg-1p1.11)? From
+# Does searching deeper in self-play pay at 512,512,256? From
 # each rules' best 512,512,256 net (deep256, docs/results.md), three arms
 # train on for 4 hours at the parents' final rate, 5e-6 constant, adam,
 # batch 1024, set gpu learn, one spot g6.4xlarge (an L4) a run:
