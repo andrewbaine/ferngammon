@@ -701,6 +701,61 @@ fair target for 0-ply TD without distillation, and fern has passed it;
 27a728cf is the target only if TD alone at this shape can match a
 distilled net, which nothing here shows.
 
+**Where the money gap lives.** The move decisions where neither missed,
+PureTD's 3-layer net (`27a728cf`) less fern's `s2`, pooled over
+`bench-money`, `bench-mgadam`, `bench-mc0` and `puretd-jacoby` (7,138
+decisions as met, errors over whole games), split by the position before
+the play. The second figure caps each decision's loss at 0.05, so that a
+few large misplays do not decide it:
+
+| position | share | PureTD 3L less fern | capped at 0.05 |
+| -------- | ----- | ------------------- | -------------- |
+| all | 100% | -0.0004 +/- 0.0002 | -0.0002 +/- 0.0001 |
+| contact, mover 11+ pips behind, 2+ checkers back | 24% | -0.0009 +/- 0.0004 | -0.0005 +/- 0.0002 |
+| other contact | 61% | -0.0003 +/- 0.0003 | -0.0002 +/- 0.0001 |
+| no contact | 15% | -0.0000 +/- 0.0001 | -0.0001 +/- 0.0001 |
+
+- The gap is in contact, and most of all where the mover is behind with
+  checkers back: holding and back games, where gammons decide. `s1` and
+  `s2` at 63.6M games split the same way. At dmp fern's 512,512,256 is
+  ahead of PureTD's 3-layer net by the most in just these positions
+  (+0.0018 +/- 0.0003 on `bench-dmp512` and `puretd-dmp`), and cubeful and
+  cubeless are level there, so it is the gammons, not the positions.
+- It is not the cube. Owned less centred is -0.0003 +/- 0.0004 for `s2`
+  and +0.0002 +/- 0.0004 for `s1`. The one cell both seeds share is the
+  holding position with the opponent owning the cube, where gammons count
+  in full against the mover: -0.0049 and -0.0044 +/- 0.0031, on 1.5% of
+  the decisions.
+- It is not coverage. In 4,000 0-ply self-play games each, fern and
+  PureTD reach these positions as often as each other and as the
+  benchmarks do (behind with checkers back: 10.7, 11.9 and 1.9% of
+  rolls with the cube centred, the mover's and the opponent's, against
+  PureTD's 10.7, 12.3 and 2.1%). Both train under Jacoby, with no
+  beavers and no cap on the cube.
+- It is a few large misplays. On `bench-money` the ten decisions worst
+  for fern sum to all of the gap, and one (`4r4DwQDWzJghIA` 31, charged
+  0.70 by the rollout, 0.62 when rolled out again with another seed,
+  0.044 by gnubg 2-ply) to a third of it. gnubg 2-ply sides with PureTD
+  on 16 to 19 of the 20 worst for fern on every benchmark: they are real
+  misplays, though the size of some is that benchmark's rollout net's.
+- It is in the values, evenly. Each candidate's 0-ply value against the
+  rollout, less the record's mean offset, has an rms error about 0.008
+  higher for fern than for PureTD in every class, contact or not.
+- It is the distillation. PureTD's TD-only 3-layer net of the same shape
+  (`799f8c75`) less fern's `s2` is +0.0003 +/- 0.0002 overall and
+  +0.0002 +/- 0.0004 behind with checkers back: fern is level or ahead
+  in every class. The distilled `27a728cf` less `799f8c75` is -0.0007
+  +/- 0.0002 overall and -0.0011 +/- 0.0004 behind with checkers back.
+  What fern lacks is what the 6-layer teacher gave PureTD's net, most of
+  it in those positions.
+- Training closes it slowly. Over `s2`'s run, from the deepened start
+  at 28.2M games to 68.4M, the capped gap went from -0.0010 to -0.0002
+  overall and from -0.0015 to -0.0005 behind with checkers back, which
+  stood at -0.0006 from 51M games on, through the annealed tail.
+
+The per-decision details, the class split and the self-play counts are
+in `../runs/money-gap/` (its `README`).
+
 At 0-ply, PureTD's 4-layer nets are fern's 512,512 best's equal or
 better on every benchmark, though every one was made by a fern net.
 Paired decision by decision with fern's best 512,512 net,
