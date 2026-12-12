@@ -169,9 +169,11 @@ push failed, push by hand: `git -C ../main push origin main`.
 
 If the merge fails, main has moved on: rebase again and retry. Never use
 `--no-ff` or a plain merge that would make a merge commit. Once the
-bead's work has all landed, close it and delete its branch
-(`git branch -d fg-xxx`, which refuses a branch that has not landed;
-do not force it).
+bead's work has all landed, close it, switch back to the worktree's
+own branch and bring it up to main (`git switch <worktree>`,
+`git merge --ff-only main`: git will not delete the branch you are
+on), and delete the bead's branch (`git branch -d fg-xxx`, which
+refuses a branch that has not landed; do not force it).
 
 If you stop before a bead is done, leave it where the next agent can
 find it: commit what you have on its branch (it need not land), record
@@ -215,7 +217,9 @@ steps 1 and 9 still apply: file what is left, report and hand off.
    numbers and errors, where they live, and the commits on main.
 7. **Close the bead.**
    `bd close fg-xxx --reason "landed in <commit>" --actor <worktree>`.
-8. **Clean up.** `git branch -d fg-xxx`, never forced. Leave no stash
+8. **Clean up.** `git switch <worktree>` and `git merge --ff-only main`,
+   since git will not delete the branch you are on, then
+   `git branch -d fg-xxx`, never forced. Leave no stash
    of yours in `git stash list`, no stray files in the worktree, and no
    process of yours running that a bead does not record.
    `bd list --status in_progress --assignee <worktree>` shows nothing.
@@ -265,6 +269,12 @@ cube decision's equities", and the work is committed.
         double/take and double/pass equities under the play list.
         make test passes. Landed in 4be19c0. Follow-up fg-r2k."
     $ bd close fg-q7d --reason "landed in 4be19c0" --actor land-the-plane
+    $ git switch land-the-plane
+    Switched to branch 'land-the-plane'
+    $ git merge --ff-only main
+    Updating 81c0d2a..4be19c0
+    Fast-forward
+    ...
     $ git branch -d fg-q7d
     Deleted branch fg-q7d (was 4be19c0).
     $ git status --short; git stash list
