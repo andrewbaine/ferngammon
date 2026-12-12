@@ -3,6 +3,7 @@
 #include "lockstep.h"
 
 #include <errno.h>
+#include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,18 @@ typedef struct {
     int cand_at, ncand;  /* its candidates in the step's search */
     int own_at;          /* its own position there, or -1 */
 } Slot;
+
+/* n zeroed slots, aligned for their GameStates: calloc promises only 16
+ * bytes, and gcc 13 stores a GameState with 32-byte aligned moves. A
+ * Slot's size is a multiple of its alignment, as aligned_alloc needs.
+ * NULL if out of memory. */
+static Slot *slots_new(int n) {
+    size_t size = (size_t)(n > 0 ? n : 1) * sizeof(Slot);
+    Slot *s = aligned_alloc(alignof(Slot), size);
+    if (s != NULL)
+        memset(s, 0, size);
+    return s;
+}
 
 /* Where a step stands: between steps, or with the cube's or the plies'
  * actions made up to a slot. */
@@ -221,7 +234,7 @@ Lockstep *lockstep_new(Trainer *t, Rules rules, int slots, uint64_t seed) {
     l->rules = rules;
     l->nslots = slots;
     l->threads = threads;
-    l->slots = calloc((size_t)slots, sizeof *l->slots);
+    l->slots = slots_new(slots);
     l->scratch = calloc((size_t)threads, sizeof *l->scratch);
     l->cube_states = aligned_alloc(32, (size_t)slots * 2 * sizeof(GameState));
     l->cube_values = malloc((size_t)slots * 2 * sizeof(float));
@@ -854,9 +867,14 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
     else if (h.phase < PHASE_START || h.phase > PHASE_PLY || h.at < 0 ||
              h.at > l->nslots || h.steps < 0)
         bad = "damaged";
-    Slot *slots = calloc((size_t)l->nslots, sizeof *slots);
+    Slot *slots = slots_new(l->nslots);
     float *m1 = moments >= 1 ? malloc(nf * sizeof *m1) : NULL;
     float *m2 = moments >= 2 ? malloc(nf * sizeof *m2) : NULL;
+    if (slots == NULL || (moments >= 1 && m1 == NULL) ||
+        (moments >= 2 && m2 == NULL)) {
+        log_line(stderr, "out of memory");
+        abort();
+    }
     for (int i = 0; bad == NULL && i < l->nslots; i++) {
         SlotState ss;
         if (fread(&ss, sizeof ss, 1, f) != 1) {
