@@ -3153,8 +3153,31 @@ static void prompt_open(const char *argv0) {
 #endif
 }
 
-/* Reads one command at the prompt into line. False at end of input. */
-static bool prompt_line(char *line, size_t size) {
+/* Reads one line of in into line, as fgets does, but a line that does not
+ * fit is not split: the rest of it is read and thrown away, and *too_long
+ * is set, so that its tail is never run as a command of its own. False at
+ * end of input. */
+static bool read_line(FILE *in, char *line, size_t size, bool *too_long) {
+    *too_long = false;
+    if (fgets(line, (int)size, in) == NULL)
+        return false;
+    size_t n = strlen(line);
+    if (n == 0 || line[n - 1] == '\n')
+        return true;
+    /* The buffer is full or the input ended: a line that fills it exactly
+     * still fits if its newline or the end comes next. */
+    int c = getc(in);
+    if (c == '\n' || c == EOF)
+        return true;
+    *too_long = true;
+    while (c != '\n' && c != EOF)
+        c = getc(in);
+    return true;
+}
+
+/* Reads one command at the prompt into line, as read_line does. False at
+ * end of input. */
+static bool prompt_line(char *line, size_t size, bool *too_long) {
 #ifdef FERN_LIBEDIT
     if (editor != NULL) {
         int n;
@@ -3172,13 +3195,15 @@ static bool prompt_line(char *line, size_t size) {
             if (history_path[0] != '\0')
                 history(history_list, &ev, H_SAVE, history_path);
         }
-        snprintf(line, size, "%s", got);
+        size_t len = strcspn(got, "\n");
+        *too_long = len >= size;
+        snprintf(line, size, "%.*s\n", *too_long ? 0 : (int)len, got);
         return true;
     }
 #endif
     fputs(prompt_text, stdout);
     fflush(stdout);
-    return fgets(line, (int)size, stdin) != NULL;
+    return read_line(stdin, line, size, too_long);
 }
 
 /* Hyperthreads slow a ply down, so where the count of real cores is easy to
@@ -3289,13 +3314,15 @@ int main(int argc, char **argv) {
             clearerr(in);
         }
         table_prompt(s.table, prompt_text, sizeof prompt_text);
-        bool got = interactive ? prompt_line(line, sizeof line)
-                               : fgets(line, sizeof line, in) != NULL;
+        bool too_long;
+        bool got = interactive ? prompt_line(line, sizeof line, &too_long)
+                               : read_line(in, line, sizeof line, &too_long);
         if (interactive && stopping == SIGINT)
             continue;
         if (!got || stopping)
             break;
-        const char *err = run(&s, line);
+        const char *err = too_long ? "the line is longer than 4095 characters"
+                                   : run(&s, line);
         if (err == NULL)
             continue;
         if (strcmp(err, "quit") == 0)

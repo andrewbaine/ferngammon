@@ -165,6 +165,15 @@ if printf 'show 4HPwATDgc/ABMA\n' | $fern 2> "$dir/err19"; then echo "expected a
 grep -q "^${ts}line 1: unknown command" "$dir/err19"
 if printf 'tui\n' | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: unknown command" "$dir/err20"
+# A line too long is refused whole, not split with its tail run as a command.
+pad=$(printf '%4086s' '')
+if printf 'set seed 5%shelp\n' "$pad" | $fern > "$dir/long" 2> "$dir/err-long"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: the line is longer than 4095 characters$" "$dir/err-long"
+test ! -s "$dir/long"
+# 4095 characters fit, with or without their newline.
+if printf 'set seed 5%.4085s\nbogus\n' "$pad" | $fern 2> "$dir/err-long"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: unknown command" "$dir/err-long"
+printf 'set seed 5%.4085s' "$pad" | $fern
 # Checkers on the bar stack from the middle of the board, by BAR, outwards.
 printf 'show board AAAAGwAAIAAAAA\n' | $fern > "$dir/bar"
 grep -A2 "^ |                  |   |                  | OOO$" "$dir/bar" | tail -1 | grep -q "^ |                  | O |"
