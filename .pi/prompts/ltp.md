@@ -1,5 +1,5 @@
 ---
-description: Land the plane: finish or hand off the current bead per AGENTS.md
+description: "Land the plane: finish or hand off the current bead per AGENTS.md"
 argument-hint: "[anything to note, e.g. why you are stopping early]"
 ---
 Land the plane now, as AGENTS.md's "Land the plane" says, whatever you were
