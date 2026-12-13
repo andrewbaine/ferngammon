@@ -435,7 +435,11 @@ by its key ("Names"):
   2e-4 or with a warmup, ended 0.0005 to 0.0008 ahead of the parent
   trained on as long at 512,512, which barely moved: the third layer is
   the gain, not the extra training. The rate and warmup made little
-  difference; `dlo-s1` is listed for the lowest loss on `bench-gadam`.
+  difference at the end; `dlo-s1` is listed for the lowest loss on
+  `bench-gadam`. In the first hour, `5e-5` instead of `1e-4` saved
+  0.00052 ± 0.00012 on `puretd-cubeful`; a 2M-game warmup at `1e-4`
+  saved only 0.00004 ± 0.00008. The [restart comparison](experiments/deep3-restart.md)
+  gives all five benchmarks and the recipe for a new schedule.
   The same parent deepened instead to 512,512,256, PureTD's 3-layer
   shape, by `deepen 2 256`, and trained by the same recipe over 41.8M
   games in 7.1 and 7.3 hours (`jobs/sky/deep256.sh`, arm `cbf`), ends
