@@ -168,7 +168,6 @@ for a in $arms; do
         set -- $(newest_at "$r" "$last" "$k")
         gas=$*
         set -- $(newest_at "$control-s$k_seed" "$last" "$k")
-        gbs=$*
         sum=0 n=0 out=
         for ga in $gas; do
             gb=${1:-}

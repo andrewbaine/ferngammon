@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "bearoff.h"
 #include "gpu.h"
@@ -882,10 +883,20 @@ bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
         ok = fwrite(t->moment1, sizeof(float), nf, f) == nf;
     if (ok && moments >= 2)
         ok = fwrite(t->moment2, sizeof(float), nf, f) == nf;
-    ok = fclose(f) == 0 && ok;
+    /* Synced before the rename, so that a crash cannot leave the name
+     * pointing at a file whose data never reached the disk. The error
+     * reported is the first one, not what fclose or rename left. */
+    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    int saved = ok ? 0 : errno;
+    if (fclose(f) != 0 && ok) {
+        ok = false;
+        saved = errno;
+    }
     if (ok && rename(tmp, path) == 0)
         return true;
-    snprintf(err, size, "cannot write %s: %s", path, strerror(errno));
+    if (ok)
+        saved = errno;
+    snprintf(err, size, "cannot write %s: %s", path, strerror(saved));
     remove(tmp);
     return false;
 }

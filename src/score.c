@@ -485,6 +485,11 @@ static void totals(const ScoreBench *bench, const ScoreRun *a,
                 if ((k != SCORE_ALL && k != j) || isnan(o->loss[j]) ||
                     (hits && j != SCORE_MOVE))
                     continue;
+                /* A decision either side has no loss for is left out of
+                 * b's totals and the paired difference, not made NaN. */
+                if ((what == A_LESS_B || what == OF_B) &&
+                    isnan(b->out[i].loss[j]))
+                    continue;
                 double x = o->loss[j];
                 if (what == OF_B) {
                     x = b->out[i].loss[j];

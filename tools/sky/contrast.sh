@@ -12,7 +12,7 @@
 # syncs them). Run from a worktree with build/fern built.
 set -eu
 [ $# -eq 4 ] || { echo "usage: tools/sky/contrast.sh <exp> <bench> <a> <b>" >&2; exit 2; }
-exp=$1 bench=$2 a=$3 b=$4 L=../runs/$1
+bench=$2 a=$3 b=$4 L=../runs/$1
 # An arm with an id (tools/sky/names.sh) may be named by its id alone.
 stem() {
     for r in "$L"/*-"$1"-*-s1; do

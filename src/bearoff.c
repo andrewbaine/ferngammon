@@ -531,10 +531,18 @@ bool bearoff_save(const Bearoff *b, const char *path) {
                    (size_t)b->nvalues;
     bool ok = fwrite(&h, sizeof h, 1, f) == 1 &&
               fwrite(b->values, sizeof(float), count, f) == count;
-    ok = fclose(f) == 0 && ok;
+    /* Synced before the rename, so that a crash cannot leave the name
+     * pointing at a file whose data never reached the disk. */
+    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    int saved = ok ? 0 : errno;
+    if (fclose(f) != 0 && ok) {
+        ok = false;
+        saved = errno;
+    }
     if (ok && rename(tmp, path) == 0)
         return true;
-    int saved = errno;
+    if (ok)
+        saved = errno;
     remove(tmp);
     errno = saved;
     return false;

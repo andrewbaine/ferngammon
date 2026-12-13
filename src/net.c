@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "net.h"
 #include "bearoff.h"
 #include "log.h"
@@ -13,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 typedef int32_t NetMask
     __attribute__((vector_size(NET_LANES * sizeof(float)), may_alias));
@@ -595,10 +598,18 @@ bool net_save(const Net *n, const char *path, uint64_t games) {
         return false;
     bool ok = fwrite(&h, sizeof h, 1, f) == 1 &&
               fwrite(n->blob, sizeof(float), n->nfloats, f) == n->nfloats;
-    ok = fclose(f) == 0 && ok;
+    /* Synced before the rename, so that a crash cannot leave the name
+     * pointing at a file whose data never reached the disk. */
+    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    int saved = ok ? 0 : errno;
+    if (fclose(f) != 0 && ok) {
+        ok = false;
+        saved = errno;
+    }
     if (ok && rename(tmp, path) == 0)
         return true;
-    int saved = errno;
+    if (ok)
+        saved = errno;
     remove(tmp);
     errno = saved;
     return false;
