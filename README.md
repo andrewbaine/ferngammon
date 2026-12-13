@@ -277,6 +277,16 @@ repository root. Edit the file and refresh the browser: fern reads it on
 each `GET /`, without restarting the game. If the file cannot be read,
 refresh again after fixing it.
 
+To work on fern's side of it, `tools/gui-dev.sh [setup] [port]` rebuilds
+fern and restarts it in the gui whenever a file in `src/` or the Makefile
+changes, serving `src/gui.html` as above. `setup` is a fern script run
+first on each start, such as `load weights <net>`; the port (default
+8086) stays the same, so the page's URL keeps working. It needs
+[watchexec](https://watchexec.github.io/). The page polls `GET /state`
+once a second, and `/state` carries an id that each `gui` picks when it
+starts: when the id changes, the page reloads itself, and its URL puts
+the game back.
+
 Positions use gnubg's position ID format; the start is `4HPwATDgc/ABMA`.
 
 `bearoff build <C> <P> <file>` solves a bearoff database under the
@@ -476,6 +486,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/fingerprint.c` | A build's identity: hash of compiler, flags and sources |
 | `tools/gcc.sh`     | `make gcc`: the tree built and tested under gcc 13 in docker |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
+| `tools/gui-dev.sh` | The gui's dev loop: rebuild and restart fern on each change |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
 | [`docs/experiments/`](docs/experiments/README.md) | Experiment records, template and worked example |
 | `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |

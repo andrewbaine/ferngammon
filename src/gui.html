@@ -504,10 +504,30 @@ async function restore(r) {
   return r;
 }
 
+// fern is watched once a second. When another fern answers, as after
+// a rebuild and restart, the page reloads itself: the new page, and the
+// game the URL holds. A fern that does not answer is waited for quietly.
+async function watch(server) {
+  for (;;) {
+    await sleep(1000);
+    try {
+      const r = await (await fetch("/state")).json();
+      if (r.server !== server) {
+        location.reload();
+        return;
+      }
+    } catch (e) {
+      // fern is down, or rebuilding.
+    }
+  }
+}
+
 async function main() {
-  const r = await restore(await (await fetch("/state")).json());
+  const first = await (await fetch("/state")).json();
+  const r = await restore(first);
   promptEl.textContent = r.prompt;
   await moveTo(r.board);
+  watch(first.server);
 }
 main();
 </script>

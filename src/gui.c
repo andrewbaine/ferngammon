@@ -1,8 +1,9 @@
 /* The server answers three requests:
  *
  *   GET /         the page
- *   GET /state    {"prompt": ..., "board": ...}, for a page that has just
- *                 loaded
+ *   GET /state    {"server": ..., "prompt": ..., "board": ...}, for a page
+ *                 that has just loaded, and polled after, so that the page
+ *                 can tell from "server" that fern has restarted
  *   POST /command the body is one line; the answer is
  *                 {"frames": [{"text": ..., "board": ...}, ...],
  *                  "text": ..., "board": ..., "prompt": ..., "quit": ...}
@@ -36,6 +37,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "log.h"
@@ -112,6 +114,10 @@ static void buf_board(Buf *b, const Table *t, const GameState *s, bool game) {
     int n = table_json(t, s, game, json, sizeof json);
     buf_add(b, json, (size_t)n < sizeof json ? (size_t)n : sizeof json - 1);
 }
+
+/* This server's start id: another value means another fern, or another
+ * gui in this one, and the page reloads itself to show it. */
+static char server_id[48];
 
 /* ---- running a command ---- */
 
@@ -418,7 +424,8 @@ static const char *serve(int fd, const GuiHost *h, const char *page_file,
         serve_page(fd, page_file);
     } else if (get && strcmp(path, "/state") == 0) {
         Buf out = {0};
-        buf_str(&out, "{\"ok\":true");
+        buf_str(&out, "{\"ok\":true,\"server\":");
+        buf_json(&out, server_id, strlen(server_id));
         add_state(h, &out);
         respond(fd, "200 OK", "application/json", out.p, out.n);
         free(out.p);
@@ -469,6 +476,11 @@ const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
         log_line(stdout, "gui: reading %s on each GET /", page_file);
     log_line(stdout, "gui at http://127.0.0.1:%d/", ntohs(addr.sin_port));
 
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    snprintf(server_id, sizeof server_id, "%lx-%lx-%lx",
+             (unsigned long)getpid(), (unsigned long)now.tv_sec,
+             (unsigned long)now.tv_nsec);
     serving = true;
     const char *result = NULL;
     while (result == NULL && !stop_requested(stop)) {

@@ -107,6 +107,12 @@ if command -v curl > /dev/null; then
     curl -sf "${url}state" > "$dir/gui.state"
     grep -q '"prompt":"(No game) ".*"id":"4HPwATDgc/ABMA","game":false' \
         "$dir/gui.state"
+    # The server's start id, by which the page knows fern restarted: the
+    # same while it runs, another in another fern.
+    server=$(sed -n 's/^{"ok":true,"server":"\([^"]*\)",.*/\1/p' \
+        "$dir/gui.state")
+    test -n "$server"
+    curl -sf "${url}state" | grep -Fq "\"server\":\"$server\""
     curl -sf -d 'set seed 3' "${url}command" > /dev/null
     curl -sf -d 'new game' "${url}command" > "$dir/gui.new"
     grep -q '"frames":\[{"text":"fern rolls 2, [^,]* rolls 5.\\n","board":{"id":"4HPwATDgc/ABMA","game":true' \
@@ -155,6 +161,11 @@ if command -v curl > /dev/null; then
     curl -sf -d 'new game' "${url}command" > /dev/null
     curl -sf "${url}state" > "$dir/before"
     grep -q '"game":true' "$dir/before"
+    grep -q '"server":"[^"]' "$dir/before"
+    if grep -Fq "\"server\":\"$server\"" "$dir/before"; then
+        echo "a second fern has the first's server id" >&2
+        exit 1
+    fi
     curl -sf "$url" > "$dir/body"
     cmp "$page" "$dir/body"
     rm "$page"
