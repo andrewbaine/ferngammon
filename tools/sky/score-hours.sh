@@ -69,7 +69,7 @@ done
 
 # The id of a run named as tools/sky/names.sh says, or nothing.
 arm_id() {
-    echo "$1" | sed -n 's/^\(dmp\|cbl\|cbf\|jac\)-\([a-z]\{6\}\)-.*/\2/p'
+    echo "$1" | sed -En 's/^(dmp|cbl|cbf|jac)-([a-z]{6})-.*/\2/p'
 }
 runs=$(cd "$local" && for r in *-s*; do
     [ -f "$r/timeline.tsv" ] && [ "$(wc -l < "$r/timeline.tsv")" -gt 1 ] || continue
