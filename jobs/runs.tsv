@@ -47,6 +47,7 @@ aitsxf	ply256	cbl-aitsxf-rqqydws1-c998-b2	cbl	512,512,256	rqqydws1	deep256 cbl s
 oythwr	ply256	dmp-oythwr-wgrofls2-c998-x	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control
 pyamid	ply256	dmp-pyamid-wgrofls2-c998-b1	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots
 mkmvjs	ply256	dmp-mkmvjs-wgrofls2-c998-b2	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16)
+vhzqkl	ply256-mean	dmp-vhzqkl-wgrofls2-c998-b2	dmp	512,512,256	wgrofls2	Repeat ply256 dmp2 with the mean H1/H2 target instead of H2: same 4 h, parent, rate, seeds and filter
 lzxbau	deep4	cbf-lzxbau-oscnlrs1-d9988-x	cbf	512,512,256,256	oscnlrs1	deep256 cbf s1 final deepened by deepen 3 256, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h
 wgntlx	deep4	jac-wgntlx-zijkois2-d9988-x	jac	512,512,256,256	zijkois2	deep256 jac s2 final deepened by deepen 3 256, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h
 whmppi	deep4	cbl-whmppi-rqqydws1-d9988-x	cbl	512,512,256,256	rqqydws1	deep256 cbl s1 final deepened by deepen 3 256, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h
