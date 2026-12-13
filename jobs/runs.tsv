@@ -47,3 +47,17 @@ aitsxf	ply256	cbl-aitsxf-rqqydws1-c998-b2	cbl	512,512,256	rqqydws1	deep256 cbl s
 oythwr	ply256	dmp-oythwr-wgrofls2-c998-x	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, 0-ply sextet, 4096 slots: the control
 pyamid	ply256	dmp-pyamid-wgrofls2-c998-b1	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 1, bellman, 4096 slots
 mkmvjs	ply256	dmp-mkmvjs-wgrofls2-c998-b2	dmp	512,512,256	wgrofls2	deep256 dmp s2 final continued 4 h at constant 5e-6, adam batch 1024, gpu learn, train ply 2, bellman, 256 slots, full filter (8 within 0.16)
+lzxbau	deep4	cbf-lzxbau-oscnlrs1-d9988-x	cbf	512,512,256,256	oscnlrs1	deep256 cbf s1 final deepened by deepen 3 256, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h
+wgntlx	deep4	jac-wgntlx-zijkois2-d9988-x	jac	512,512,256,256	zijkois2	deep256 jac s2 final deepened by deepen 3 256, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h
+whmppi	deep4	cbl-whmppi-rqqydws1-d9988-x	cbl	512,512,256,256	rqqydws1	deep256 cbl s1 final deepened by deepen 3 256, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h
+pzppko	deep4	dmp-pzppko-wgrofls2-d9988-x	dmp	512,512,256,256	wgrofls2	deep256 dmp s2 final deepened by deepen 3 256, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h
+yfumjc	deep4	jac-yfumjc-zijkois2-c998-x	jac	512,512,256	zijkois2	deep256 jac s2 final not deepened, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h: the 3L control
+ofnpoe	deep4	cbl-ofnpoe-rqqydws1-c998-x	cbl	512,512,256	rqqydws1	deep256 cbl s1 final not deepened, adam 5e-5 cosine to 0.1, sextet, 4096 slots, gpu learn, 8 h: the 3L control
+uocguf	deep4	cbf-uocguf-lzxbaus1-c9988-b	cbf	512,512,256,256	lzxbaus1	deep4 cbf s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, 0-ply bellman: the Bellman finish
+wceuoo	deep4	cbf-wceuoo-lzxbaus1-c9988-x	cbf	512,512,256,256	lzxbaus1	deep4 cbf s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, sextet: the sextet finish
+tayczg	deep4	jac-tayczg-wgntlxs1-c9988-b	jac	512,512,256,256	wgntlxs1	deep4 jac s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, 0-ply bellman: the Bellman finish
+gkebuk	deep4	jac-gkebuk-wgntlxs1-c9988-x	jac	512,512,256,256	wgntlxs1	deep4 jac s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, sextet: the sextet finish
+ivckup	deep4	cbl-ivckup-whmppis1-c9988-b	cbl	512,512,256,256	whmppis1	deep4 cbl s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, 0-ply bellman: the Bellman finish
+mlfoun	deep4	cbl-mlfoun-whmppis1-c9988-x	cbl	512,512,256,256	whmppis1	deep4 cbl s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, sextet: the sextet finish
+uisqis	deep4	dmp-uisqis-pzppkos1-c9988-b	dmp	512,512,256,256	pzppkos1	deep4 dmp s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, 0-ply bellman: the Bellman finish
+yhteqz	deep4	dmp-yhteqz-pzppkos1-c9988-x	dmp	512,512,256,256	pzppkos1	deep4 dmp s1 final continued 4 h, adam 1e-5, warmup 10%, cosine to 0.1, 4096 slots, gpu learn, sextet: the sextet finish
