@@ -136,3 +136,11 @@ The rest waited as PENDING: SkyPilot reported no g6.4xlarge spot
 capacity in any zone of either region, and they start as capacity
 frees. dmp-s1 loaded its parent at 58,030,609 games, deepened it to
 512,512,256,256 and trained on the L4 at about 60,000 plies/s.
+
+By 15:27 UTC eight were running, filling the spot quota: all but jac-s1,
+cbl-s2, cbl3-s1 and jac3-s2, which wait for the first wave to end, about
+22:30 UTC. The first wave's rates, from `timeline.tsv` over 29 to 57
+minutes of each run, are within 6% of the design's: cbf 4.91M and 4.89M
+games an hour (4.93M), jac 5.24M (5.13M), cbl 3.91M (4.07M), dmp 3.56M and
+3.43M (3.65M), jac3 5.97M (6.11M), cbl3 4.55M (4.57M). The schedules
+stand.
