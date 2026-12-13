@@ -1,0 +1,117 @@
+# deep4: fern at PureTD's 4-layer shape
+
+**Question and design — 2026-12-13.** Does fern, grown to PureTD's
+4-layer shape (512,512,256,256) and trained by TD alone, reach or pass
+PureTD's 4-layer nets at 0-ply on every rules? And does an exact Bellman
+finish, the way PureTD finished its nets, beat a sextet finish of the same
+hours?
+
+Before training, fern's best (deep256's 512,512,256) is already ahead
+of PureTD 4L on cubeful (bench-gadam 0.0031 against 0.0043) and dmp
+(bench-dmp512 0.0016 against 0.0019). It is behind on money (bench-mgadam
+0.0032 against 0.0022; paired, PureTD less fern, -0.0009 to -0.0011) and
+cubeless (bench-cl512 0.0021 against 0.0015; -0.0006 to -0.0007)
+([results](../results.md)). On money the gap is concentrated in contact
+positions where the mover is 11 or more pips behind with two or more
+back checkers.
+
+**Growing is exact.** `deepen 3 256` adds a relu layer of 256 with
+identity weights and zero biases after the last hidden layer, which is
+a relu, so the grown net starts with exactly its parent's values. This
+was checked on all four parents before launch: `score <bench> <parent>
+<grown>` at 0-ply has `differ 0` and `a-b +0.0000 +/- 0.0000` in every
+decision class, on bench-gadam (0.0031 both), bench-mgadam (0.0032),
+bench-cl512 (0.0021) and bench-dmp512 (0.0016).
+
+**Stage 1, [recipe](../../jobs/sky/deep4.sh).** Each rules' deep256
+best is deepened and trained by deep256's recipe unchanged: alpha 5e-5,
+adam, batch 1024, 4096 slots, `set gpu learn`, sextet, a new cosine to
+0.1 of alpha with fresh moments and no warmup (the
+[restart decision](deep3-restart.md)), for 8 hours. One spot g6.4xlarge
+(an L4) per run, seeds 1801 and 1802. Two 3L controls train the parent
+on, not deepened, by the same recipe, on the two rules where PureTD
+leads. They separate the layer's gain from the extra hours and the
+restart, since parent and control both restart from a net annealed to
+5e-6.
+
+| arm | rules | parent | id |
+|---|---|---|---|
+| cbf | cubeful | deep256 cbf s1, 77639906 | `lzxbau` |
+| jac | jacoby | deep256 jac s2, 68400000 | `wgntlx` |
+| cbl | cubeless | deep256 cbl s1, 63190937 | `whmppi` |
+| dmp | dmp | deep256 dmp s2, 58030609 | `pzppko` |
+| jac3 (3L control) | jacoby | deep256 jac s2 | `yfumjc` |
+| cbl3 (3L control) | cubeless | deep256 cbl s1 | `ofnpoe` |
+
+The schedule ends at 90% of the hours (7.2 h). The rates are deep256's
+measured 0-ply sextet rate for each rules (README, "Training at n-ply"),
+scaled by 512,512,256,256's sextet rate over 512,512,256's from the
+`gpu learn` by-shape table (0.84 with the cube, 0.89 without). That
+gives 4.93M (cubeful), 5.13M (jacoby), 4.07M (cubeless) and 3.65M (dmp)
+games an hour, and 6.11M and 4.57M for the 3L controls. Both estimates
+are good to about 10%. The first hour's timeline will tell; if a
+schedule ends well short of the hours or the hours end well short of
+the schedule, the stage 2 episodes move with it.
+
+**Stage 2, [recipe](../../jobs/sky/deep4f.sh).** It starts from each 4L
+arm's s1 final and runs two legs of 4 hours, one Bellman and one
+sextet, under the same schedule: alpha 1e-5 (twice the parent's final
+rate), a warmup over the first 10% of the leg's games, then a cosine to
+1e-6. Both legs use train ply 0 and seeds 1901 and 1902. PureTD's
+finishing legs were Bellman at 0-ply with rates of 1.8e-5 to 3e-7 and
+1.62e-5 to 2.7e-7. Its Adam steps average 256 positions to fern's 1024
+plies, so its rates are not fern's. 1e-5 is low enough that a restart
+from an annealed net should cost little (ply256's 4 h at a constant 5e-6
+neither gained nor lost), while still decaying, as PureTD's legs did.
+Measured on the money net, the behind-with-back-checkers class should
+move about twice as fast in an hour under Bellman as under sextet, and
+the whole about 0.8-0.9 as fast (../runs/money-noise). Stage 2 is
+launched only after stage 1 has ended.
+
+| rules | Bellman finish | sextet finish | parent |
+|---|---|---|---|
+| cubeful | `uocguf` | `wceuoo` | `lzxbau` s1 |
+| jacoby | `tayczg` | `gkebuk` | `wgntlx` s1 |
+| cubeless | `ivckup` | `mlfoun` | `whmppi` s1 |
+| dmp | `uisqis` | `yhteqz` | `pzppko` s1 |
+
+The Bellman legs end their schedule at 3.6 h of 1.52M (cubeful), 1.61M
+(jacoby), 1.20M (cubeless) and 1.08M (dmp) games an hour. That is
+deep256's 0-ply Bellman rate times the 4L/3L ratio, 0.85 with the cube
+and 0.87 without.
+
+**Judging.** Everything is scored at score ply 0, paired, on every
+benchmark of the rules, PureTD's (`puretd-bench/<rules>`) included,
+with the take/double split for cubeful and jacoby:
+
+- Stage 1: each 4L arm against its parent and against PureTD 4L of its
+  rules (`puretd:../runs/puretd/<rules>-4l.bin`, and `prob5-4l` for
+  cubeless), and for jac and cbl against the 3L control at equal hours
+  (`tools/sky/score-hours.sh`), by seed. The first 1-3 hours are the
+  restart's cost, not the verdict.
+- Stage 2: each Bellman leg less its sextet leg, paired by seed at equal
+  hours, overall and on the behind-with-back-checkers class of the money
+  benchmarks.
+- A new best net of a rules gets its `match` against PureTD 4L, gnubg
+  0-ply and pubeval, a few thousand games or more, luck-adjusted.
+
+**Budget.** Spot L4 at about $0.57 an hour (ply256's fleet), 8 hours
+of job time for each stage 1 run and 4 for each stage 2 run, plus
+startup:
+
+| part | runs | L4 hours | spot | on demand ($1.32/h) |
+|---|---:|---:|---:|---:|
+| stage 1, 4L | 8 | 64 | ~$37 | ~$85 |
+| stage 1, 3L controls | 4 | 32 | ~$18 | ~$42 |
+| stage 2 | 16 | 64 | ~$37 | ~$85 |
+| all | 28 | 160 | ~$92 | ~$211 |
+
+The spot quota runs 8 at once, so stage 1 takes two waves of 8 hours,
+with the 4L runs first in RUNS so they lead, and stage 2 takes two waves
+of 4. The controls can be launched alone, or left out by naming the 4L
+runs on launch.sh's command line.
+
+**Runs.**
+
+| Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
+|---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
