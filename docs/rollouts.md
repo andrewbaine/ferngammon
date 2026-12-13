@@ -946,8 +946,13 @@ decisions where neither missed, each one's loss on them and the paired
 difference, and what each one's misses were charged per move decision.
 A miss is charged the record's worst loss, so the charge is the most the
 engine's move loss could fall if every play it missed were in truth the
-best; the decisions where neither missed are free of that charge. Either
-side may be
+best; the decisions where neither missed are free of that charge. Then
+those decisions are split by class of position, a line a class, each
+with both losses and the paired difference, its error grouped by game:
+no contact, or contact by whether the mover trails the race by 11 pips
+or more (behind) and has 2 or more checkers in the opponent's home board
+or on the bar (2+ back); and, under rules with a cube, by whether the
+cube is centred, the mover's or the opponent's. Either side may be
 `puretd:<export>`, a PureTD net (`src/puretd.h`), which decides as it does
 in play, at 0-ply whatever `set score ply` says; gnubg is scored by
 `tools/gnubg/` instead.

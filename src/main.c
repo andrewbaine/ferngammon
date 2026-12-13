@@ -243,7 +243,10 @@ static const char HELP_BENCH[] =
     "score <bench> <a.net> <b.net>  two nets on the same decisions: a's loss\n"
     "                               less b's, with the error of the paired\n"
     "                               difference; the session's net is left be.\n"
-    "                               Either may be puretd:<export>, at 0-ply\n"
+    "                               Either may be puretd:<export>, at 0-ply.\n"
+    "                               The moves where neither missed are split\n"
+    "                               by class: contact, pips behind, checkers\n"
+    "                               back, and where the cube lies\n"
     "score <bench> [<details>]      the equity the loaded net gives up on a\n"
     "                               benchmark, at set score ply, by kind of\n"
     "                               decision; with <bench>.games, which\n"
@@ -2677,6 +2680,18 @@ static const char *cmd_score_pair(Session *s, const char *bench,
                      pair.hits.decisions, pair.hits_a, pair.hits_b,
                      pair.hits.loss, pair.hits.se, pair.charge_a,
                      pair.charge_b);
+        for (int c = 0; c < SCORE_CLASSES; c++) {
+            const ScoreKind *d = &pair.cls[c];
+            if (d->decisions == 0 ||
+                (c >= SCORE_CUBE_CENTRED &&
+                 !rules_has_cube(score_bench_rules(b))))
+                continue;
+            log_line(stdout, "score %s: %s, ply %d: %-6s %6ld decisions  "
+                     "a %.4f  b %.4f  a-b %+.4f +/- %.4f  where neither "
+                     "missed, %s", bench, rules_name(score_bench_rules(b)),
+                     s->score_ply, "move", d->decisions, pair.cls_a[c],
+                     pair.cls_b[c], d->loss, d->se, score_class_name(c));
+        }
         log_line(stdout, "score %s: a %s, b %s  %.1fs", bench, path_a, path_b,
                  now() - start);
     }

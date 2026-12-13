@@ -104,12 +104,35 @@ void score_run_result(const ScoreBench *b, const ScoreRun *r,
  * charge_a and charge_b are what each one's misses were charged, per move
  * decision: the most its move loss would fall if every play it missed were
  * in truth the best. */
+/* Classes of position, from the mover's side, that split the move decisions
+ * where neither missed. Five by the board: no contact, else whether the
+ * mover trails the race by 11 pips or more (behind) and has 2 or more
+ * checkers in the opponent's home board or on the bar (2+ back). Three by
+ * where the cube lies. Each decision falls in one class of each. */
+enum {
+    SCORE_NO_CONTACT,
+    SCORE_AHEAD_FEW_BACK,
+    SCORE_AHEAD_BACK,
+    SCORE_BEHIND_FEW_BACK,
+    SCORE_BEHIND_BACK,
+    SCORE_CUBE_CENTRED,
+    SCORE_CUBE_MOVER,
+    SCORE_CUBE_OPPONENT,
+    SCORE_CLASSES
+};
+
+/* The class's name in score's log lines. */
+const char *score_class_name(int cls);
+
 typedef struct {
     ScoreKind kind[SCORE_KINDS];
     long differ[SCORE_KINDS];
     ScoreKind hits;
     double hits_a, hits_b;
     double charge_a, charge_b;
+    /* hits, hits_a and hits_b again for each class's decisions alone. */
+    ScoreKind cls[SCORE_CLASSES];
+    double cls_a[SCORE_CLASSES], cls_b[SCORE_CLASSES];
     bool by_games;
 } ScorePair;
 

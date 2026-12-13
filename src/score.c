@@ -337,9 +337,47 @@ static void cluster_mean(const double *t, const double *n, long units,
               : 0;
 }
 
+/* Bit c set for each class c (score.h) of the position s. */
+static unsigned classes_of(const GameState *s) {
+    const int8_t *c = s->checkers;
+    int pip_me = 0, pip_op = 0, back_me = 0, back_op = BAR, back = 0;
+    for (int p = OPP_BAR; p <= BAR; p++) {
+        if (c[p] > 0) {
+            pip_me += p * c[p];
+            back_me = p;
+            if (p > BAR - 1 - HOME)
+                back += c[p];
+        } else if (c[p] < 0) {
+            pip_op -= (BAR - p) * c[p];
+            if (back_op == BAR)
+                back_op = p;
+        }
+    }
+    int board;
+    if (back_me <= back_op)
+        board = SCORE_NO_CONTACT;
+    else if (pip_op - pip_me <= -11)
+        board = back >= 2 ? SCORE_BEHIND_BACK : SCORE_BEHIND_FEW_BACK;
+    else
+        board = back >= 2 ? SCORE_AHEAD_BACK : SCORE_AHEAD_FEW_BACK;
+    int cube = s->cube == CUBE_CENTERED ? SCORE_CUBE_CENTRED
+               : s->cube == s->turn     ? SCORE_CUBE_MOVER
+                                        : SCORE_CUBE_OPPONENT;
+    return 1u << board | 1u << cube;
+}
+
+const char *score_class_name(int cls) {
+    static const char *const names[SCORE_CLASSES] = {
+        "no contact",      "not behind, <2 back", "not behind, 2+ back",
+        "behind, <2 back", "behind, 2+ back",     "cube centred",
+        "cube mover's",    "cube opponent's"};
+    return cls >= 0 && cls < SCORE_CLASSES ? names[cls] : "?";
+}
+
 struct ScoreBench {
     BenchHeader h;
     Decision *dec;
+    unsigned *cls; /* each record's classes_of */
     long n;
     long *prov_rec, *prov_unit; /* the provenance, or NULL */
     long lines;
@@ -366,6 +404,7 @@ void score_bench_free(ScoreBench *b) {
         free(b->dec[i].loss);
     }
     free(b->dec);
+    free(b->cls);
     free(b->prov_rec);
     free(b->prov_unit);
     bench_header_free(&b->h);
@@ -380,6 +419,9 @@ ScoreBench *score_bench_load(const char *path, const char *games, char *err,
         free(b);
         return NULL;
     }
+    b->cls = must(malloc((size_t)(b->n > 0 ? b->n : 1) * sizeof *b->cls));
+    for (long i = 0; i < b->n; i++)
+        b->cls[i] = classes_of(&b->dec[i].state);
     if (games == NULL) {
         b->units = b->n;
         return b;
@@ -458,10 +500,10 @@ typedef enum { OF_A, OF_B, A_LESS_B, A_MISSES, B_MISSES } Quantity;
  * unit and summed in order, so that the threads cannot change it. b may be
  * NULL for OF_A. A_MISSES is a's loss where it missed and 0 elsewhere, and
  * B_MISSES b's. With hits set, only the move decisions where neither a nor
- * b missed count. */
+ * b missed count; with cls not negative, only the records of that class. */
 static void totals(const ScoreBench *bench, const ScoreRun *a,
-                   const ScoreRun *b, Quantity what, bool hits, ScoreKind *kinds,
-                   long *differ) {
+                   const ScoreRun *b, Quantity what, bool hits, int cls,
+                   ScoreKind *kinds, long *differ) {
     long units = bench->units;
     double *t = must(malloc((size_t)units * sizeof *t));
     double *cnt = must(malloc((size_t)units * sizeof *cnt));
@@ -480,6 +522,8 @@ static void totals(const ScoreBench *bench, const ScoreRun *a,
             double w = prov ? 1 : (double)bench->dec[i].weight;
             const Outcome *o = &a->out[i];
             if (hits && (o->miss || (b != NULL && b->out[i].miss)))
+                continue;
+            if (cls >= 0 && !(bench->cls[i] >> cls & 1))
                 continue;
             for (int j = 0; j < 3; j++) {
                 if ((k != SCORE_ALL && k != j) || isnan(o->loss[j]) ||
@@ -523,25 +567,33 @@ void score_run_result(const ScoreBench *b, const ScoreRun *r,
                       ScoreResult *result) {
     memset(result, 0, sizeof *result);
     result->by_games = b->prov_rec != NULL;
-    totals(b, r, NULL, OF_A, false, result->kind, NULL);
+    totals(b, r, NULL, OF_A, false, -1, result->kind, NULL);
 }
 
 void score_run_pair(const ScoreBench *bench, const ScoreRun *a,
                     const ScoreRun *b, ScorePair *pair) {
     memset(pair, 0, sizeof *pair);
     pair->by_games = bench->prov_rec != NULL;
-    totals(bench, a, b, A_LESS_B, false, pair->kind, pair->differ);
+    totals(bench, a, b, A_LESS_B, false, -1, pair->kind, pair->differ);
     ScoreKind k[SCORE_KINDS];
-    totals(bench, a, b, A_LESS_B, true, k, NULL);
+    totals(bench, a, b, A_LESS_B, true, -1, k, NULL);
     pair->hits = k[SCORE_MOVE];
-    totals(bench, a, b, OF_A, true, k, NULL);
+    totals(bench, a, b, OF_A, true, -1, k, NULL);
     pair->hits_a = k[SCORE_MOVE].loss;
-    totals(bench, a, b, OF_B, true, k, NULL);
+    totals(bench, a, b, OF_B, true, -1, k, NULL);
     pair->hits_b = k[SCORE_MOVE].loss;
-    totals(bench, a, b, A_MISSES, false, k, NULL);
+    totals(bench, a, b, A_MISSES, false, -1, k, NULL);
     pair->charge_a = k[SCORE_MOVE].loss;
-    totals(bench, a, b, B_MISSES, false, k, NULL);
+    totals(bench, a, b, B_MISSES, false, -1, k, NULL);
     pair->charge_b = k[SCORE_MOVE].loss;
+    for (int c = 0; c < SCORE_CLASSES; c++) {
+        totals(bench, a, b, A_LESS_B, true, c, k, NULL);
+        pair->cls[c] = k[SCORE_MOVE];
+        totals(bench, a, b, OF_A, true, c, k, NULL);
+        pair->cls_a[c] = k[SCORE_MOVE].loss;
+        totals(bench, a, b, OF_B, true, c, k, NULL);
+        pair->cls_b[c] = k[SCORE_MOVE].loss;
+    }
 }
 
 static void write_details(const ScoreBench *b, const ScoreRun *r, FILE *f) {
