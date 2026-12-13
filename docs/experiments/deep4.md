@@ -115,3 +115,24 @@ runs on launch.sh's command line.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
+| cbf-s1 | `cbf-lzxbau-oscnlrs1-d9988-x-s1` | 1926 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| jac-s1 | `jac-wgntlx-zijkois2-d9988-x-s1` | 1927 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| cbl-s1 | `cbl-whmppi-rqqydws1-d9988-x-s1` | 1928 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| dmp-s1 | `dmp-pzppko-wgrofls2-d9988-x-s1` | 1929 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| cbf-s2 | `cbf-lzxbau-oscnlrs1-d9988-x-s2` | 1930 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| jac-s2 | `jac-wgntlx-zijkois2-d9988-x-s2` | 1931 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| cbl-s2 | `cbl-whmppi-rqqydws1-d9988-x-s2` | 1932 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| dmp-s2 | `dmp-pzppko-wgrofls2-d9988-x-s2` | 1933 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| jac3-s1 | `jac-yfumjc-zijkois2-c998-x-s1` | 1934 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| cbl3-s1 | `cbl-ofnpoe-rqqydws1-c998-x-s1` | 1935 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| jac3-s2 | `jac-yfumjc-zijkois2-c998-x-s2` | 1936 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| cbl3-s2 | `cbl-ofnpoe-rqqydws1-c998-x-s2` | 1937 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+
+**Launch, stage 1: 2026-12-13.** Jobs 1926-1937 were submitted from
+14:19 to 14:29 UTC from main a0ccf12, on spot g6.4xlarge in us-east-1
+or us-east-2. The estimated cost is about $55 (96 L4 hours at about
+$0.57). By 14:40 four were running (cbf-s1, dmp-s1, cbf-s2, cbl3-s2).
+The rest waited as PENDING: SkyPilot reported no g6.4xlarge spot
+capacity in any zone of either region, and they start as capacity
+frees. dmp-s1 loaded its parent at 58,030,609 games, deepened it to
+512,512,256,256 and trained on the L4 at about 60,000 plies/s.
