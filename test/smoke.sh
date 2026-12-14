@@ -975,6 +975,13 @@ grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-
 # ... and split by class of position, none by the cube's on a cubeless one.
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-9.]*  b [0-9.]*  a-b +0.0000 +/- 0.0000  where neither missed, \(no contact\|\(not \)\{0,1\}behind, \(<2\|2+\) back\)$" "$dir/score2"
 if grep -q "where neither missed, cube" "$dir/score2"; then echo "cube classes on a cubeless benchmark"; exit 1; fi
+# With a cap, the lines where neither missed say so, the others do not.
+printf 'set threads 2\nset score cap 0.05\nscore %s/m.bm %s/tes2/latest.net %s/tes2/latest.net\n' "$dir" "$dir" "$dir" | $fern > "$dir/score2c"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-9.]*  b [0-9.]*  a-b +0.0000 +/- 0.0000  where neither missed, each loss capped at 0.05; misses charged a 0.0000  b 0.0000$" "$dir/score2c"
+grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: move   *[0-9]* decisions  a [0-9.]*  b [0-9.]*  a-b +0.0000 +/- 0.0000  where neither missed, each loss capped at 0.05, \(no contact\|\(not \)\{0,1\}behind, \(<2\|2+\) back\)$" "$dir/score2c"
+grep -q "differ 0  missed 0 0  (1 games)$" "$dir/score2c"
+if printf 'set score cap 0\n' | $fern 2> "$dir/errcap"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: score cap is off or an equity above 0$" "$dir/errcap"
 mkdir "$dir/run2" && cp "$dir/tes2/latest.net" "$dir/run2/1.net" && cp "$dir/tes2/latest.net" "$dir/run2/2.net"
 printf 'set threads 2\nscore-run %s/m.bm %s/run2\n' "$dir" "$dir" | $fern > "$dir/score3"
 grep -q "^${ts}score $dir/m.bm: cubeless, ply 0: *1  loss [0-9.]* +/- [0-9.]*  best [0-9.]*%  missed 0$" "$dir/score3"

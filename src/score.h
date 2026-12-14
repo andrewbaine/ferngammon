@@ -103,7 +103,9 @@ void score_run_result(const ScoreBench *b, const ScoreRun *r,
  * benchmark's net; hits_a and hits_b are each one's mean loss on them.
  * charge_a and charge_b are what each one's misses were charged, per move
  * decision: the most its move loss would fall if every play it missed were
- * in truth the best. */
+ * in truth the best. With cap above 0, each side's loss on a decision
+ * counts as at most cap in hits, hits_a, hits_b and the classes', so that a
+ * few blunders cannot carry them; cap is 0 for none. */
 /* Classes of position, from the mover's side, that split the move decisions
  * where neither missed. Five by the board: no contact, else whether the
  * mover trails the race by 11 pips or more (behind) and has 2 or more
@@ -133,10 +135,11 @@ typedef struct {
     /* hits, hits_a and hits_b again for each class's decisions alone. */
     ScoreKind cls[SCORE_CLASSES];
     double cls_a[SCORE_CLASSES], cls_b[SCORE_CLASSES];
+    double cap; /* as given, 0 for none */
     bool by_games;
 } ScorePair;
 
 void score_run_pair(const ScoreBench *bench, const ScoreRun *a,
-                    const ScoreRun *b, ScorePair *pair);
+                    const ScoreRun *b, double cap, ScorePair *pair);
 
 #endif

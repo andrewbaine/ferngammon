@@ -952,7 +952,15 @@ with both losses and the paired difference, its error grouped by game:
 no contact, or contact by whether the mover trails the race by 11 pips
 or more (behind) and has 2 or more checkers in the opponent's home board
 or on the bar (2+ back); and, under rules with a cube, by whether the
-cube is centred, the mover's or the opponent's. Either side may be
+cube is centred, the mover's or the opponent's. With `set score cap
+<equity>`, each side's loss on a decision counts as at most the cap in
+the lines where neither missed, which then say "each loss capped at"; the
+other lines and the misses' charge are left whole. A few blunders can
+carry a class's mean: on `bench-money/money.bm`, PureTD's
+`cubeful-3l-27a728cf` against `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/
+68400000.net`, behind with fewer than 2 back gave -0.0053 +/- 0.0053
+uncapped and -0.0000 +/- 0.0009 capped at 0.05, while not behind with 2+
+back went from -0.0010 +/- 0.0007 to -0.0011 +/- 0.0004. Either side may be
 `puretd:<export>`, a PureTD net (`src/puretd.h`), which decides as it does
 in play, at 0-ply whatever `set score ply` says; gnubg is scored by
 `tools/gnubg/` instead.
@@ -1033,6 +1041,7 @@ positions, and exact bearoff databases.
 | `set score ply <n>`                    | 0       | (not in a file)          |
 | `set score play-candidates <n>`        | 8       | (not in a file)          |
 | `set score play-delta <equity>`        | 0.16    | (not in a file)          |
+| `set score cap <equity>\|off`          | off     | (not in a file)          |
 
 `threads` applies to both steps and is not in the header, since it changes
 nothing in the file. Both steps need a net loaded with `load weights`, and

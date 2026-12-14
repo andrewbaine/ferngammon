@@ -496,14 +496,19 @@ void score_run_free(ScoreRun *r) {
 /* What totals averages: a's loss, b's, or a's less b's. */
 typedef enum { OF_A, OF_B, A_LESS_B, A_MISSES, B_MISSES } Quantity;
 
+static double capped(double loss, double cap) {
+    return cap > 0 && loss > cap ? cap : loss;
+}
+
 /* Each kind's mean of a per-decision quantity and its error, grouped by
  * unit and summed in order, so that the threads cannot change it. b may be
  * NULL for OF_A. A_MISSES is a's loss where it missed and 0 elsewhere, and
  * B_MISSES b's. With hits set, only the move decisions where neither a nor
- * b missed count; with cls not negative, only the records of that class. */
+ * b missed count; with cls not negative, only the records of that class.
+ * With cap above 0, each side's loss on a decision counts as at most cap. */
 static void totals(const ScoreBench *bench, const ScoreRun *a,
                    const ScoreRun *b, Quantity what, bool hits, int cls,
-                   ScoreKind *kinds, long *differ) {
+                   double cap, ScoreKind *kinds, long *differ) {
     long units = bench->units;
     double *t = must(malloc((size_t)units * sizeof *t));
     double *cnt = must(malloc((size_t)units * sizeof *cnt));
@@ -534,15 +539,15 @@ static void totals(const ScoreBench *bench, const ScoreRun *a,
                 if ((what == A_LESS_B || what == OF_B) &&
                     isnan(b->out[i].loss[j]))
                     continue;
-                double x = o->loss[j];
+                double x = capped(o->loss[j], cap);
                 if (what == OF_B) {
-                    x = b->out[i].loss[j];
+                    x = capped(b->out[i].loss[j], cap);
                 } else if (what == A_MISSES || what == B_MISSES) {
                     const Outcome *m = what == A_MISSES ? o : &b->out[i];
-                    x = m->miss ? m->loss[j] : 0;
+                    x = m->miss ? capped(m->loss[j], cap) : 0;
                 } else if (what == A_LESS_B) {
                     const Outcome *ob = &b->out[i];
-                    x -= ob->loss[j];
+                    x -= capped(ob->loss[j], cap);
                     bool same = j == SCORE_TAKE
                                     ? strcmp(o->take, ob->take) == 0
                                     : strcmp(o->choice, ob->choice) == 0;
@@ -567,31 +572,32 @@ void score_run_result(const ScoreBench *b, const ScoreRun *r,
                       ScoreResult *result) {
     memset(result, 0, sizeof *result);
     result->by_games = b->prov_rec != NULL;
-    totals(b, r, NULL, OF_A, false, -1, result->kind, NULL);
+    totals(b, r, NULL, OF_A, false, -1, 0, result->kind, NULL);
 }
 
 void score_run_pair(const ScoreBench *bench, const ScoreRun *a,
-                    const ScoreRun *b, ScorePair *pair) {
+                    const ScoreRun *b, double cap, ScorePair *pair) {
     memset(pair, 0, sizeof *pair);
+    pair->cap = cap;
     pair->by_games = bench->prov_rec != NULL;
-    totals(bench, a, b, A_LESS_B, false, -1, pair->kind, pair->differ);
+    totals(bench, a, b, A_LESS_B, false, -1, 0, pair->kind, pair->differ);
     ScoreKind k[SCORE_KINDS];
-    totals(bench, a, b, A_LESS_B, true, -1, k, NULL);
+    totals(bench, a, b, A_LESS_B, true, -1, cap, k, NULL);
     pair->hits = k[SCORE_MOVE];
-    totals(bench, a, b, OF_A, true, -1, k, NULL);
+    totals(bench, a, b, OF_A, true, -1, cap, k, NULL);
     pair->hits_a = k[SCORE_MOVE].loss;
-    totals(bench, a, b, OF_B, true, -1, k, NULL);
+    totals(bench, a, b, OF_B, true, -1, cap, k, NULL);
     pair->hits_b = k[SCORE_MOVE].loss;
-    totals(bench, a, b, A_MISSES, false, -1, k, NULL);
+    totals(bench, a, b, A_MISSES, false, -1, 0, k, NULL);
     pair->charge_a = k[SCORE_MOVE].loss;
-    totals(bench, a, b, B_MISSES, false, -1, k, NULL);
+    totals(bench, a, b, B_MISSES, false, -1, 0, k, NULL);
     pair->charge_b = k[SCORE_MOVE].loss;
     for (int c = 0; c < SCORE_CLASSES; c++) {
-        totals(bench, a, b, A_LESS_B, true, c, k, NULL);
+        totals(bench, a, b, A_LESS_B, true, c, cap, k, NULL);
         pair->cls[c] = k[SCORE_MOVE];
-        totals(bench, a, b, OF_A, true, c, k, NULL);
+        totals(bench, a, b, OF_A, true, c, cap, k, NULL);
         pair->cls_a[c] = k[SCORE_MOVE].loss;
-        totals(bench, a, b, OF_B, true, c, k, NULL);
+        totals(bench, a, b, OF_B, true, c, cap, k, NULL);
         pair->cls_b[c] = k[SCORE_MOVE].loss;
     }
 }

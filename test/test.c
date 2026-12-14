@@ -4869,7 +4869,7 @@ static void test_score(void) {
         score_run_result(bb, rb, &sb);
         CHECK(memcmp(&sa, &r, sizeof sa) == 0); /* as score_file */
         ScorePair same, pair;
-        score_run_pair(bb, ra, ra2, &same);
+        score_run_pair(bb, ra, ra2, 0, &same);
         CHECK(same.kind[SCORE_ALL].loss == 0 && same.kind[SCORE_ALL].se == 0 &&
               same.differ[SCORE_ALL] == 0);
         /* Where neither missed: records 0 and 2, weights 1 and 2, not
@@ -4879,7 +4879,17 @@ static void test_score(void) {
               same.hits_a == same.hits_b);
         CHECK(fabs(same.charge_a - 3 * 0.08 / 6) < 1e-9 &&
               same.charge_a == same.charge_b);
-        score_run_pair(bb, ra, rb, &pair);
+        /* A cap below each hit's loss of 0.05 makes each count as the cap,
+         * and leaves the misses' charge and the kinds alone. */
+        ScorePair capped;
+        score_run_pair(bb, ra, ra2, 0.01, &capped);
+        CHECK(capped.cap == 0.01 && capped.hits.decisions == 3 &&
+              capped.hits.loss == 0);
+        CHECK(fabs(capped.hits_a - 2 * 0.01 / 3) < 1e-9 &&
+              capped.hits_a == capped.hits_b);
+        CHECK(capped.charge_a == same.charge_a &&
+              memcmp(capped.kind, same.kind, sizeof same.kind) == 0);
+        score_run_pair(bb, ra, rb, 0, &pair);
         for (int k = 0; k < SCORE_KINDS; k++)
             CHECK(fabs(pair.kind[k].loss -
                        (sa.kind[k].loss - sb.kind[k].loss)) < 1e-12);

@@ -329,7 +329,8 @@ doubles and takes, with standard errors over whole games when the sample's
 provenance is beside the benchmark. `score <bench> <a.net> <b.net>`
 compares two nets on the same decisions, with the much smaller error of
 their paired difference, overall and split by class of position (contact,
-pips behind, checkers back, the cube's place); either may be
+pips behind, checkers back, the cube's place), each loss in the split
+capped at `set score cap` if it is set; either may be
 `puretd:<export>`, a PureTD net deciding as it does in play, at 0-ply. And `score-run <bench> <dir> [<every>]` scores a
 run's checkpoints, each against the one before.
 

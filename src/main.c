@@ -246,7 +246,9 @@ static const char HELP_BENCH[] =
     "                               Either may be puretd:<export>, at 0-ply.\n"
     "                               The moves where neither missed are split\n"
     "                               by class: contact, pips behind, checkers\n"
-    "                               back, and where the cube lies\n"
+    "                               back, and where the cube lies; with set\n"
+    "                               score cap, each loss in those lines\n"
+    "                               counts as at most the cap\n"
     "score <bench> [<details>]      the equity the loaded net gives up on a\n"
     "                               benchmark, at set score ply, by kind of\n"
     "                               decision; with <bench>.games, which\n"
@@ -259,6 +261,8 @@ static const char HELP_BENCH[] =
     "set score ply <n>              the engine's depth, 0..4 (default 0)\n"
     "set score play-candidates <n>  plays its search considers (default 8)\n"
     "set score play-delta <eq>      ... within this of the best (default 0.16)\n"
+    "set score cap <eq>|off         the cap on a loss where neither missed in\n"
+    "                               score <bench> <a> <b> (default off)\n"
     "merge <out> <sample> <shard>...  the shards of a rollout as one\n"
     "                               benchmark, in the sample's order; or\n"
     "                               merge <out> <sample> <pattern> <k>, the\n"
@@ -302,6 +306,7 @@ typedef struct {
     double sample_play_delta, sample_delta, sample_cube_delta;
     int score_ply, score_play_candidates;
     double score_play_delta;
+    double score_cap; /* score <bench> <a> <b>'s cap on a loss, 0 for none */
     long rollout_games;
     int rollout_truncate; /* 0 for off */
     bool rollout_vr;
@@ -2256,6 +2261,17 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (!parse_long(value, 1, &n) || n > ROLL_PLAYS_MAX)
             return "score play-candidates is a positive number";
         s->score_play_candidates = (int)n;
+    } else if (strcmp(key, "score cap") == 0) {
+        char *end;
+        errno = 0;
+        double d = strtod(value, &end);
+        if (strcmp(value, "off") == 0)
+            s->score_cap = 0;
+        else if (errno != 0 || end == value || *end != '\0' || !(d > 0) ||
+                 d > 1000)
+            return "score cap is off or an equity above 0";
+        else
+            s->score_cap = d;
     } else if (strcmp(key, "sample decisions") == 0) {
         if (strcmp(value, "off") == 0)
             s->sample_decisions = 0;
@@ -2657,7 +2673,11 @@ static const char *cmd_score_pair(Session *s, const char *bench,
     }
     if (err == NULL) {
         ScorePair pair;
-        score_run_pair(b, run[0], run[1], &pair);
+        score_run_pair(b, run[0], run[1], s->score_cap, &pair);
+        char capped[64] = "";
+        if (pair.cap > 0)
+            snprintf(capped, sizeof capped, ", each loss capped at %g",
+                     pair.cap);
         static const char *const names[] = {"move", "double", "take", "all"};
         for (int k = 0; k < SCORE_KINDS; k++) {
             const ScoreKind *d = &pair.kind[k];
@@ -2675,10 +2695,10 @@ static const char *cmd_score_pair(Session *s, const char *bench,
         if (pair.hits.decisions > 0)
             log_line(stdout, "score %s: %s, ply %d: %-6s %6ld decisions  "
                      "a %.4f  b %.4f  a-b %+.4f +/- %.4f  where neither "
-                     "missed; misses charged a %.4f  b %.4f", bench,
+                     "missed%s; misses charged a %.4f  b %.4f", bench,
                      rules_name(score_bench_rules(b)), s->score_ply, "move",
                      pair.hits.decisions, pair.hits_a, pair.hits_b,
-                     pair.hits.loss, pair.hits.se, pair.charge_a,
+                     pair.hits.loss, pair.hits.se, capped, pair.charge_a,
                      pair.charge_b);
         for (int c = 0; c < SCORE_CLASSES; c++) {
             const ScoreKind *d = &pair.cls[c];
@@ -2688,9 +2708,10 @@ static const char *cmd_score_pair(Session *s, const char *bench,
                 continue;
             log_line(stdout, "score %s: %s, ply %d: %-6s %6ld decisions  "
                      "a %.4f  b %.4f  a-b %+.4f +/- %.4f  where neither "
-                     "missed, %s", bench, rules_name(score_bench_rules(b)),
+                     "missed%s, %s", bench, rules_name(score_bench_rules(b)),
                      s->score_ply, "move", d->decisions, pair.cls_a[c],
-                     pair.cls_b[c], d->loss, d->se, score_class_name(c));
+                     pair.cls_b[c], d->loss, d->se, capped,
+                     score_class_name(c));
         }
         log_line(stdout, "score %s: a %s, b %s  %.1fs", bench, path_a, path_b,
                  now() - start);
@@ -2769,7 +2790,7 @@ static const char *cmd_score_run(Session *s, const char *bench,
             char step[96] = "";
             if (prev != NULL) {
                 ScorePair pair;
-                score_run_pair(b, run, prev, &pair);
+                score_run_pair(b, run, prev, 0, &pair);
                 snprintf(step, sizeof step, "  vs %llu %+.4f +/- %.4f",
                          prev_games, pair.kind[SCORE_ALL].loss,
                          pair.kind[SCORE_ALL].se);
