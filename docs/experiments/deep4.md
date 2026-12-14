@@ -144,3 +144,9 @@ minutes of each run, are within 6% of the design's: cbf 4.91M and 4.89M
 games an hour (4.93M), jac 5.24M (5.13M), cbl 3.91M (4.07M), dmp 3.56M and
 3.43M (3.65M), jac3 5.97M (6.11M), cbl3 4.55M (4.57M). The schedules
 stand.
+
+The second wave started as the first ended. By their `train.log`s, jac-s1
+began training at 21:58 UTC, cbl-s2 at 22:00, cbl3-s1 at 22:03 and
+jac3-s2 at 22:05, each about seven and a half hours after it was
+submitted. All twelve jobs ended SUCCEEDED with no spot recoveries, and
+every run wrote its `done` marker. The last, cbl-s2, finished at 05:38 UTC on 2026-12-14.
