@@ -1,3 +1,10 @@
+# The aoe sandbox image for agents on ferngammon: aoe's dev sandbox with
+# the build tools, bd, SkyPilot and the AWS CLI. Build it from the tree:
+#
+#     docker build -t ferngammon-agent:latest docker/agent
+#
+# aoe takes the image from [sandbox] default_image in its global or a
+# profile's config.toml; a repo's own config may not set it.
 ARG AOE_VERSION=latest
 FROM ghcr.io/agent-of-empires/aoe-dev-sandbox:${AOE_VERSION}
 
@@ -12,8 +19,13 @@ RUN apt-get update && apt-get install -y \
     rsync \
     && rm -rf /var/lib/apt/lists/*
 
-# Beads
-RUN npm install -g @beads/bd
+# Beads, pinned: every bd on the shared Dolt server must expect the same
+# schema, so this follows the host's bd (bd --version) and moves with it.
+# npm puts its link in nvm's bin, which is not on PATH; the package
+# ships the native binary, so link that into /usr/local/bin.
+ARG BD_VERSION=1.3.4
+RUN npm install -g "@beads/bd@${BD_VERSION}" && \
+    ln -sf "$(npm root -g)/@beads/bd/bin/bd" /usr/local/bin/bd
 
 # SkyPilot client
 ENV UV_TOOL_BIN_DIR=/usr/local/bin
