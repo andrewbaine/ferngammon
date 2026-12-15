@@ -29,9 +29,10 @@ ls)
 esac
 X
 printf '#!/bin/sh\necho "sky $*" >> "$SKYLOG"\n' > "$tmp/bin/sky"
-# No API server, so tools/sky/api.sh starts the stand-in sky's.
-printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/pgrep"
-chmod +x "$tmp/bin/aws" "$tmp/bin/sky" "$tmp/bin/pgrep"
+# The server's container runs, so tools/sky/api.sh only checks that sky
+# is logged in to it.
+printf '#!/bin/sh\necho true\n' > "$tmp/bin/docker"
+chmod +x "$tmp/bin/aws" "$tmp/bin/sky" "$tmp/bin/docker"
 
 cd "$tmp/repo"
 cp "$top/tools/sky/rollout-launch.sh" "$top/tools/sky/api.sh" tools/sky/
@@ -47,6 +48,7 @@ git -c user.name=t -c user.email=t@t commit -qm one
 one=$(git rev-parse --short HEAD)
 
 launch() {
+    SKYPILOT_API_SERVER_ENDPOINT=http://fern:pw@127.0.0.1:46580 \
     HOME=$tmp/home PATH="$tmp/bin:$PATH" S3=$tmp/s3 SKYLOG=$tmp/sky.log \
         sh tools/sky/rollout-launch.sh r net.net sample.bm settings 4 "$@" 2>&1
 }

@@ -1130,23 +1130,17 @@ its shards with `sky`, which must be on PATH. The jobs share
 
   `merge` also takes the shards' names one by one, but a command line holds
   only 16 words, so a pattern is the way for many shards.
-- **The API server.** `sky` talks to a local SkyPilot API server, which
-  starts itself on the first `sky` command after it stops and keeps that
-  shell's cwd. Started from an agent's worktree, it loses its cwd when
-  aoe deletes the worktree, and every launch after that half fails:
-  `Failed to rsync up ... original_user_yaml` (rsync code 3) or getcwd
-  errors, and jobs that are registered but sit PENDING with no submit
-  time and empty controller logs. Cancel them, then
-  `sky api stop; (cd ~ && sky api start)`. Every `tools/sky/*-launch.sh`
-  does this itself before its first launch (`tools/sky/api.sh`): it
-  starts a server that is not running from `$HOME`, and restarts one
-  whose cwd is gone, saying so. A server in a worktree that still exists
-  only gets a warning, since restarting it would cut other agents'
-  requests. The server holds AWS credentials for every agent that can
-  reach it, aoe's sandboxes included, so it runs as the IAM user
-  `skypilot-server`, which may do only what jobs need
-  (`tools/sky/iam/README.md`); `api.sh` starts it so, and so does the
-  launchd job `local.skypilot.api` that keeps it running.
+- **The API server.** `sky` talks to the SkyPilot API server in the
+  container `fern-sky-api`, which asks for a password and holds only a
+  scoped AWS key (`tools/sky/server.md`). Every `tools/sky/*-launch.sh`
+  brings it up first if it is down (`tools/sky/api.sh`), and stops if
+  `sky` is not logged in to it: without the password in its endpoint,
+  `sky` starts a server of its own on the Mac instead. Such a server
+  keeps the cwd of the shell that started it, and started from an
+  agent's worktree it loses that cwd when aoe deletes the worktree: every
+  launch after that half fails, with `Failed to rsync up ...
+  original_user_yaml` (rsync code 3) or getcwd errors, and jobs that are
+  registered but sit PENDING. Seen on 2026-12-09, before the container.
 
 ## Cost
 

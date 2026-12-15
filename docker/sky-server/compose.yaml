@@ -1,0 +1,40 @@
+# The SkyPilot API server that launches fern's cloud jobs, for the host
+# and every aoe sandbox. Bring it up from the tree:
+#
+#     docker compose -f docker/sky-server/compose.yaml up -d
+#
+# It runs in a container, not on the Mac, for two reasons. Its version is
+# pinned here rather than being whatever is installed on the Mac. And
+# basic auth only works in a container: SkyPilot lets any request from a
+# loopback address skip it, and Docker Desktop delivers a sandbox's
+# connection to a server on the Mac from 127.0.0.1. In here, the host's
+# requests and the sandboxes' both arrive from Docker's gateway and must
+# log in. tools/sky/server.md says how to set it up and log in.
+#
+# The server's state is ~/.sky-server on the Mac, mounted where it was
+# made, at ~/.sky with the same HOME, because its database holds absolute
+# paths. It is not the Mac's own ~/.sky: logging a client in rewrites
+# ~/.sky/user_hash, which names the server's jobs controller.
+name: fern-sky
+services:
+  api:
+    # Follows SKY_VERSION in docker/agent/Dockerfile and the Mac's client.
+    image: berkeleyskypilot/skypilot:0.13.0
+    container_name: fern-sky-api
+    command: sky api start --deploy --foreground
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:46580:46580"
+    environment:
+      HOME: ${HOME}
+      ENABLE_BASIC_AUTH: "true"
+      # The scoped IAM user of tools/sky/iam/, never an admin profile.
+      AWS_PROFILE: skypilot-server
+      AWS_DEFAULT_REGION: us-east-2
+    # SKYPILOT_INITIAL_BASIC_AUTH=fern:<apr1 hash>, made once; outside git.
+    env_file: ${HOME}/.sky-server.env
+    volumes:
+      - ${HOME}/.sky-server:${HOME}/.sky
+      - ${HOME}/sky_logs:${HOME}/sky_logs
+      # Only the key: ~/.aws also holds the admin SSO session.
+      - ${HOME}/.aws/credentials:${HOME}/.aws/credentials:ro

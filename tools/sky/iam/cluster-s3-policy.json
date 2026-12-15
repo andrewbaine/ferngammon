@@ -27,6 +27,12 @@
                 "arn:aws:s3:::fern-runs",
                 "arn:aws:s3:::speedy-checkpoints"
             ]
+        },
+        {
+            "Sid": "ListBucketNames",
+            "Effect": "Allow",
+            "Action": "s3:ListAllMyBuckets",
+            "Resource": "*"
         }
     ]
 }

@@ -13,9 +13,9 @@ launches.
 
 `skypilot-server` is the server's identity: an access key in
 `~/.aws/credentials` under the profile `skypilot-server`, which the
-launchd job `local.skypilot.api` selects with `AWS_PROFILE`. A key does not
-expire as an SSO session does, so the server can collect a run that
-outlasts the user's login.
+server's container (`docker/sky-server/compose.yaml`) mounts read-only
+and selects with `AWS_PROFILE`. A key does not expire as an SSO session
+does, so the server can collect a run that outlasts the user's login.
 
 `skypilot-v1` is the role SkyPilot gives every cluster, the jobs
 controller included, which launches jobs' clusters with it. SkyPilot made
@@ -23,13 +23,14 @@ it with `AmazonEC2FullAccess` and `AmazonS3FullAccess`; the second is
 replaced by `cluster-s3-policy.json`. EC2 stays full, since the
 controller needs it to launch and recover clusters.
 
-`~/.sky/config.yaml` sets `aws.remote_identity: SERVICE_ACCOUNT`. Without
+The server's `~/.sky/config.yaml` (`~/.sky-server` on the Mac) sets
+`aws.remote_identity: SERVICE_ACCOUNT`. Without
 it SkyPilot copies `~/.aws/credentials`, the key included, to every
 cluster it launches when the server uses a key rather than SSO.
 
-The server may also list the account's bucket names
-(`s3:ListAllMyBuckets`), not their contents: `sky check` counts AWS
-storage as broken without it.
+Both may also list the account's bucket names (`s3:ListAllMyBuckets`),
+not their contents: `sky check`, which the jobs controller runs before
+every job, counts AWS storage as broken without it.
 
 Both policies deny deleting the buckets and changing who may reach them.
 EC2 is limited by `aws:RequestedRegion`, so a job with `infra: aws` and no

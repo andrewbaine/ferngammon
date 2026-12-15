@@ -1,7 +1,8 @@
 #!/bin/sh
-# tools/sky/api.sh's sky_api_home, with stand-ins for pgrep, lsof and sky:
-# it starts a missing server from $HOME, restarts one whose cwd is gone,
-# and leaves alone one whose cwd still exists.
+# tools/sky/api.sh's sky_api_home, with a stand-in for docker: it refuses
+# an endpoint with no password, starts the server's container when it is
+# not running, leaves a running one alone, and needs no docker in a
+# sandbox.
 set -eu
 top=$PWD
 tmp=$(mktemp -d)
@@ -9,49 +10,51 @@ trap 'rm -rf "$tmp"' EXIT
 fail=0
 no() { echo "sky-api: $*"; fail=1; }
 
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/tree" "$tmp/work"
-# The server's pid and cwd come from $PID and $CWD; sky logs each call
-# with the directory it was run from.
-printf '#!/bin/sh\n[ -n "$PID" ] && echo "$PID"\n' > "$tmp/bin/pgrep"
-printf '#!/bin/sh\necho "p$PID"; echo fcwd; echo "n$CWD"\n' > "$tmp/bin/lsof"
-printf '#!/bin/sh\necho "$PWD: sky $*" >> "$SKYLOG"\n' > "$tmp/bin/sky"
-chmod +x "$tmp/bin/pgrep" "$tmp/bin/lsof" "$tmp/bin/sky"
+mkdir -p "$tmp/bin" "$tmp/nodocker" "$tmp/home/.sky"
+# docker answers inspect with $RUNNING and logs every call.
+cat > "$tmp/bin/docker" << 'EOF'
+#!/bin/sh
+echo "docker $*" >> "$DOCKERLOG"
+case $1 in inspect) echo "$RUNNING" ;; esac
+EOF
+chmod +x "$tmp/bin/docker"
+for c in sh sed grep head printf git dirname cat; do
+    ln -s "$(command -v $c)" "$tmp/nodocker/$c"
+done
 
-# Runs sky_api_home from $tmp/work, as a launch script runs from its
-# worktree, with the server $1 in directory $2; prints its messages.
+# Runs sky_api_home with endpoint $1 in the environment ("" for none),
+# the container running or not ($2), and PATH $3; prints its messages.
 home() {
-    : > "$tmp/sky.log"
-    (cd "$tmp/work" && HOME=$tmp/home PATH="$tmp/bin:$PATH" \
-        SKYLOG=$tmp/sky.log PID=$1 CWD=$2 \
+    : > "$tmp/docker.log"
+    (cd "$top" && HOME=$tmp/home PATH=$3 DOCKERLOG=$tmp/docker.log \
+        RUNNING=$2 SKYPILOT_API_SERVER_ENDPOINT=$1 \
         sh -c ". '$top/tools/sky/api.sh' && sky_api_home" 2>&1)
 }
+ok=http://fern:pw@127.0.0.1:46580
+with=$tmp/bin:$PATH
 
-out=$(home "" "") || no "no server: failed: $out"
-[ "$(cat "$tmp/sky.log")" = "$tmp/home: sky api start" ] ||
-    no "no server: not started from home: $(cat "$tmp/sky.log")"
-echo "$out" | grep -q 'no server; starting it' || no "no server: unsaid: $out"
+if out=$(home http://127.0.0.1:46580 false "$with"); then
+    no "no password: not refused"
+fi
+echo "$out" | grep -q 'not logged in' || no "no password: unsaid: $out"
+[ ! -s "$tmp/docker.log" ] || no "no password: docker run"
 
-out=$(home 42 "$tmp/home") || no "server at home: failed: $out"
-[ ! -s "$tmp/sky.log" ] || no "server at home: touched: $(cat "$tmp/sky.log")"
-[ -z "$out" ] || no "server at home: said: $out"
+out=$(home "" false "$with") && no "no endpoint: not refused"
 
-for cwd in "$tmp/gone" "$tmp/trash/.aoe-trash/w" "$tmp/tree (deleted)"; do
-    out=$(home 42 "$cwd") || no "$cwd: failed: $out"
-    printf 'sky api stop\n%s: sky api start\n' "$tmp/home" > "$tmp/want"
-    sed "s|^$tmp/work: ||" "$tmp/sky.log" | diff "$tmp/want" - > /dev/null ||
-        no "$cwd: not restarted from home: $(cat "$tmp/sky.log")"
-    echo "$out" | grep -q 'server 42 has lost its cwd' ||
-        no "$cwd: restart unsaid: $out"
-done
-mkdir -p "$tmp/trash/.aoe-trash/w"
-out=$(home 42 "$tmp/trash/.aoe-trash/w") || no "trash: failed: $out"
-grep -q 'sky api stop' "$tmp/sky.log" || no "cwd in .aoe-trash not restarted"
+printf 'api_server:\n  endpoint: %s\n' "$ok" > "$tmp/home/.sky/config.yaml"
+out=$(home "" true "$with") || no "endpoint in config.yaml: refused: $out"
+rm "$tmp/home/.sky/config.yaml"
 
-out=$(home 42 "$tmp/tree") || no "server in a worktree: failed: $out"
-[ ! -s "$tmp/sky.log" ] ||
-    no "server in a live worktree: touched: $(cat "$tmp/sky.log")"
-echo "$out" | grep -q "runs from $tmp/tree, which may not last" ||
-    no "server in a worktree: unwarned: $out"
+out=$(home "$ok" true "$with") || no "running: failed: $out"
+grep -q 'compose' "$tmp/docker.log" && no "running: restarted"
+[ -z "$out" ] || no "running: said: $out"
+
+out=$(home "$ok" false "$with") || no "stopped: failed: $out"
+grep -q "compose -f $top/docker/sky-server/compose.yaml up -d" \
+    "$tmp/docker.log" || no "stopped: not started: $(cat "$tmp/docker.log")"
+echo "$out" | grep -q 'starting the server' || no "stopped: unsaid: $out"
+
+out=$(home "$ok" false "$tmp/nodocker") || no "sandbox: failed: $out"
 
 [ "$fail" = 0 ] && echo "sky-api ok"
 exit "$fail"

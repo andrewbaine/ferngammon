@@ -499,7 +499,8 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/sky/bench*` | `bench` on a VM, by backup, cube and threads         |
 | `tools/sky/gpu-*`  | GPU VMs: `gpu-check` the VM, `gpu-test` `make CUDA=1 test` and bench, `gpu-learn-rate` the learner's speed |
 | `tools/sky/ply-rate.yaml` | `train`'s speed on a GPU VM at each `train ply`, from the best nets |
-| `tools/sky/api.sh` | Keeps the SkyPilot API server running from `$HOME`, as `skypilot-server` |
+| `tools/sky/api.sh` | Brings up the SkyPilot API server's container before a launch |
+| `tools/sky/server.md` | The SkyPilot API server: login, AWS, version, setting it up |
 | `tools/sky/iam/`   | The AWS policies of the API server and its clusters |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
@@ -512,6 +513,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/puretd-export.py` | A PureTD checkpoint as the export `puretd:` reads, without torch |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `docker/agent/Dockerfile` | The aoe sandbox image for agents: bd, SkyPilot, AWS CLI |
+| `docker/sky-server/compose.yaml` | The SkyPilot API server's container (`tools/sky/server.md`) |
 
 ## The one idea
 
