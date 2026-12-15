@@ -30,7 +30,7 @@ RUN npm install -g "@beads/bd@${BD_VERSION}" && \
 # SkyPilot client, pinned: a client newer than the API server it talks
 # to may send requests the server does not know, so this follows the
 # server's image tag in docker/sky-server/compose.yaml and moves with it.
-ARG SKY_VERSION=0.13.0
+ARG SKY_VERSION=0.14.3
 ENV UV_TOOL_BIN_DIR=/usr/local/bin
 RUN uv tool install "skypilot==${SKY_VERSION}"
 

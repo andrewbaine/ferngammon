@@ -19,7 +19,7 @@ name: fern-sky
 services:
   api:
     # Follows SKY_VERSION in docker/agent/Dockerfile and the Mac's client.
-    image: berkeleyskypilot/skypilot:0.13.0
+    image: berkeleyskypilot/skypilot:0.14.3
     container_name: fern-sky-api
     command: sky api start --deploy --foreground
     restart: unless-stopped
