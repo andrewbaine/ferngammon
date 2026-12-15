@@ -84,16 +84,23 @@ as markdown, so the way from a bead to the aoe session working on it
 is a link in its notes. Right after claiming, give the bead its first
 note:
 
-    id=$(aoe session current --json |
+    id=$AOE_INSTANCE_ID
+    [ -n "$id" ] || id=$(aoe session current --json |
         sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
-    base=$(aoe url | sed 's/[?#].*//; s:/*$::')
+    base=${AOE_DASHBOARD_BASE:-$(aoe url)}
+    base=$(printf '%s\n' "$base" | sed 's/[?#].*//; s:/*$::')
+    [ -n "$id" ] && [ -n "$base" ] &&
     bd update fg-xxx --set-metadata aoe_session=$id \
         --append-notes "Session: [$(basename "$PWD")]($base/session/$id)"
 
-The `sed` on `aoe url` strips its `?token=`, which is a credential:
-never put it in a bead. The browser must already be signed in to the
-dashboard for the link to open. Outside aoe, `aoe session current`
-fails; skip the note and say so in the plan.
+On the host, `aoe` gives both. In an aoe sandbox there is no `aoe`:
+aoe sets `AOE_INSTANCE_ID` in the agent's environment, and the
+profile's `[sandbox] environment` must pass `AOE_DASHBOARD_BASE`, the
+dashboard as the user's browser sees it (`http://127.0.0.1:8080`, not
+`host.docker.internal`). The `sed` strips `aoe url`'s `?token=`, which
+is a credential: never put it in a bead. The browser must already be
+signed in to the dashboard for the link to open. Outside aoe, or with
+either value missing, no note is written; say so in the plan.
 
 ### The database
 

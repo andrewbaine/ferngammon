@@ -34,11 +34,15 @@ The user's guidance on which bead to take: ${@:-none, so any ready bead}
    this bead fits it.
 4. Link the bead to your aoe session, so it can be reached from Bead Me
    Up Scotty (the token stripped from `aoe url` is a credential: never
-   put it in a bead):
+   put it in a bead; in a sandbox the id and base come from
+   `AOE_INSTANCE_ID` and `AOE_DASHBOARD_BASE`, as AGENTS.md says):
 
-       id=$(aoe session current --json |
+       id=$AOE_INSTANCE_ID
+       [ -n "$id" ] || id=$(aoe session current --json |
            sed -n 's/.*"id": *"\([^"]*\)".*/\1/p')
-       base=$(aoe url | sed 's/[?#].*//; s:/*$::')
+       base=${AOE_DASHBOARD_BASE:-$(aoe url)}
+       base=$(printf '%s\n' "$base" | sed 's/[?#].*//; s:/*$::')
+       [ -n "$id" ] && [ -n "$base" ] &&
        bd update fg-xxx --set-metadata aoe_session=$id \
            --append-notes "Session: [$(basename "$PWD")]($base/session/$id)"
 
