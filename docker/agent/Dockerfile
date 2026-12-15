@@ -27,9 +27,12 @@ ARG BD_VERSION=1.3.4
 RUN npm install -g "@beads/bd@${BD_VERSION}" && \
     ln -sf "$(npm root -g)/@beads/bd/bin/bd" /usr/local/bin/bd
 
-# SkyPilot client
+# SkyPilot client, pinned: a client newer than the API server it talks
+# to may send requests the server does not know, so this follows the
+# host's server (sky --version, or sky api info) and moves with it.
+ARG SKY_VERSION=0.13.0
 ENV UV_TOOL_BIN_DIR=/usr/local/bin
-RUN uv tool install skypilot
+RUN uv tool install "skypilot==${SKY_VERSION}"
 
 # AWS CLI v2 (ARM64 or AMD64)
 RUN case "$(uname -m)" in \
