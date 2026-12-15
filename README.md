@@ -499,7 +499,8 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/sky/bench*` | `bench` on a VM, by backup, cube and threads         |
 | `tools/sky/gpu-*`  | GPU VMs: `gpu-check` the VM, `gpu-test` `make CUDA=1 test` and bench, `gpu-learn-rate` the learner's speed |
 | `tools/sky/ply-rate.yaml` | `train`'s speed on a GPU VM at each `train ply`, from the best nets |
-| `tools/sky/api.sh` | Keeps the SkyPilot API server running from `$HOME` |
+| `tools/sky/api.sh` | Keeps the SkyPilot API server running from `$HOME`, as `skypilot-server` |
+| `tools/sky/iam/`   | The AWS policies of the API server and its clusters |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |

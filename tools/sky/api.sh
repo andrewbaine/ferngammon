@@ -20,8 +20,12 @@ sky_api_cwd() {
     lsof -a -p "$1" -d cwd -Fn 2> /dev/null | sed -n 's/^n//p' | head -n 1
 }
 
+# The server takes its AWS credentials from the shell that starts it, and
+# whatever it holds every sandbox holds: so it runs as the scoped IAM user
+# skypilot-server (tools/sky/iam/), never as the caller's own profile.
 sky_api_start() {
-    (cd "$HOME" && sky api start) > /dev/null 2>&1 ||
+    (cd "$HOME" && unset AWS_DEFAULT_PROFILE &&
+        AWS_PROFILE=skypilot-server sky api start) > /dev/null 2>&1 ||
         { echo "sky api start failed" >&2; return 1; }
 }
 

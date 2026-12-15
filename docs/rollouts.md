@@ -1142,7 +1142,11 @@ its shards with `sky`, which must be on PATH. The jobs share
   starts a server that is not running from `$HOME`, and restarts one
   whose cwd is gone, saying so. A server in a worktree that still exists
   only gets a warning, since restarting it would cut other agents'
-  requests.
+  requests. The server holds AWS credentials for every agent that can
+  reach it, aoe's sandboxes included, so it runs as the IAM user
+  `skypilot-server`, which may do only what jobs need
+  (`tools/sky/iam/README.md`); `api.sh` starts it so, and so does the
+  launchd job `local.skypilot.api` that keeps it running.
 
 ## Cost
 

@@ -1,0 +1,76 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "Ec2InJobRegions",
+            "Effect": "Allow",
+            "Action": "ec2:*",
+            "Resource": "*",
+            "Condition": {
+                "StringEquals": {
+                    "aws:RequestedRegion": [
+                        "us-east-1",
+                        "us-east-2"
+                    ]
+                }
+            }
+        },
+        {
+            "Sid": "PassClusterRole",
+            "Effect": "Allow",
+            "Action": [
+                "iam:GetRole",
+                "iam:PassRole"
+            ],
+            "Resource": "arn:aws:iam::*:role/skypilot-v1"
+        },
+        {
+            "Sid": "ReadClusterProfile",
+            "Effect": "Allow",
+            "Action": "iam:GetInstanceProfile",
+            "Resource": "arn:aws:iam::*:instance-profile/skypilot-v1"
+        },
+        {
+            "Sid": "RunBuckets",
+            "Effect": "Allow",
+            "Action": "s3:*",
+            "Resource": [
+                "arn:aws:s3:::fern-runs",
+                "arn:aws:s3:::fern-runs/*",
+                "arn:aws:s3:::speedy-checkpoints",
+                "arn:aws:s3:::speedy-checkpoints/*"
+            ]
+        },
+        {
+            "Sid": "KeepBuckets",
+            "Effect": "Deny",
+            "Action": [
+                "s3:DeleteBucket",
+                "s3:PutBucketPolicy",
+                "s3:DeleteBucketPolicy",
+                "s3:PutBucketAcl",
+                "s3:PutBucketOwnershipControls",
+                "s3:PutBucketPublicAccessBlock"
+            ],
+            "Resource": [
+                "arn:aws:s3:::fern-runs",
+                "arn:aws:s3:::speedy-checkpoints"
+            ]
+        },
+        {
+            "Sid": "ListBucketNames",
+            "Effect": "Allow",
+            "Action": "s3:ListAllMyBuckets",
+            "Resource": "*"
+        },
+        {
+            "Sid": "ReadQuotas",
+            "Effect": "Allow",
+            "Action": [
+                "servicequotas:GetServiceQuota",
+                "servicequotas:ListServiceQuotas"
+            ],
+            "Resource": "*"
+        }
+    ]
+}
