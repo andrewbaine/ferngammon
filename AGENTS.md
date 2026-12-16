@@ -173,9 +173,18 @@ worth having on main; passing tests alone is not a reason to land.
 Rebase onto main, check `make test` still passes there, and fast-forward
 main:
 
-    git rebase main
+    git -c core.checkStat=minimal rebase main
     make test
     git -C ../main merge --ff-only <branch>
+
+The `-c` is for the sandboxes. On their mount of the Mac's disk a file's
+times lose their last digits soon after git writes it, so a plain rebase
+of commits that touch the same file stops between picks with "local
+changes would be overwritten", though the tree is clean. That is not a
+conflict, and the rebase is only half done: `git update-index -q
+--refresh`, then `git -c core.checkStat=minimal rebase --continue`.
+Before testing or landing, see that `git status` reports no rebase in
+progress.
 
 The merge pushes main to origin by itself (`tools/hooks/post-merge`),
 since aoe starts new worktrees from origin/main. If it warns that the
@@ -220,7 +229,7 @@ steps 1 and 9 still apply: file what is left, report and hand off.
 3. **Commit.** Everything on the bead's branch, the bead's id in each
    message, a note in the bead of what each commit does. `git status`
    is clean.
-4. **Land.** `git rebase main`, `make test`, then
+4. **Land.** `git -c core.checkStat=minimal rebase main`, `make test`, then
    `git -C ../main merge --ff-only fg-xxx`, rebasing again if main has
    moved. Check that the hook pushed it: `git -C ../main status -sb`
    shows main level with origin/main. If not, push by hand.
@@ -266,7 +275,7 @@ cube decision's equities", and the work is committed.
     $ make test
     ...
     sky-api ok
-    $ git rebase main
+    $ git -c core.checkStat=minimal rebase main
     Successfully rebased and updated refs/heads/fg-q7d.
     $ make test
     ...
