@@ -115,18 +115,18 @@ runs on launch.sh's command line.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| cbf-s1 | `cbf-lzxbau-oscnlrs1-d9988-x-s1` | 1926 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:46 | SUCCEEDED | 35,500,000 | 7.22 | ~$4.1 |  |
-| jac-s1 | `jac-wgntlx-zijkois2-d9988-x-s1` | 1927 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:14 | SUCCEEDED | 36,940,000 | 7.26 | ~$4.2 |  |
-| cbl-s1 | `cbl-whmppi-rqqydws1-d9988-x-s1` | 1928 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:26 | SUCCEEDED | 29,300,000 | 7.60 | ~$4.3 |  |
-| dmp-s1 | `dmp-pzppko-wgrofls2-d9988-x-s1` | 1929 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:54 | SUCCEEDED | 26,280,000 | 7.48 | ~$4.3 |  |
-| cbf-s2 | `cbf-lzxbau-oscnlrs1-d9988-x-s2` | 1930 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 35,500,000 | 7.29 | ~$4.2 |  |
-| jac-s2 | `jac-wgntlx-zijkois2-d9988-x-s2` | 1931 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:05 | SUCCEEDED | 36,940,000 | 7.19 | ~$4.1 |  |
-| cbl-s2 | `cbl-whmppi-rqqydws1-d9988-x-s2` | 1932 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:38 | SUCCEEDED | 29,300,000 | 7.63 | ~$4.4 |  |
-| dmp-s2 | `dmp-pzppko-wgrofls2-d9988-x-s2` | 1933 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:40 | SUCCEEDED | 26,280,000 | 7.85 | ~$4.5 |  |
-| jac3-s1 | `jac-yfumjc-zijkois2-c998-x-s1` | 1934 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:11 | SUCCEEDED | 43,990,000 | 7.34 | ~$4.2 |  |
-| cbl3-s1 | `cbl-ofnpoe-rqqydws1-c998-x-s1` | 1935 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:13 | SUCCEEDED | 32,900,000 | 7.17 | ~$4.1 |  |
-| jac3-s2 | `jac-yfumjc-zijkois2-c998-x-s2` | 1936 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:23 | SUCCEEDED | 43,990,000 | 7.29 | ~$4.2 |  |
-| cbl3-s2 | `cbl-ofnpoe-rqqydws1-c998-x-s2` | 1937 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 32,900,000 | 7.23 | ~$4.1 |  |
+| cbf-s1 | `cbf-lzxbau-oscnlrs1-d9988-x-s1` | 1926 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:46 | SUCCEEDED | 35,500,000 | 7.22 | ~$4.1 | 0.0032 (bench-gadam, 113139906) |
+| jac-s1 | `jac-wgntlx-zijkois2-d9988-x-s1` | 1927 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:14 | SUCCEEDED | 36,940,000 | 7.26 | ~$4.2 | 0.0030 (bench-mgadam, 105340000) |
+| cbl-s1 | `cbl-whmppi-rqqydws1-d9988-x-s1` | 1928 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:26 | SUCCEEDED | 29,300,000 | 7.60 | ~$4.3 | 0.0019 (bench-cl512, 92490937) |
+| dmp-s1 | `dmp-pzppko-wgrofls2-d9988-x-s1` | 1929 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:54 | SUCCEEDED | 26,280,000 | 7.48 | ~$4.3 | 0.0015 (bench-dmp512, 84310609) |
+| cbf-s2 | `cbf-lzxbau-oscnlrs1-d9988-x-s2` | 1930 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 35,500,000 | 7.29 | ~$4.2 | 0.0032 (bench-gadam, 113139906) |
+| jac-s2 | `jac-wgntlx-zijkois2-d9988-x-s2` | 1931 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:05 | SUCCEEDED | 36,940,000 | 7.19 | ~$4.1 | 0.0030 (bench-mgadam, 105340000) |
+| cbl-s2 | `cbl-whmppi-rqqydws1-d9988-x-s2` | 1932 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:38 | SUCCEEDED | 29,300,000 | 7.63 | ~$4.4 | 0.0019 (bench-cl512, 92490937) |
+| dmp-s2 | `dmp-pzppko-wgrofls2-d9988-x-s2` | 1933 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:40 | SUCCEEDED | 26,280,000 | 7.85 | ~$4.5 | 0.0015 (bench-dmp512, 84310609) |
+| jac3-s1 | `jac-yfumjc-zijkois2-c998-x-s1` | 1934 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:11 | SUCCEEDED | 43,990,000 | 7.34 | ~$4.2 | 0.0030 (bench-mgadam, 112390000) |
+| cbl3-s1 | `cbl-ofnpoe-rqqydws1-c998-x-s1` | 1935 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:13 | SUCCEEDED | 32,900,000 | 7.17 | ~$4.1 | 0.0019 (bench-cl512, 96090937) |
+| jac3-s2 | `jac-yfumjc-zijkois2-c998-x-s2` | 1936 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:23 | SUCCEEDED | 43,990,000 | 7.29 | ~$4.2 | 0.0031 (bench-mgadam, 112390000) |
+| cbl3-s2 | `cbl-ofnpoe-rqqydws1-c998-x-s2` | 1937 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 32,900,000 | 7.23 | ~$4.1 | 0.0020 (bench-cl512, 96090937) |
 | cbfb-s1 | `cbf-uocguf-lzxbaus1-c9988-b-s1` | 1956 | `s3://fern-runs/deep4/cbf-uocguf-lzxbaus1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
 | cbfx-s1 | `cbf-wceuoo-lzxbaus1-c9988-x-s1` | 1957 | `s3://fern-runs/deep4/cbf-wceuoo-lzxbaus1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
 | jacb-s1 | `jac-tayczg-wgntlxs1-c9988-b-s1` | 1958 | `s3://fern-runs/deep4/jac-tayczg-wgntlxs1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
@@ -191,3 +191,56 @@ submitted; it was launched alone at 22:07 as job 1971, which is why its
 id is out of order. At 22:08 two were running, six starting and eight
 pending, on a spot quota of 8 shared with another experiment's jobs, so
 the legs run in two or three waves of 4 hours.
+
+**Results, stage 1 — 2026-12-16.** Every final at 0-ply, paired, by
+`../runs/deep4-stage1/score.py` (fern e2543e8; 436 scores; its `finals.tsv`,
+`hours.tsv` and `tables.txt` hold every split). Negative is better for the
+first net named; figures are `s1` / `s2`, with the larger error. The last
+two columns pair seeds. All runs had ended their schedules, at 7.2 to 7.9
+training hours, so the finals are within half an hour of equal hours.
+
+| rules | benchmark | 4L loss | 4L less parent | 4L less 3L control | 3L control less parent |
+|---|---|---|---|---|---|
+| cubeful | `bench-gadam` | 0.0032 / 0.0032 | +0.0001 / +0.0001 (0.0002) | | |
+| cubeful | `bench-ref` | 0.0060 / 0.0060 | -0.0005 / -0.0005 (0.0002) | | |
+| cubeful | `bench-cube0` | 0.0052 / 0.0054 | -0.0002 / -0.0000 (0.0002) | | |
+| cubeful | `bench-c3m` | 0.0052 / 0.0050 | +0.0002 / -0.0000 (0.0003) | | |
+| cubeful | `puretd-cubeful` | 0.0029 / 0.0030 | -0.0003 / -0.0002 (0.0002) | | |
+| jacoby | `bench-mgadam` | 0.0030 / 0.0030 | -0.0001 / -0.0002 (0.0002) | -0.0000 / -0.0001 (0.0001) | -0.0001 / -0.0001 (0.0002) |
+| jacoby | `bench-money` | 0.0077 / 0.0078 | -0.0007 / -0.0007 (0.0003) | -0.0005 / -0.0003 (0.0003) | -0.0003 / -0.0003 (0.0003) |
+| jacoby | `bench-mc0` | 0.0048 / 0.0049 | -0.0000 / +0.0000 (0.0003) | +0.0003 / -0.0000 (0.0002) | -0.0004 / +0.0001 (0.0002) |
+| jacoby | `puretd-jacoby` | 0.0025 / 0.0026 | -0.0004 / -0.0003 (0.0002) | -0.0004 / -0.0001 (0.0002) | -0.0000 / -0.0002 (0.0001) |
+| cubeless | `bench-cl512` | 0.0019 / 0.0019 | -0.0002 / -0.0002 (0.0001) | +0.0000 / -0.0001 (0.0001) | -0.0002 / -0.0001 (0.0001) |
+| cubeless | `bench-cl256` | 0.0029 / 0.0029 | -0.0000 / -0.0001 (0.0002) | +0.0001 / +0.0000 (0.0001) | -0.0001 / -0.0001 (0.0002) |
+| cubeless | `puretd-cubeless` | 0.0023 / 0.0021 | +0.0001 / -0.0001 (0.0001) | +0.0002 / -0.0000 (0.0001) | -0.0002 / -0.0000 (0.0001) |
+| dmp | `bench-dmp512` | 0.0015 / 0.0015 | -0.0001 / -0.0001 (0.0001) | | |
+| dmp | `bench-dmp256` | 0.0025 / 0.0025 | -0.0004 / -0.0004 (0.0002) | | |
+| dmp | `puretd-dmp` | 0.0019 / 0.0019 | -0.0003 / -0.0002 (0.0001) | | |
+
+- **The fourth layer is not shown to gain anything.** Cubeless, the 4L nets
+  are level with the 3L controls. Under jacoby they are level on
+  `bench-mgadam` and lean ahead on `bench-money` and `puretd-jacoby`, by about
+  two errors at most and less on `s2` than on `s1`; on `bench-mc0` `s1`
+  leans the other way, by 0.0003.
+- **The gain over the parents is small:** clear at dmp on two of three
+  benchmarks, and on some of the other rules' too. Cubeful, the 4L nets are level on
+  `bench-gadam` with the listed best, deep3's 512,512,512
+  (+0.0002 / +0.0002 +/- 0.0002), so that one stays listed.
+- **The cube split is mixed.** The doubles lose 0.0003 to 0.0010 more than
+  the parent's on `bench-gadam`, `bench-mgadam` and `bench-money`, and no
+  more on PureTD's. The takes are too few to tell: one or two decisions move
+  them.
+- **Behind with two or more checkers back,** the jacoby class with the
+  largest gap, 4L less parent is -0.0001 to -0.0013 on the four benchmarks
+  and 4L less control -0.0006 to +0.0004 (+/- 0.0003 to 0.0006): hours moved
+  it, not the layer. PureTD 4L less fern's 4L there is still -0.0011 to
+  -0.0029 (+/- 0.0004 to 0.0013).
+- **By the hour** (4L less parent, the mean over benchmarks), the restart
+  costs 0.0001 to 0.0004 in the first hour. The nets pass their parent
+  for good between hours 2 and 7, most of them as the rate falls. 4L less
+  control shows no trend in the hours on either rules.
+
+Against PureTD 4L, fern's 4L is ahead at dmp on every benchmark, level
+cubeful on fern's four and behind on `puretd-cubeful`, and behind under
+jacoby and cubeless by up to 0.0011. The table and the matches are in the
+[catalogue](../results.md) ("Against gnubg and PureTD").
