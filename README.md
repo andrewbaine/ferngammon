@@ -502,6 +502,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/sky/api.sh` | Brings up the SkyPilot API server's container before a launch |
 | `tools/sky/server.md` | The SkyPilot API server: login, AWS, version, setting it up |
 | `tools/sky/iam/`   | The AWS policies of the API server and its clusters |
+| `tools/aoe/s3-read/` | Read-only `s3://fern-runs` for aoe sandboxes: the role's policies, the host hook that hands out an hour of it, and how to start a collector |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |

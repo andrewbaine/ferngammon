@@ -1,0 +1,13 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "HostSsoAdminMayAssume",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::356853385214:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_AdministratorAccess_4b43989fb45b98db"
+      },
+      "Action": "sts:AssumeRole"
+    }
+  ]
+}
