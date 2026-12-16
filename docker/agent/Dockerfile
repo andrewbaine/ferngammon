@@ -100,8 +100,15 @@ RUN /bin/bash -euo pipefail -c ' \
       /tmp/aws/install; \
       rm -rf /tmp/aws /tmp/awscli.zip'
 
+# GitHub's host keys, so that an agent can push main when it lands. They are
+# system-wide because ~/.ssh is mounted from the host and may hold only a
+# key, and ssh without a terminal refuses a host it does not know. If GitHub
+# changes its keys, take the new ones from https://api.github.com/meta.
+COPY ssh_known_hosts /etc/ssh/ssh_known_hosts
+
 RUN /bin/bash -euo pipefail -c ' \
       pi --version; bd --version; aws --version; sky --version; \
+      ssh-keygen -F github.com -f /etc/ssh/ssh_known_hosts > /dev/null; \
       bd --version | grep -qF "${BD_VERSION}"; \
       aws --version | grep -qF "aws-cli/${AWS_CLI_VERSION} "; \
       sky --version | grep -qxF "skypilot, version ${SKY_VERSION}"'
