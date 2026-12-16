@@ -1,5 +1,6 @@
 # The aoe sandbox image for agents on ferngammon: aoe's dev sandbox with
-# Pi 1.10.0 (no Radius splash), the build tools, bd, SkyPilot and the AWS CLI.
+# a newer Claude Code, Pi 1.10.0 (no Radius splash), the build tools, bd,
+# SkyPilot and the AWS CLI.
 # Build it from the tree:
 #
 #     docker build -t ferngammon-agent:latest docker/agent
@@ -31,6 +32,38 @@ RUN apt-get update && apt-get install -y \
     jq \
     rsync \
     && rm -rf /var/lib/apt/lists/*
+
+# Claude Code, pinned: it releases faster than the base image does. This
+# replaces the base's native install, in the same layout, rather than adding
+# a second copy. To upgrade, take the linux-x64 and linux-arm64 checksums from
+#   https://downloads.claude.ai/claude-code-releases/<ver>/manifest.json
+# (.../latest names the newest version; manifest.json.sig signs the manifest).
+#
+# Its background updater is off, or each new sandbox would fetch the latest
+# version, some 300 MB, as it started, and the pin would not hold. It is
+# turned off here and not in settings.json because ~/.claude is mounted from
+# the host, whose own Claude Code should go on updating. `claude update`
+# still works by hand. claude-agent-acp runs the CLI bundled with its SDK,
+# not this one.
+ARG CLAUDE_VERSION=2.1.348
+ARG CLAUDE_SHA256_AMD64=4b9d91c439fe61367d06c797a894a59838b82b8b381425660361cf04cfcc5257
+ARG CLAUDE_SHA256_ARM64=e39ac5dcb574a0bb2055c2e1b192f9ec81e4a2b9d42fd07e7fa119d04f06f8ee
+ENV DISABLE_AUTOUPDATER=1
+RUN /bin/bash -euo pipefail -c ' \
+      case "$(dpkg --print-architecture)" in \
+        amd64) platform=linux-x64;   sha="${CLAUDE_SHA256_AMD64}" ;; \
+        arm64) platform=linux-arm64; sha="${CLAUDE_SHA256_ARM64}" ;; \
+        *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; \
+      esac; \
+      versions="${HOME}/.local/share/claude/versions"; \
+      curl -fsSL --proto "=https" -o /tmp/claude \
+        "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/${platform}/claude"; \
+      echo "${sha}  /tmp/claude" | sha256sum -c -; \
+      rm -rf "${versions}"; \
+      install -D -m 0755 /tmp/claude "${versions}/${CLAUDE_VERSION}"; \
+      ln -sfn "${versions}/${CLAUDE_VERSION}" "${HOME}/.local/bin/claude"; \
+      rm -f /tmp/claude; \
+      test "$(command -v claude)" = "${HOME}/.local/bin/claude"'
 
 # Pi, pinned: 1.10.0 drops the one-time "Pi to Radius" intro that the
 # upstream 1.9.1 plays. Replace the upstream install in /usr (where
@@ -107,8 +140,9 @@ RUN /bin/bash -euo pipefail -c ' \
 COPY ssh_known_hosts /etc/ssh/ssh_known_hosts
 
 RUN /bin/bash -euo pipefail -c ' \
-      pi --version; bd --version; aws --version; sky --version; \
+      claude --version; pi --version; bd --version; aws --version; sky --version; \
       ssh-keygen -F github.com -f /etc/ssh/ssh_known_hosts > /dev/null; \
+      test "$(claude --version)" = "${CLAUDE_VERSION} (Claude Code)"; \
       bd --version | grep -qF "${BD_VERSION}"; \
       aws --version | grep -qF "aws-cli/${AWS_CLI_VERSION} "; \
       sky --version | grep -qxF "skypilot, version ${SKY_VERSION}"'
