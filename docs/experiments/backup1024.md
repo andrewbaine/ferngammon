@@ -67,3 +67,26 @@ losses over all decisions. The errors are standard errors over games.
 | `bench-money` | 0.0084 | 0.0008 |
 | `bench-mc0` | 0.0048 | 0.0004 |
 | `puretd-jacoby` | 0.0029 | 0.0003 |
+
+## Runs
+
+| Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
+|---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
+| sampled-s1 | `jac-fmcyro-zijkois2-c998-s-s1` | 1944 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:12 | ~$1.7 |  |  |  |  |  |  |
+| sextet-s1 | `jac-hntpka-zijkois2-c998-x-s1` | 1945 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:13 | ~$1.7 |  |  |  |  |  |  |
+| bellman-s1 | `jac-rvqueb-zijkois2-c998-b-s1` | 1946 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:14 | ~$1.7 |  |  |  |  |  |  |
+| finish-s1 | `jac-klvmsg-zijkois2-c998-xb-s1` | 1947 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$1.7 |  |  |  |  |  |  |
+| sampled-s2 | `jac-fmcyro-zijkois2-c998-s-s2` | 1948 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$1.7 |  |  |  |  |  |  |
+| sextet-s2 | `jac-hntpka-zijkois2-c998-x-s2` | 1949 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:16 | ~$1.7 |  |  |  |  |  |  |
+| bellman-s2 | `jac-rvqueb-zijkois2-c998-b-s2` | 1950 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$1.7 |  |  |  |  |  |  |
+| finish-s2 | `jac-klvmsg-zijkois2-c998-xb-s2` | 1951 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$1.7 |  |  |  |  |  |  |
+| sampled-s3 | `jac-fmcyro-zijkois2-c998-s-s3` | 1952 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:18 | ~$1.7 |  |  |  |  |  |  |
+| sextet-s3 | `jac-hntpka-zijkois2-c998-x-s3` | 1953 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$1.7 |  |  |  |  |  |  |
+| bellman-s3 | `jac-rvqueb-zijkois2-c998-b-s3` | 1954 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$1.7 |  |  |  |  |  |  |
+| finish-s3 | `jac-klvmsg-zijkois2-c998-xb-s3` | 1955 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:20 | ~$1.7 |  |  |  |  |  |  |
+
+**Launch, 2026-12-16.** Jobs 1944-1955 were submitted from 18:12 to
+18:20 UTC from main d66b459, on spot g6.4xlarge in us-east-1 or
+us-east-2. The estimated cost is about $21 (36 L4 hours at the $0.57 an
+hour deep4's budget assumed), before setup and recoveries. By 18:21
+three were running: sampled-s1, sextet-s2 and bellman-s2.
