@@ -1,0 +1,69 @@
+# Backup choice at batch 1024
+
+## Design, 2026-12-16
+
+At equal L4 training hours, does sampled, sextet or exact Bellman
+produce lower 0-ply loss in money play? Does spending the last hour on
+Bellman improve on continuing sextet? The
+[noise and throughput measurements](../batching-plan.md) predict that
+sextet and Bellman cost about the same per unit of progress late in a
+run, with sampled behind. This experiment measures benchmark loss
+directly.
+
+Each arm starts from the same 512,512,256 Jacoby checkpoint,
+`deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net` in
+`s3://fern-runs/`. Every arm uses 4096 slots, batch 1024, Adam, GPU
+learning, 0-ply training, 16 threads and a constant alpha of 5e-6, the
+parent's terminal rate. Each seed starts with fresh optimizer moments
+and is shared by all four arms. The constant rate lets the finish arm
+change the backup while keeping the rest of the recipe the same. A
+diverged run is recorded as such without a lower-rate retry.
+
+| Arm | Registry id | First 2 h | Last 1 h |
+| --- | --- | --- | --- |
+| Sampled | fmcyro | Sampled | Sampled |
+| Sextet (control) | hntpka | Sextet | Sextet |
+| Bellman | rvqueb | Bellman | Bellman |
+| Finish | klvmsg | Sextet | Bellman |
+
+The [launch file](../../jobs/sky/backup1024.sh) and
+[registry](../../jobs/runs.tsv) specify 12 jobs, three paired seeds
+(2001 through 2003) for each arm. The finish arm resumes from its own
+checkpoint and retains its optimizer state when the phase switches.
+The fleet targets 36 L4 training hours on Spot g6.4xlarge VMs. At the
+[$1.3232/h US East on-demand rate](https://aws-pricing.com/g6.4xlarge.html),
+that is $47.64 of compute before setup, recovery, storage and transfers.
+Record actual cost and elapsed training time with each job.
+
+## Measurement
+
+Score the starting weights and each arm at 0-ply on `bench-mgadam`
+(primary), `bench-money`, `bench-mc0` and `puretd-jacoby`. Keep each
+benchmark's `.games` file for the paired errors over games. Use
+[`score-hours.sh`](../../tools/sky/score-hours.sh) for the equal-hour
+trajectory and its `-k 3` paired checkpoint comparisons. Compare all
+four arms at the last training time common to all completed seeds, as
+recorded in `timeline.tsv`. Check that all three finish checkpoints are
+from the Bellman phase. For the two sextet starts, also inspect the last
+checkpoints before the switch to see how much their losses differ at
+that point.
+
+Report absolute 0-ply loss first, then the paired differences for
+sampled, Bellman and finish against sextet. For each seed, average the
+three paired differences and report the paired benchmark error at the
+latest comparison. Compute the 95% Student's t interval across the
+three seed means (two degrees of freedom). Report actual checkpoint
+times and game counts, and treat a wide interval as inconclusive. The
+result addresses late Jacoby training from this parent at this rate.
+
+### Starting checkpoint, 2026-12-16
+
+With `set score ply 0` and `score <bench>`, the common parent has these
+losses over all decisions. The errors are standard errors over games.
+
+| Benchmark | 0-ply loss | Standard error |
+| --- | ---: | ---: |
+| `bench-mgadam` | 0.0032 | 0.0003 |
+| `bench-money` | 0.0084 | 0.0008 |
+| `bench-mc0` | 0.0048 | 0.0004 |
+| `puretd-jacoby` | 0.0029 | 0.0003 |
