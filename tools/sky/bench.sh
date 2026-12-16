@@ -5,7 +5,7 @@
 # runs it on a VM; it runs on a Mac too.
 #
 #   HIDDEN, ENCODING   the net (default 256,256 tesauro)
-#   NAME               the table's name (default the instance's type)
+#   NAME               the table's name (default instance type or hostname)
 #   THREADS            the thread counts to try (default 1 2 4 ... up to
 #                      the CPUs)
 set -eu
@@ -21,7 +21,11 @@ imds() {
         http://169.254.169.254/latest/meta-data/instance-type 2>/dev/null
 }
 [ -n "${NAME:-}" ] || NAME=$(imds || :)
-[ -n "$NAME" ] || NAME=$(hostname)
+[ -n "$NAME" ] || NAME=$(hostname || :)
+if [ -z "$NAME" ]; then
+    echo "bench.sh: set NAME for the benchmark table" >&2
+    exit 1
+fi
 if [ -z "${THREADS:-}" ]; then
     THREADS=1
     t=2
