@@ -632,6 +632,8 @@ at 0-ply, all decisions; the games of the 2-hour checkpoint in brackets:
 | `ply256/dmp-pyamid-wgrofls2-c998-b1-s2/run/59127602.net` | 0.0018 (58520609) | 0.0018 | 0.0021 |
 | `ply256/dmp-mkmvjs-wgrofls2-c998-b2-s1/run/58062893.net` | 0.0019 (58055109) | 0.0318 | 0.0313 |
 | `ply256/dmp-mkmvjs-wgrofls2-c998-b2-s2/run/58062552.net` | 0.0018 (58055109) | 0.0353 | 0.0341 |
+| `ply256-mean/dmp-vhzqkl-wgrofls2-c998-b2-s1/run/58086777.net`, damped | 0.0016 (58058609) | 0.0017 | 0.0021 |
+| `ply256-mean/dmp-vhzqkl-wgrofls2-c998-b2-s2/run/58089498.net`, damped | 0.0017 (58058609) | 0.0017 | 0.0022 |
 | `ply256/dmp-oythwr-wgrofls2-c998-x-s1/run/74494943.net` | 0.0016 (66030609) | 0.0016 | 0.0021 |
 | `ply256/dmp-oythwr-wgrofls2-c998-x-s2/run/74181847.net` | 0.0016 (66030609) | 0.0016 | 0.0021 |
 
@@ -646,6 +648,12 @@ times the games of 1-ply and 250 to 800 times those of 2-ply. Every
 the net's values undamped (the experiment doc, "Why 2-ply training
 diverges"): its numbers measure that fault, not what a corrected 2-ply
 target is worth.
+
+The two rows marked damped repeat the dmp `b2` pair with the mean of
+`H1` and `H2` as the target (`jobs/sky/ply256-mean.sh`). Both seeds
+stay stable for the 4 hours and end 0.0000 to 0.0001 (+/- 0.0001)
+behind the control on both benchmarks (the experiment doc,
+"Damped-target stability check: DMP"). Neither is a new best.
 
 ## Against gnubg and PureTD
 
