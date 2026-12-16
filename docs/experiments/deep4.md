@@ -127,6 +127,22 @@ runs on launch.sh's command line.
 | cbl3-s1 | `cbl-ofnpoe-rqqydws1-c998-x-s1` | 1935 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:13 | SUCCEEDED | 32,900,000 | 7.17 | ~$4.1 |  |
 | jac3-s2 | `jac-yfumjc-zijkois2-c998-x-s2` | 1936 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:23 | SUCCEEDED | 43,990,000 | 7.29 | ~$4.2 |  |
 | cbl3-s2 | `cbl-ofnpoe-rqqydws1-c998-x-s2` | 1937 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 32,900,000 | 7.23 | ~$4.1 |  |
+| cbfb-s1 | `cbf-uocguf-lzxbaus1-c9988-b-s1` | 1956 | `s3://fern-runs/deep4/cbf-uocguf-lzxbaus1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| cbfx-s1 | `cbf-wceuoo-lzxbaus1-c9988-x-s1` | 1957 | `s3://fern-runs/deep4/cbf-wceuoo-lzxbaus1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| jacb-s1 | `jac-tayczg-wgntlxs1-c9988-b-s1` | 1958 | `s3://fern-runs/deep4/jac-tayczg-wgntlxs1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| jacx-s1 | `jac-gkebuk-wgntlxs1-c9988-x-s1` | 1959 | `s3://fern-runs/deep4/jac-gkebuk-wgntlxs1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| cblb-s1 | `cbl-ivckup-whmppis1-c9988-b-s1` | 1960 | `s3://fern-runs/deep4/cbl-ivckup-whmppis1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| cblx-s1 | `cbl-mlfoun-whmppis1-c9988-x-s1` | 1961 | `s3://fern-runs/deep4/cbl-mlfoun-whmppis1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| dmpb-s1 | `dmp-uisqis-pzppkos1-c9988-b-s1` | 1962 | `s3://fern-runs/deep4/dmp-uisqis-pzppkos1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| dmpx-s1 | `dmp-yhteqz-pzppkos1-c9988-x-s1` | 1963 | `s3://fern-runs/deep4/dmp-yhteqz-pzppkos1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| cbfb-s2 | `cbf-uocguf-lzxbaus1-c9988-b-s2` | 1964 | `s3://fern-runs/deep4/cbf-uocguf-lzxbaus1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| cbfx-s2 | `cbf-wceuoo-lzxbaus1-c9988-x-s2` | 1971 | `s3://fern-runs/deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 22:07 | ~$2.4 |  |  |  |  |  |  |
+| jacb-s2 | `jac-tayczg-wgntlxs1-c9988-b-s2` | 1965 | `s3://fern-runs/deep4/jac-tayczg-wgntlxs1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| jacx-s2 | `jac-gkebuk-wgntlxs1-c9988-x-s2` | 1966 | `s3://fern-runs/deep4/jac-gkebuk-wgntlxs1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| cblb-s2 | `cbl-ivckup-whmppis1-c9988-b-s2` | 1967 | `s3://fern-runs/deep4/cbl-ivckup-whmppis1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| cblx-s2 | `cbl-mlfoun-whmppis1-c9988-x-s2` | 1968 | `s3://fern-runs/deep4/cbl-mlfoun-whmppis1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| dmpb-s2 | `dmp-uisqis-pzppkos1-c9988-b-s2` | 1969 | `s3://fern-runs/deep4/dmp-uisqis-pzppkos1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
+| dmpx-s2 | `dmp-yhteqz-pzppkos1-c9988-x-s2` | 1970 | `s3://fern-runs/deep4/dmp-yhteqz-pzppkos1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 |  |  |  |  |  |  |
 
 **Launch, stage 1: 2026-12-13.** Jobs 1926-1937 were submitted from
 14:19 to 14:29 UTC from main a0ccf12, on spot g6.4xlarge in us-east-1
@@ -164,3 +180,14 @@ checkpoint, the last at its final net.
 The cost is each job's duration at $0.57 an hour, the rate the budget
 assumed, not a bill: 88.8 job hours in all, about $51 against the $55
 planned.
+
+**Launch, stage 2: 2026-12-16.** Jobs 1956-1971 were submitted from
+21:48 to 22:07 UTC from main e2543e8, on spot g6.4xlarge, after a dry
+run named all sixteen cleanly. The four parents are the stage 1 finals
+above, at their episodes, so the recipe ran as written. The estimated
+cost is about $37 (64 L4 hours at about $0.57). The SkyPilot API server
+refused connections for a moment at about 21:57, and cbfx-s2 was not
+submitted; it was launched alone at 22:07 as job 1971, which is why its
+id is out of order. At 22:08 two were running, six starting and eight
+pending, on a spot quota of 8 shared with another experiment's jobs, so
+the legs run in two or three waves of 4 hours.
