@@ -115,18 +115,18 @@ runs on launch.sh's command line.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| cbf-s1 | `cbf-lzxbau-oscnlrs1-d9988-x-s1` | 1926 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| jac-s1 | `jac-wgntlx-zijkois2-d9988-x-s1` | 1927 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| cbl-s1 | `cbl-whmppi-rqqydws1-d9988-x-s1` | 1928 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| dmp-s1 | `dmp-pzppko-wgrofls2-d9988-x-s1` | 1929 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| cbf-s2 | `cbf-lzxbau-oscnlrs1-d9988-x-s2` | 1930 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| jac-s2 | `jac-wgntlx-zijkois2-d9988-x-s2` | 1931 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| cbl-s2 | `cbl-whmppi-rqqydws1-d9988-x-s2` | 1932 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| dmp-s2 | `dmp-pzppko-wgrofls2-d9988-x-s2` | 1933 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| jac3-s1 | `jac-yfumjc-zijkois2-c998-x-s1` | 1934 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| cbl3-s1 | `cbl-ofnpoe-rqqydws1-c998-x-s1` | 1935 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| jac3-s2 | `jac-yfumjc-zijkois2-c998-x-s2` | 1936 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
-| cbl3-s2 | `cbl-ofnpoe-rqqydws1-c998-x-s2` | 1937 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 |  |  |  |  |  |  |
+| cbf-s1 | `cbf-lzxbau-oscnlrs1-d9988-x-s1` | 1926 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:46 | SUCCEEDED | 35,500,000 | 7.22 | ~$4.1 |  |
+| jac-s1 | `jac-wgntlx-zijkois2-d9988-x-s1` | 1927 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:14 | SUCCEEDED | 36,940,000 | 7.26 | ~$4.2 |  |
+| cbl-s1 | `cbl-whmppi-rqqydws1-d9988-x-s1` | 1928 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:26 | SUCCEEDED | 29,300,000 | 7.60 | ~$4.3 |  |
+| dmp-s1 | `dmp-pzppko-wgrofls2-d9988-x-s1` | 1929 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:54 | SUCCEEDED | 26,280,000 | 7.48 | ~$4.3 |  |
+| cbf-s2 | `cbf-lzxbau-oscnlrs1-d9988-x-s2` | 1930 | `s3://fern-runs/deep4/cbf-lzxbau-oscnlrs1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 35,500,000 | 7.29 | ~$4.2 |  |
+| jac-s2 | `jac-wgntlx-zijkois2-d9988-x-s2` | 1931 | `s3://fern-runs/deep4/jac-wgntlx-zijkois2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:05 | SUCCEEDED | 36,940,000 | 7.19 | ~$4.1 |  |
+| cbl-s2 | `cbl-whmppi-rqqydws1-d9988-x-s2` | 1932 | `s3://fern-runs/deep4/cbl-whmppi-rqqydws1-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:38 | SUCCEEDED | 29,300,000 | 7.63 | ~$4.4 |  |
+| dmp-s2 | `dmp-pzppko-wgrofls2-d9988-x-s2` | 1933 | `s3://fern-runs/deep4/dmp-pzppko-wgrofls2-d9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:40 | SUCCEEDED | 26,280,000 | 7.85 | ~$4.5 |  |
+| jac3-s1 | `jac-yfumjc-zijkois2-c998-x-s1` | 1934 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 22:11 | SUCCEEDED | 43,990,000 | 7.34 | ~$4.2 |  |
+| cbl3-s1 | `cbl-ofnpoe-rqqydws1-c998-x-s1` | 1935 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:13 | SUCCEEDED | 32,900,000 | 7.17 | ~$4.1 |  |
+| jac3-s2 | `jac-yfumjc-zijkois2-c998-x-s2` | 1936 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:23 | SUCCEEDED | 43,990,000 | 7.29 | ~$4.2 |  |
+| cbl3-s2 | `cbl-ofnpoe-rqqydws1-c998-x-s2` | 1937 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 32,900,000 | 7.23 | ~$4.1 |  |
 
 **Launch, stage 1: 2026-12-13.** Jobs 1926-1937 were submitted from
 14:19 to 14:29 UTC from main a0ccf12, on spot g6.4xlarge in us-east-1
@@ -150,3 +150,13 @@ began training at 21:58 UTC, cbl-s2 at 22:00, cbl3-s1 at 22:03 and
 jac3-s2 at 22:05, each about seven and a half hours after it was
 submitted. All twelve jobs ended SUCCEEDED with no spot recoveries, and
 every run wrote its `done` marker. The last, cbl-s2, finished at 05:38 UTC on 2026-12-14.
+
+**Collected, stage 1.** Every run played its whole schedule and stopped
+at exactly its last game, after 7.17 to 7.85 training hours of the 8
+allowed. Games in the table are those trained here, not counting the
+parent's. The four 4L s1 finals are 113139906 (cbf), 105340000 (jac),
+92490937 (cbl) and 84310609 (dmp), the nets stage 2 names as its
+parents, so its recipe stands as written.
+The cost is each job's duration at $0.57 an hour, the rate the budget
+assumed, not a bill: 88.8 job hours in all, about $51 against the $55
+planned.
