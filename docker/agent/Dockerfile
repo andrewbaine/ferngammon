@@ -1,6 +1,6 @@
 # The aoe sandbox image for agents on ferngammon: aoe's dev sandbox with
-# a newer Claude Code, Pi 1.10.0 (no Radius splash), the build tools, bd,
-# SkyPilot and the AWS CLI.
+# newer Claude Code and Codex, Pi 1.10.0 (no Radius splash), the build tools,
+# bd, SkyPilot and the AWS CLI.
 # Build it from the tree:
 #
 #     docker build -t ferngammon-agent:latest docker/agent
@@ -111,6 +111,19 @@ RUN /bin/bash -euo pipefail -c ' \
       test "$(command -v pi)" = /usr/bin/pi; \
       test "$(pi --version)" = "${PI_VERSION}"'
 
+# Codex, pinned: like Claude Code, it releases faster than the base image
+# does. It replaces the base's npm install in /usr, as Pi does. npm checks
+# each package against the registry's integrity hash, and a published version
+# cannot change, so no hash is kept here. codex-acp runs its own nested copy
+# unless CODEX_PATH is set, not this one.
+ARG CODEX_VERSION=0.178.0
+RUN /bin/bash -euo pipefail -c ' \
+      npm install -g --prefix /usr --cache /tmp/npm-cache --no-fund --no-audit \
+        "@openai/codex@${CODEX_VERSION}"; \
+      rm -rf /tmp/npm-cache; \
+      test "$(command -v codex)" = /usr/bin/codex; \
+      test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"'
+
 # Claude Code, pinned: it releases faster than the base image does. This
 # replaces the base's native install, in the same layout, rather than adding
 # a second copy. To upgrade, take the linux-x64 and linux-arm64 checksums from
@@ -144,9 +157,10 @@ RUN /bin/bash -euo pipefail -c ' \
       test "$(command -v claude)" = "${HOME}/.local/bin/claude"'
 
 RUN /bin/bash -euo pipefail -c ' \
-      claude --version; pi --version; bd --version; aws --version; sky --version; \
+      claude --version; codex --version; pi --version; bd --version; aws --version; sky --version; \
       ssh-keygen -F github.com -f /etc/ssh/ssh_known_hosts > /dev/null; \
       test "$(claude --version)" = "${CLAUDE_VERSION} (Claude Code)"; \
+      test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"; \
       bd --version | grep -qF "${BD_VERSION}"; \
       aws --version | grep -qF "aws-cli/${AWS_CLI_VERSION} "; \
       sky --version | grep -qxF "skypilot, version ${SKY_VERSION}"'
