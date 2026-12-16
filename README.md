@@ -512,6 +512,8 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/gnubg/`     | gnubg's loss on a benchmark, scored as `score` scores a net: `run.sh` drives `choose.py` inside gnubg, `score.py` scores its choices |
 | `tools/puretd-export.py` | A PureTD checkpoint as the export `puretd:` reads, without torch |
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
+| `.pi/prompts/`     | The agents' `/work` (take up a bead) and `/ltp` (land the plane), for Pi |
+| `.claude/commands/` | The same two for Claude Code: symlinks to `.pi/prompts/`, so edit them there |
 | `docker/agent/Dockerfile` | The aoe sandbox image for agents: Pi, bd, SkyPilot, AWS CLI, all pinned |
 | `docker/sky-server/compose.yaml` | The SkyPilot API server's container (`tools/sky/server.md`) |
 

@@ -1,12 +1,13 @@
 ---
 description: "Land the plane: finish or hand off the current bead per AGENTS.md"
 argument-hint: "[anything to note, e.g. why you are stopping early]"
+disable-model-invocation: true
 ---
 Land the plane now, as AGENTS.md's "Land the plane" says, whatever you were
 doing. These steps hold even if this worktree's copy of AGENTS.md is out of
 date; where `bd prime`'s close protocol differs, they win.
 
-The user's notes for this landing: ${@:-none}
+The user's notes for this landing (blank means none): $ARGUMENTS
 
 Your actor is `basename "$(git rev-parse --show-toplevel)"`. Find your bead
 with `bd list --status in_progress --assignee <worktree>`. If the bead's

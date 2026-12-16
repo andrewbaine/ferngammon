@@ -1,11 +1,13 @@
 ---
 description: Take up one ready bead and complete it per AGENTS.md
 argument-hint: "[bead id, or guidance on which beads to take]"
+disable-model-invocation: true
 ---
 Take up one ready bead and complete it according to AGENTS.md. These steps
 hold even if this worktree's copy of AGENTS.md is out of date.
 
-The user's guidance on which bead to take: ${@:-none, so any ready bead}
+The user's guidance on which bead to take (blank means none, so any ready
+bead): $ARGUMENTS
 
 1. Start from current main. With a clean tree, `git merge --ff-only main`;
    if that fails, read `../main/AGENTS.md` instead of your own. Read
