@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -26,6 +27,8 @@ extern char **environ;
 enum {
     LINE_MAX_ = 512,
     TRIES = 5,          /* ports to try, should another process take one */
+    PROBES = 100,       /* free ports to look at for one not handed out */
+    PORTS = 65536,
     START_S = 60,       /* for gnubg to load its nets and listen */
     REPLY_S = 600       /* for one answer; deep plies are slow */
 };
@@ -41,6 +44,7 @@ enum {
 struct GnubgPlayer {
     pid_t pid;
     int fd;
+    int port; /* held in port_held until the process has ended */
     Rules rules;
     char error[256];
     char buf[LINE_MAX_]; /* bytes received past the last answer */
@@ -59,20 +63,48 @@ const char *gnubg_player_error(const GnubgPlayer *p) {
     return p->error[0] != '\0' ? p->error : NULL;
 }
 
-/* A port nobody is using now, for gnubg to listen on. */
-static int free_port(void) {
-    int s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s < 0)
-        return -1;
-    struct sockaddr_in a = {.sin_family = AF_INET,
-                            .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
-    socklen_t n = sizeof a;
-    int port = -1;
-    if (bind(s, (struct sockaddr *)&a, sizeof a) == 0 &&
-        getsockname(s, (struct sockaddr *)&a, &n) == 0)
-        port = ntohs(a.sin_port);
-    close(s);
-    return port;
+/* A port is free again from the moment its probe closes until gnubg binds
+ * it, and gnubg stops listening once fern has connected, so the system may
+ * offer one port to two threads. Both gnubgs then want it, and one thread
+ * talks to the other's. So a port is held here for as long as its player
+ * lives, and no other is given it.
+ *
+ * start_lock guards port_held, and is kept from the probe to the spawn: a
+ * process spawned while another thread's probe is open would inherit it, and
+ * keep that port from the gnubg it was meant for. */
+static pthread_mutex_t start_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool port_held[PORTS];
+
+/* A port that neither another process nor a player here is using, for gnubg
+ * to listen on, now held. -1 if there is none. Call with start_lock. */
+static int hold_port(void) {
+    for (int i = 0; i < PROBES; i++) {
+        int s = socket(AF_INET, SOCK_STREAM, 0);
+        if (s < 0)
+            return -1;
+        struct sockaddr_in a = {.sin_family = AF_INET,
+                                .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+        socklen_t n = sizeof a;
+        int port = -1;
+        if (bind(s, (struct sockaddr *)&a, sizeof a) == 0 &&
+            getsockname(s, (struct sockaddr *)&a, &n) == 0)
+            port = ntohs(a.sin_port);
+        close(s);
+        if (port < 0)
+            return -1;
+        if (!port_held[port]) {
+            port_held[port] = true;
+            return port;
+        }
+    }
+    return -1;
+}
+
+/* Lets a port go, once the gnubg given it has ended. */
+static void release_port(int port) {
+    pthread_mutex_lock(&start_lock);
+    port_held[port] = false;
+    pthread_mutex_unlock(&start_lock);
 }
 
 /* gnubg has nothing to save, and a SIGTERM may only interrupt what it is
@@ -157,9 +189,12 @@ GnubgPlayer *gnubg_player_new(const char *path, int plies, Rules rules,
     p->fd = -1;
     bool cubeless = !rules_has_cube(rules);
     for (int t = 0; t < TRIES && p->fd < 0; t++) {
-        int port = free_port();
-        if (port < 0)
+        pthread_mutex_lock(&start_lock);
+        int port = hold_port();
+        if (port < 0) {
+            pthread_mutex_unlock(&start_lock);
             break;
+        }
         char script[1024];
         snprintf(script, sizeof script,
                  "set threads 1\n"
@@ -174,17 +209,23 @@ GnubgPlayer *gnubg_player_new(const char *path, int plies, Rules rules,
                           : "",
                  port);
         p->pid = spawn(path, script);
-        if (p->pid < 0)
+        pthread_mutex_unlock(&start_lock);
+        if (p->pid < 0) {
+            release_port(port);
             break;
+        }
+        p->port = port;
         p->fd = connect_to(p->pid, port);
         if (p->fd == -2) {
             /* It exited: the path is not gnubg, or the port was taken. */
+            release_port(port);
             p->pid = 0;
             p->fd = -1;
             continue;
         }
         if (p->fd < 0) {
             stop_process(p->pid);
+            release_port(port);
             p->pid = 0;
         }
     }
@@ -213,6 +254,7 @@ void gnubg_player_free(GnubgPlayer *p) {
     /* gnubg goes back to listening once the connection closes, so it is
      * stopped rather than left to quit. */
     stop_process(p->pid);
+    release_port(p->port);
     free(p);
 }
 
