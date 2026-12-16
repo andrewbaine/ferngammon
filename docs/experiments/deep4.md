@@ -157,6 +157,10 @@ allowed. Games in the table are those trained here, not counting the
 parent's. The four 4L s1 finals are 113139906 (cbf), 105340000 (jac),
 92490937 (cbl) and 84310609 (dmp), the nets stage 2 names as its
 parents, so its recipe stands as written.
+The runs were copied to `../runs/deep4/` on 2026-12-16: 4,232 files,
+8.98 GB, the count and bytes S3 lists, and a second sync found nothing to
+copy. Each run has its `done` marker and a `timeline.tsv` row for every
+checkpoint, the last at its final net.
 The cost is each job's duration at $0.57 an hour, the rate the budget
 assumed, not a bill: 88.8 job hours in all, about $51 against the $55
 planned.
