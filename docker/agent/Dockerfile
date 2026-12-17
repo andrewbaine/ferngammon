@@ -175,6 +175,12 @@ RUN /bin/bash -euo pipefail -c ' \
       rm -f /tmp/claude; \
       test "$(command -v claude)" = "${HOME}/.local/bin/claude"'
 
+# Claude Code would fetch its official plugin marketplace, about a thousand
+# files, into each new sandbox, where no plugin is enabled. The host's copy
+# of ~/.claude that aoe seeds sandboxes from should be without it too: aoe
+# flushes each file it copies to disk, which took most of a minute a session.
+ENV CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1
+
 RUN /bin/bash -euo pipefail -c ' \
       claude --version; codex --version; pi --version; bd --version; aws --version; sky --version; \
       ssh-keygen -F github.com -f /etc/ssh/ssh_known_hosts > /dev/null; \
