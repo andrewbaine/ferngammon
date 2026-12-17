@@ -31,13 +31,14 @@ TODOs or TODO comments in the code.
   another if you were free to choose, or else tell the user.
 - Before claiming a bead whose work reads S3 from your own session, such
   as collecting a cloud run, check that your session can:
-  `aws s3 ls s3://fern-runs/` must list the bucket. Sandboxes of the aoe profile `ferngammon-s3` have
-  read access, for twelve hours from their start; those of `ferngammon`
-  have none (`$AOE_PROFILE` says which is yours). If the check fails,
-  do not claim the bead: take another if you are free to choose, or else
-  tell the user that it needs a new `ferngammon-s3` session. That access
-  is read-only: it does not let your session upload to S3. None of this
-  limits launching cloud jobs (next). See `tools/aoe/s3-read/README.md`.
+  `aws s3 ls s3://fern-runs/` must list the bucket. Sandboxes of the aoe
+  profile `ferngammon-s3` have read access, for twelve hours from their
+  start; those of `ferngammon` have none (`$AOE_PROFILE` says which is
+  yours). If the check fails, do not claim the bead: take another
+  if you are free to choose, or else tell the user that it needs a new
+  `ferngammon-s3` session. That access is read-only: it does not let
+  your session upload to S3. None of this limits launching cloud jobs
+  (next). See `tools/aoe/s3-read/README.md`.
 - Every session may launch SkyPilot jobs, whatever its profile. Never
   decline a launch because your session cannot read or write S3: a job
   does both with its cluster's own AWS role, not your credentials. The
