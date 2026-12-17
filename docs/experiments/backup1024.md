@@ -72,18 +72,18 @@ losses over all decisions. The errors are standard errors over games.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| sampled-s1 | `jac-fmcyro-zijkois2-c998-s-s1` | 1944 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:12 | ~$3 |  |  |  |  |  |  |
-| sextet-s1 | `jac-hntpka-zijkois2-c998-x-s1` | 1945 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:13 | ~$3 |  |  |  |  |  |  |
-| bellman-s1 | `jac-rvqueb-zijkois2-c998-b-s1` | 1946 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:14 | ~$3 |  |  |  |  |  |  |
-| finish-s1 | `jac-klvmsg-zijkois2-c998-xb-s1` | 1947 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 |  |  |  |  |  |  |
-| sampled-s2 | `jac-fmcyro-zijkois2-c998-s-s2` | 1948 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 |  |  |  |  |  |  |
-| sextet-s2 | `jac-hntpka-zijkois2-c998-x-s2` | 1949 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:16 | ~$3 |  |  |  |  |  |  |
-| bellman-s2 | `jac-rvqueb-zijkois2-c998-b-s2` | 1950 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 |  |  |  |  |  |  |
-| finish-s2 | `jac-klvmsg-zijkois2-c998-xb-s2` | 1951 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 |  |  |  |  |  |  |
-| sampled-s3 | `jac-fmcyro-zijkois2-c998-s-s3` | 1952 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:18 | ~$3 |  |  |  |  |  |  |
-| sextet-s3 | `jac-hntpka-zijkois2-c998-x-s3` | 1953 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 |  |  |  |  |  |  |
-| bellman-s3 | `jac-rvqueb-zijkois2-c998-b-s3` | 1954 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 |  |  |  |  |  |  |
-| finish-s3 | `jac-klvmsg-zijkois2-c998-xb-s3` | 1955 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:20 | ~$3 |  |  |  |  |  |  |
+| sampled-s1 | `jac-fmcyro-zijkois2-c998-s-s1` | 1944 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:12 | ~$3 | 2026-12-16 21:16 | SUCCEEDED | 77,356,086 | 3.00 | ~$2.8 |  |
+| sextet-s1 | `jac-hntpka-zijkois2-c998-x-s1` | 1945 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:13 | ~$3 | 2026-12-16 23:11 | SUCCEEDED | 17,953,930 | 3.00 | ~$3.0 |  |
+| bellman-s1 | `jac-rvqueb-zijkois2-c998-b-s1` | 1946 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:14 | ~$3 | 2026-12-17 06:33 | SUCCEEDED | 5,638,911 | 3.00 | ~$2.9 |  |
+| finish-s1 | `jac-klvmsg-zijkois2-c998-xb-s1` | 1947 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 | 2026-12-17 15:57 | SUCCEEDED | 13,930,918 | 3.00 | ~$2.8 |  |
+| sampled-s2 | `jac-fmcyro-zijkois2-c998-s-s2` | 1948 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 | 2026-12-17 15:58 | SUCCEEDED | 77,311,029 | 3.00 | ~$2.8 |  |
+| sextet-s2 | `jac-hntpka-zijkois2-c998-x-s2` | 1949 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:16 | ~$3 | 2026-12-16 21:19 | SUCCEEDED | 17,962,478 | 3.00 | ~$2.8 |  |
+| bellman-s2 | `jac-rvqueb-zijkois2-c998-b-s2` | 1950 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 | 2026-12-16 22:05 | SUCCEEDED | 5,662,390 | 3.00 | ~$2.9 |  |
+| finish-s2 | `jac-klvmsg-zijkois2-c998-xb-s2` | 1951 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 | 2026-12-17 15:42 | SUCCEEDED | 13,875,814 | 3.00 | ~$2.9 |  |
+| sampled-s3 | `jac-fmcyro-zijkois2-c998-s-s3` | 1952 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:18 | ~$3 | 2026-12-16 21:26 | SUCCEEDED | 78,688,392 | 3.00 | ~$2.8 |  |
+| sextet-s3 | `jac-hntpka-zijkois2-c998-x-s3` | 1953 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 | 2026-12-16 21:23 | SUCCEEDED | 18,071,592 | 3.00 | ~$2.8 |  |
+| bellman-s3 | `jac-rvqueb-zijkois2-c998-b-s3` | 1954 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 | 2026-12-17 05:04 | SUCCEEDED | 5,671,704 | 3.00 | ~$2.8 |  |
+| finish-s3 | `jac-klvmsg-zijkois2-c998-xb-s3` | 1955 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:20 | ~$3 | 2026-12-17 04:41 | SUCCEEDED | 13,804,489 | 3.00 | ~$2.8 |  |
 
 **Launch, 2026-12-16.** Jobs 1944-1955 were submitted from 18:12 to
 18:20 UTC from main d66b459, on spot g6.4xlarge in us-east-1 or
@@ -98,3 +98,19 @@ and 18:49 UTC: sampled-s1, sextet-s2, bellman-s2, sextet-s3, sampled-s3,
 finish-s2, bellman-s1 and sextet-s1, in that order. Spot capacity held
 back the other four until 2026-12-17: finish-s3 at 01:41, bellman-s3 at
 02:04, finish-s1 at 12:57 and sampled-s2 at 12:58.
+
+**Collected, 2026-12-17.** All twelve jobs ended SUCCEEDED, each with its
+`done` marker and the full three training hours, and none diverged. Spot
+took the machine from four (sextet-s1, bellman-s1, bellman-s2 and
+finish-s2), and each went on from its last `.state`; their hours count
+training only. All three finish arms switched from sextet to Bellman at
+2 h, so every checkpoint they saved after it is from the Bellman phase.
+Games in the table are those trained here, not counting the parent's
+68,400,000. The runs are in `../runs/backup1024/`, 2,000 files and 3.85 GB,
+as the bucket has them. The cost is each job's duration at $0.94 an hour,
+the middle of the catalogue's range, not a bill: 36.6 job hours, about
+$34.
+
+The rates were steady. Over three hours sampled played 77.3 to 78.7
+million games, sextet 18.0 to 18.1 and Bellman 5.6 to 5.7, at a median of
+270,000 to 275,000, 63,000 and 20,000 plies a second.
