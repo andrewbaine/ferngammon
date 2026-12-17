@@ -215,6 +215,9 @@ has contrast "$out" 'cbf-qwerty-d9-x less ctl       seeds -0.0057 -0.0048   mean
 [ ! -s "$out.err" ] || { no "contrast wrote to stderr:"; cat "$out.err"; }
 rc=0; SEEDS="1 2" sh "$sky/contrast.sh" bad "$bench" qwerty ctl > "$out" 2> "$out.err" || rc=$?
 expect_error "contrast, unscored pair" "$out" "cbf-qwerty-d9-x-s1: no paired score of 3000.net against ctl-s1's 2000.net"
+# FERN names the fern to score with, as for the other three.
+rc=0; FERN=$tmp/nofern SEEDS="1 2" sh "$sky/contrast.sh" fake "$bench" qwerty ctl > "$out" 2> "$out.err" || rc=$?
+expect_error "contrast, FERN not built" "$out" "$tmp/nofern: not built"
 
 # compare: the runs with their plies/s, the trajectory against the
 # reference every 1.5 hours, and the verdict at the last of those, each
