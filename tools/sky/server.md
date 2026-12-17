@@ -55,6 +55,43 @@ environment`:
 
     "SKYPILOT_API_SERVER_ENDPOINT=http://fern:<password>@host.docker.internal:46580"
 
+## Changing the password
+
+The host and the sandboxes share one user, so that they see the same
+clusters and jobs, and so they share its password. (A SkyPilot
+service-account token could be revoked alone, but each is a user of its
+own, which would part them.) Changing it needs no restart and does not
+touch running jobs. It cuts off `sky` in every sandbox there is, whose
+environment is fixed when its container is made: let them finish first,
+and start new sessions after.
+
+    umask 077
+    openssl rand -hex 16 > ~/.sky-server.password.new
+    id=$(printf %s fern | md5 -q | cut -c1-8)
+    printf 'user = "fern:%s"
+    header = "Content-Type: application/json"
+    data = "{\\"user_id\\": \\"%s\\", \\"password\\": \\"%s\\"}"\n' \
+        "$(cat ~/.sky-server.password)" "$id" \
+        "$(cat ~/.sky-server.password.new)" |
+        curl -sS --fail-with-body -K - \
+            http://127.0.0.1:46580/users/update
+    mv ~/.sky-server.password.new ~/.sky-server.password
+
+It prints `null` when it worked; if not, do not run the `mv`. Here the
+server is sent the password itself, which it hashes. Then put the new
+password in the other places that hold it:
+
+- `~/.sky-server.env`, the hash, as in "Setting it up". It is read only
+  if the server's database is made afresh.
+- `~/.sky/config.yaml`, the endpoint.
+- `SKYPILOT_API_SERVER_ENDPOINT` in
+  `~/.agent-of-empires/profiles/ferngammon/config.toml` and
+  `ferngammon-s3/config.toml`.
+
+`sky api info` must then show the server healthy and the user `fern`.
+Done on 2026-12-17 with four managed jobs in progress: the old password
+was refused at once, and the host and a sandbox still saw the jobs.
+
 ## Upgrading
 
 With no managed job in progress (`sky jobs queue`): change the tag in
