@@ -29,15 +29,28 @@ TODOs or TODO comments in the code.
   Claim it, and see the claim succeed, before you start. If the claim
   fails because someone else holds it, leave that bead alone: take
   another if you were free to choose, or else tell the user.
-- Before claiming a bead that reads from S3, such as collecting a cloud
-  run, check that your session can: `aws s3 ls s3://fern-runs/` must
-  list the bucket. Sandboxes of the aoe profile `ferngammon-s3` have
+- Before claiming a bead whose work reads S3 from your own session, such
+  as collecting a cloud run, check that your session can:
+  `aws s3 ls s3://fern-runs/` must list the bucket. Sandboxes of the aoe profile `ferngammon-s3` have
   read access, for twelve hours from their start; those of `ferngammon`
   have none (`$AOE_PROFILE` says which is yours). If the check fails,
   do not claim the bead: take another if you are free to choose, or else
   tell the user that it needs a new `ferngammon-s3` session. That access
-  is read-only, so it does not serve a bead that writes to S3. See
-  `tools/aoe/s3-read/README.md`.
+  is read-only: it does not let your session upload to S3. None of this
+  limits launching cloud jobs (next). See `tools/aoe/s3-read/README.md`.
+- Every session may launch SkyPilot jobs, whatever its profile. Never
+  decline a launch because your session cannot read or write S3: a job
+  does both with its cluster's own AWS role, not your credentials. The
+  check for launching is `sky api info`, which must show the server
+  healthy, not `aws s3 ls`. You are free to spend about $30 per agent
+  session, all its jobs together, without asking. Estimate the cost
+  before launching and put it in the bead's notes; ask the user first if
+  it would take the session's total above that. A few launch scripts do
+  run `aws s3` in your session: `rollout-launch.sh` and
+  `sample-launch.sh` upload their inputs, so they need write access, and
+  `stages-launch.sh` needs read access if its experiment sets `FROM`.
+  `launch.sh` and `bearoff-launch.sh` need none. See
+  `tools/sky/server.md`.
 - Anyone may comment on any bead and add dependencies or relations
   between beads, whoever owns them.
 - Keep your bead current as you go: progress, decisions, findings and
@@ -364,9 +377,11 @@ ids.
 
 - **Design:** land `jobs/sky/<name>.sh`, its `jobs/runs.tsv` rows and the
   experiment design.
-- **Launch:** one bead per `tools/sky/launch.sh` invocation. Record launch
-  details (including cluster) in its notes and metadata. Close when all jobs
-  are running and their rows have landed.
+- **Launch:** one bead per `tools/sky/launch.sh` invocation. Any session
+  can launch, without S3 access and within its budget ("Beads", above).
+  Record the cost estimate before launching, then the launch details
+  (including cluster) in its notes and metadata. Close when all jobs are
+  running and their rows have landed.
 - **Collect:** at launch, create a collect bead blocked by launch and run
   `bd defer <collect> --until <expected-end>`. Never hold a claim to wait.
   Collecting reads S3: check your access before claiming ("Beads", above).
