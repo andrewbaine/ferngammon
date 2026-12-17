@@ -30,7 +30,7 @@ envs:
 setup: |
   set -e
   sudo apt-get update -qq
-  sudo apt-get install -y -qq build-essential awscli bc > /dev/null
+  sudo apt-get install -y -qq build-essential awscli > /dev/null
 
 run: |
   set -e

@@ -90,6 +90,21 @@ if [ -n "$control" ]; then
 fi
 
 trained() { tail -n 1 "$local/$1/timeline.tsv" | cut -f 1; }
+
+# Arithmetic is awk's, as bc is not on every machine (the agents' sandbox
+# has none): calc <sum> [printf format, default %.20f]. Only numbers and
+# + - * / ( ) are let through, and a malformed sum, such as one with a
+# blank operand, or one that is not finite fails: called in an assignment,
+# x=$(calc ...), it stops the script rather than print a blank.
+calc() {
+    case $1 in
+    *[!-0-9.+*/\(\)\ ]* | '') echo "calc: not arithmetic: '$1'" >&2; return 1 ;;
+    esac
+    awk -v f="${2:-%.20f}" "BEGIN { x = $1
+        if (sprintf(\"%f\", x) !~ /^-?[0-9]/) {
+            print \"calc: not finite: $1\" > \"/dev/stderr\"; exit 1 }
+        printf f \"\\n\", x }"
+}
 # A run that is done and trained to its episodes before its hours ran out
 # (tools/sky/arm.sh, EPISODES) holds its last net from then on: it is
 # scored at every hour after, as the net it finished with.
@@ -117,7 +132,8 @@ loss() {
 
 echo "== runs"
 for r in $runs; do
-    printf '%-14s %6.2f h %10s games\n' "$r" "$(echo "$(trained "$r") / 3600" | bc -l)" \
+    h=$(calc "$(trained "$r") / 3600")
+    printf '%-14s %6.2f h %10s games\n' "$r" "$h" \
         "$(tail -n 1 "$local/$r/timeline.tsv" | cut -f 2)"
 done
 
@@ -131,9 +147,10 @@ echo
 for h in $marks; do
     printf '%-6s' "$h"
     for r in $runs; do
-        g=$(at "$r" "$(echo "$h * 3600" | bc -l)")
+        s=$(calc "$h * 3600" %.0f)
+        g=$(at "$r" "$s")
         # A run that has not yet reached this hour, or has none there.
-        if [ -z "$g" ] || { [ "$(trained "$r")" -lt "$(echo "$h * 3600 / 1" | bc)" ] &&
+        if [ -z "$g" ] || { [ "$(trained "$r")" -lt "$s" ] &&
             ! finished "$r"; }; then
             printf ' %9s' -
             continue
@@ -158,8 +175,9 @@ for a in $arms; do
         t=$(trained "$r"); [ "$t" -lt "$last" ] && last=$t
     done
 done
+h=$(calc "$last / 3600")
 echo
-echo "== verdict at $(echo "$last / 3600" | bc -l | cut -c1-5) training hours: each arm less $control, paired by seed (negative is better)"
+echo "== verdict at $(echo "$h" | cut -c1-5) training hours: each arm less $control, paired by seed (negative is better)"
 for a in $arms; do
     diffs=
     for r in $(echo "$runs" | grep "^$a-s"); do
@@ -177,13 +195,13 @@ for a in $arms; do
                 "$local/$control-s$k_seed/run/$gb.net" | "$FERN" 2>&1 | grep 'ply 0: all')
             d=$(echo "$line" | sed -n 's/.*a-b \([-+0-9.]*\) +\/- \([0-9.]*\).*/\1 \2/p')
             [ -n "$out" ] || out="$ga $gb $(echo "$line" | sed -n 's/.* a \([0-9.]*\)  b \([0-9.]*\) .*/\1 \2/p') $d"
-            # bc takes no leading +.
-            dd=${d% *}
-            sum=$(echo "$sum + ${dd#+}" | bc -l)
+            [ -n "$d" ] || { echo "$r: no paired score of $ga.net against $gb.net" >&2; exit 1; }
+            sum=$(calc "$sum + ${d% *}")
             n=$((n + 1))
         done
+        [ "$n" -gt 0 ] || { echo "$r: no checkpoint of $control-s$k_seed to pair with" >&2; exit 1; }
         set -- $out
-        mean=$(echo "$sum / $n" | bc -l)
+        mean=$(calc "$sum / $n")
         printf '%-8s seed %s: %s at %s games %s, %s at %s games %s: %+.4f +/- %s' \
             "$a" "$k_seed" "$a" "$1" "$3" "$control" "$2" "$4" "$5" "$6"
         [ "$n" -eq 1 ] || printf ', mean of %d checkpoints %+.4f' "$n" "$mean"

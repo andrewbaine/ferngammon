@@ -94,6 +94,21 @@ loss() { # run games net bench
     echo "$l"
 }
 
+# Arithmetic is awk's, as bc is not on every machine (the agents' sandbox
+# has none): calc <sum> [printf format, default %.20f]. Only numbers and
+# + - * / ( ) are let through, and a malformed sum, such as one with a
+# blank operand, or one that is not finite fails: called in an assignment,
+# x=$(calc ...), it stops the script rather than print a blank.
+calc() {
+    case $1 in
+    *[!-0-9.+*/\(\)\ ]* | '') echo "calc: not arithmetic: '$1'" >&2; return 1 ;;
+    esac
+    awk -v f="${2:-%.20f}" "BEGIN { x = $1
+        if (sprintf(\"%f\", x) !~ /^-?[0-9]/) {
+            print \"calc: not finite: $1\" > \"/dev/stderr\"; exit 1 }
+        printf f \"\\n\", x }"
+}
+
 from_net=
 if [ -n "$FROM" ]; then
     from_net=../runs/$FROM
@@ -116,8 +131,10 @@ for b in "$@"; do
             awk -F '\t' 'NR > 1 { print $1, $2 }' "$local/$r/timeline.tsv" |
             while read -r e g; do
                 [ -f "$local/$r/run/$g.net" ] || continue
-                printf '%s\t%s\n' "$(echo "$e / 3600" | bc -l | cut -c1-6)" \
-                    "$(loss "$r" "$g" "$local/$r/run/$g.net" "$b")"
+                h=$(calc "$e / 3600")
+                h=$(echo "$h" | cut -c1-6)
+                l=$(loss "$r" "$g" "$local/$r/run/$g.net" "$b")
+                printf '%s\t%s\n' "$h" "$l"
             done
         } > "$data/$nb.$r"
     done

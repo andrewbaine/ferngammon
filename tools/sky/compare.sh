@@ -109,6 +109,21 @@ trained() {
     tail -n 1 "$local/$1/timeline.tsv" | cut -f 1
 }
 
+# Arithmetic is awk's, as bc is not on every machine (the agents' sandbox
+# has none): calc <sum> [printf format, default %.20f]. Only numbers and
+# + - * / ( ) are let through, and a malformed sum, such as one with a
+# blank operand, or one that is not finite fails: called in an assignment,
+# x=$(calc ...), it stops the script rather than print a blank.
+calc() {
+    case $1 in
+    *[!-0-9.+*/\(\)\ ]* | '') echo "calc: not arithmetic: '$1'" >&2; return 1 ;;
+    esac
+    awk -v f="${2:-%.20f}" "BEGIN { x = $1
+        if (sprintf(\"%f\", x) !~ /^-?[0-9]/) {
+            print \"calc: not finite: $1\" > \"/dev/stderr\"; exit 1 }
+        printf f \"\\n\", x }"
+}
+
 # The checkpoint of a run trained for at most <seconds>, and its time:
 # "games seconds", or nothing before the first.
 at() {
@@ -138,7 +153,8 @@ for r in $runs; do
         /training to/ { for (i = 1; i <= NF; i++) if ($i == "backup") b = $(i + 1); sub(/,$/, "", b) }
         /plies\/s/ { for (i = 1; i <= NF; i++) if ($i == "plies/s") { s[b] += $(i + 1); n[b]++ } }
         END { for (k in n) printf "%s %d  ", k, s[k] / n[k] }' "$local/$r/train.log")
-    printf '%-10s %4s %7.2f %10s  %s\n' "$r" "$vms" "$(echo "$e / 3600" | bc -l)" "$g" "$speeds"
+    h=$(calc "$e / 3600")
+    printf '%-10s %4s %7.2f %10s  %s\n' "$r" "$vms" "$h" "$g" "$speeds"
 done
 
 # The last hour every run has reached, on the step grid.
@@ -146,15 +162,17 @@ last=$(for r in $runs; do trained "$r"; done | sort -n | head -n 1)
 marks=$(awk -v l="$last" -v s="$step" 'BEGIN { for (h = s; h * 3600 <= l + 1e-9; h += s) printf "%g ", h }')
 [ -n "$marks" ] || { echo "no run has trained $step hours yet"; exit 0; }
 
+se=$(awk -v n="$games" 'BEGIN { printf "%.20f\n", 1.2 / sqrt(n) }' | cut -c1-6)
 echo
-echo "== trajectory: ppg against $(basename "$ref"), $games games, se about $(echo "1.2 / sqrt($games)" | bc -l | cut -c1-6)"
+echo "== trajectory: ppg against $(basename "$ref"), $games games, se about $se"
 printf '%-6s' hours
 for r in $runs; do printf ' %10s' "$r"; done
 echo
 for h in $marks; do
     printf '%-6s' "$h"
     for r in $runs; do
-        set -- $(at "$r" "$(echo "$h * 3600" | bc -l)")
+        s=$(calc "$h * 3600")
+        set -- $(at "$r" "$s")
         if [ $# -eq 0 ]; then
             printf ' %10s' -
             continue
@@ -170,9 +188,10 @@ echo
 echo "== verdict at $h training hours: $a against $b, paired by seed, $games games each"
 results=
 for k in $seeds; do
-    set -- $(at "$a-s$k" "$(echo "$h * 3600" | bc -l)")
+    s=$(calc "$h * 3600")
+    set -- $(at "$a-s$k" "$s")
     ga=$1
-    set -- $(at "$b-s$k" "$(echo "$h * 3600" | bc -l)")
+    set -- $(at "$b-s$k" "$s")
     gb=$1
     # Each seed's match on dice of its own, so the differences are
     # independent and their spread measures all their noise.
