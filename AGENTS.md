@@ -207,7 +207,10 @@ bead's work has all landed, close it, switch back to the worktree's
 own branch and bring it up to main (`git switch <worktree>`,
 `git merge --ff-only main`: git will not delete the branch you are
 on), and delete the bead's branch (`git branch -d fg-xxx`, which
-refuses a branch that has not landed; do not force it).
+refuses a branch that has not landed; do not force it). In a sandbox that
+prints `error: could not write config file .../.bare/config: Device or
+resource busy` and a warning, then `Deleted branch`: the config is
+mounted read-only there, the branch is gone, and nothing needs fixing.
 
 If you stop before a bead is done, leave it where the next agent can
 find it: commit what you have on its branch (it need not land), record
