@@ -8,7 +8,8 @@
 # ENCODING, FROM, RULES, BEAROFF), and RUNS, one "name seed phases" per
 # line. SPOT=no runs them on on-demand VMs, for when spot capacity is too
 # scarce to make progress; the default is spot. Naming runs launches only
-# those. BEAROFF_TRAINING is by arm, the name without its -s<k>: a list of
+# those, and a name that is not in RUNS stops launch.sh before it launches
+# any. BEAROFF_TRAINING is by arm, the name without its -s<k>: a list of
 # "arm:how", as "off:off stop:stop", and an arm not in it trains off,
 # without the database, exactly as before. A run already done in the
 # bucket is skipped by arm.sh itself, so launching again is safe.
@@ -89,6 +90,24 @@ BEAROFF_TRAINING= SPOT=yes ARM_HIDDEN= ARM_FROM= ARM_GROW= ARM_ALPHA= EVERY=1000
 ARM_TRAINING= ARM_YAML= ARM_EPISODES= EPISODES=1000000000 ARM_HALVINGS= ARM_THREADS= ARM_EVERY= ARM_RULES= ARM_FROM_NET= ARM_ID= ARM_PARENT=
 . "./$exp_file"
 : "${EXP:?the experiment sets EXP}" "${RUNS:?the experiment sets RUNS}"
+# A name that is not a run of the experiment would otherwise be passed over
+# in silence, and the run it was meant for with it.
+names=$(echo "$RUNS" | awk 'NF { print $1 }')
+unknown=false
+for r in "$@"; do
+    if ! printf '%s\n' "$names" | grep -Fqx -e "$r"; then
+        echo "$exp_file has no run '$r'" >&2
+        unknown=true
+    fi
+done
+if $unknown; then
+    {
+        echo "its runs, named without a shape code or id:"
+        printf '%s\n' "$names" | sed 's/^/    /'
+        echo "nothing launched"
+    } >&2
+    exit 1
+fi
 # Every run is named and checked before any is launched, so that a bad
 # row stops them all rather than half of them.
 if [ -z "${DRY:-}" ]; then

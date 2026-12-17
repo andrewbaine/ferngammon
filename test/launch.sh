@@ -1,8 +1,9 @@
 #!/bin/sh
 # tools/sky/launch.sh when sky jobs launch fails: the other runs are still
 # launched, the failed ones are named at the end with the command that
-# launches them again, and it exits 1. In a scratch git repository, with
-# stand-ins for sky and docker.
+# launches them again, and it exits 1. And launch.sh given a name that is
+# not a run of the experiment: it launches nothing and exits 1. In a
+# scratch git repository, with stand-ins for sky and docker.
 set -eu
 top=$PWD
 tmp=$(mktemp -d)
@@ -77,6 +78,28 @@ echo "$out" | grep -q '^    x/c-77-s1$' || no "two failed: c unnamed: $out"
 out=$(launch "" a-s1 c-s1) || no "launched again: exits non-zero: $out"
 [ "$(asked)" = "fern-x-a-77-s1 fern-x-c-77-s1 " ] ||
     no "launched again: launched $(asked)"
+
+# refused <what> <unknown name> [run ...]: nothing is launched, with DRY=1
+# or without, and the unknown name is given.
+refused() {
+    what=$1 name=$2
+    shift 2
+    for DRY in "" 1; do
+        export DRY
+        out=$(launch "" "$@") && no "$what, DRY=$DRY: exits 0"
+        [ -z "$(asked)" ] || no "$what, DRY=$DRY: launched $(asked)"
+        [ "$(echo "$out" | grep 'has no run')" = \
+            "jobs/sky/x.sh has no run '$name'" ] ||
+            no "$what, DRY=$DRY: reported as: $out"
+        echo "$out" | grep -q '^launching' &&
+            no "$what, DRY=$DRY: said to launch: $out"
+    done
+    unset DRY
+}
+refused "unknown name" nosuch-s1 nosuch-s1
+refused "one mistyped" b-s2 a-s1 b-s2 c-s1
+refused "name with its shape code" a-77-s1 a-77-s1
+refused "name as a pattern" '.-s1' '.-s1'
 
 [ "$fail" = 0 ] && echo "launch ok"
 exit "$fail"

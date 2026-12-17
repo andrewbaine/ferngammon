@@ -479,7 +479,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 | `test/rollout-launch.sh` | `rollout-launch.sh`'s refusal of a mixed build |
 | `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
-| `test/launch.sh`   | `launch.sh` names the runs sky failed to launch, and fails |
+| `test/launch.sh`   | `launch.sh` names the runs sky failed to launch, and fails; refuses unknown names |
 | `test/names.sh`    | Run names and `launch.sh`'s checks against `jobs/runs.tsv` |
 | `test/fingerprint.sh` | Dirty source or new flags change a build's identity |
 | `test/signals.sh`  | `fern`'s signal handling, signalling only its own children |
