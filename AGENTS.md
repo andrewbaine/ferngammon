@@ -5,6 +5,29 @@ move generation, the cube, a TD-trained value net, and a command reader
 (`fern`). Read `README.md` first. It is the design document and explains the
 state layout, the cube maths, the net and the checkpoint format.
 
+## Ending a message: what you need comes last
+
+One person watches many agent sessions and reads each from the bottom.
+A session whose last lines ask for nothing looks finished, and may be
+cleared or deleted unread. So every message you send the user, not
+only the final report, ends with what you need from them, if anything:
+a decision, an answer, an approval (a cost over budget, say), a command
+only they can run, a new session (a `ferngammon-s3` one, say), or a
+fix to shared infrastructure (`bd` cannot reach the server, `Access
+denied`).
+
+- Put each such call to action after everything else in the message:
+  after the summary, the results and the hand-off prompt. Nothing
+  follows it.
+- Head it so it cannot be missed, **Needs you:**, and say in one line
+  each what you need, why, and what you will do once you have it. Make
+  it stand on its own: the reader may not have read what came above.
+- If you need nothing, say nothing of the kind: no heading, no "let me
+  know if...". A message without **Needs you:** means the session can
+  be left as it is.
+- If you are blocked, say so there, and stop: do not carry on with
+  other work below it, which would bury it.
+
 ## Beads: every change has one
 
 Beads (`bd`) is the system of record for all work on ferngammon. Every
@@ -287,8 +310,10 @@ steps 1 and 9 still apply: file what is left, report and hand off.
    `bd ready --unassigned`, and say why that one. End with a prompt for
    the next session in a code block, ready to paste: the bead's id and
    title, what it is for, and anything the next agent needs that its
-   notes do not say. Then stop and wait. Do not take that bead
-   yourself.
+   notes do not say. If you need anything from the user, it comes
+   after that prompt, under **Needs you:** ("Ending a message", above),
+   so it is the last thing they see. Then stop and wait. Do not take
+   that bead yourself.
 
 Stopping before the bead is done is landing too, on the branch rather
 than on main. Do steps 1, 2, 3 and 5, then what "Your worktree" says
