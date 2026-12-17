@@ -1,6 +1,6 @@
 # Batching: a plan
 
-Status, 2026-12-06: Phases 0 to 2 are built, and the experiments in
+Status, 2026-12-17: Phases 0 to 2 are built, and the experiments in
 place of Phase 3 have made a recipe that trained the best net of every
 rules. The plan below is the proposal of 2026-12-01, kept as it was
 written; this section says what came of it.
@@ -46,10 +46,15 @@ written; this section says what came of it.
   learns best from the best cubeful net, not from the old money line.
   `docs/results.md` lists all four nets.
 
+- **`jobs/sky/backup1024.sh`:** late in a run, at equal hours, sampled
+  falls behind sextet, while Bellman and a Bellman finish are level
+  with it. The recipe keeps sextet ("At batch 1024 on the GPU", under
+  Phase 0).
+
 **Not yet tried:** rate against batch as a grid (Phase 3), PBT on the
 GPU (Phase 4), deeper nets such as 512,512,256,256 and a curriculum at
-that size (Phase 5), Bellman or sampled under the recipe, and adam's
-own settings, which are its defaults.
+that size (Phase 5), sampled early in a run under the recipe, and
+adam's own settings, which are its defaults.
 
 The goal is strong cubeful and money (Jacoby) nets, at PureTD's
 512,512,256,256 or larger. The way there is many games advancing in
@@ -494,6 +499,21 @@ rather than 3 to 6: still behind, and further behind sextet. Early in a run, whe
 above), sampled at 1024 is already past its critical batch and is the
 cheapest. This is the model's answer, not an experiment's;
 paired arms at equal hours would check it.
+
+Checked (2026-12-17, `docs/experiments/backup1024.md`). Four arms
+continued from a money 512,512,256 net for 3 hours each on an L4,
+with three paired seeds. All used the recipe at a constant 5e-6.
+Results at 0-ply, over the last hour, against sextet:
+
+- Sampled is behind on all four benchmarks, by 0.0002 ± 0.0001 on
+  `bench-mgadam` (95% over seeds).
+- Bellman is level, within 0.0001.
+- Sextet for 2 hours then Bellman is level too, so a Bellman finish
+  does not pay at this batch.
+
+The model's prediction holds. **On the GPU at batch 1024, sextet stays
+the default.** The experiment did not test early training, where the
+model favours sampled.
 
 ### Phase 1: lockstep engine (CPU, reference)
 

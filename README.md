@@ -860,7 +860,9 @@ The move played is the same under each, so only the target differs. On
 this laptop, one thread, the retired tesauro+derived 128-unit net trained
 at 594 plies/s by Bellman, 2,083 by sextet and 12,649 sampled; tesauro is
 faster, since it has no contact features to compute. speedy found volume first and exactness last
-worked best: sampled or sextet early, Bellman to finish. A run changes
+worked best: sampled or sextet early, Bellman to finish. On the GPU at
+batch 1024, late in a run, a Bellman finish gained nothing over sextet,
+and sampled fell behind (`docs/experiments/backup1024.md`). A run changes
 backup by editing `"backup"` in `config.json` and resuming; it is written
 there only when it is not `bellman`. `set alpha` is the learning rate, one for every layer, or a list with
 one per hidden layer and one for the output, input layer first: `set alpha

@@ -200,3 +200,51 @@ backup1024 <bench>` (`verdict-k3.txt`), and at full precision by `score.py`
 (673 nets on four benchmarks, its sums checked against `score`'s own) and
 `analyse.py` (`tables.txt`, with the contrasts against the parent, by kind
 of decision and over time), all in `../runs/backup1024-measure/`.
+
+## Verdict, 2026-12-17
+
+**On the GPU at batch 1024, default to sextet.** It is the recipe's
+backup already, and at equal L4 hours neither alternative beats it.
+Bellman ties it, sampled falls behind, and a Bellman finish adds
+nothing. The figures below are the last-hour contrasts above, in units of
+0.0001, with 95% Student's t intervals over three seeds. They are all at
+0-ply.
+
+- **Sampled is not worth its speed late in a run.** It played 4.3 times
+  sextet's games in the same three hours. Even so, it ends behind on all
+  four benchmarks, by 2.1 ± 1.1 on `bench-mgadam`, the primary benchmark,
+  and by 0.9 to 1.6 on the others. Its losses are level with the parent's
+  or behind them, except on `bench-money`. The batch does not average away
+  its dice noise, as the [noise model](../batching-plan.md) predicted. At
+  this stage of training, sampled needs a batch of 4,500 to 20,000 to
+  break even.
+- **Bellman is not needed.** It is level with sextet on all four
+  benchmarks: -0.4 ± 0.4, -0.3 ± 0.5, -0.0 ± 2.8 and -0.1 ± 0.6. The
+  largest of these leads is smaller than the spread between two runs of
+  the same recipe (-0.6 to +0.6, under "The seeds pair less" above), so
+  it is not a gain. This matches the model's prediction that sextet's
+  3.2 to 3.7 times the plies a second make up for its noisier target.
+  Bellman is an equal choice, not a better one, and it plays a third of
+  the games.
+- **A Bellman finish does not pay at this batch.** After its Bellman
+  hour, the finish arm is level with sextet: +0.2 ± 1.3, -0.9 ± 2.4,
+  -0.4 ± 1.7 and -0.4 ± 0.9. It is also level with the Bellman arm, and
+  no interval excludes 0. The README's "Bellman to finish" comes from
+  speedy, one game at a time on the CPU. That advice does not carry over
+  to 4096 slots and batch 1024 on the GPU.
+
+**What this does not settle.** All arms continued from one mature Jacoby
+512,512,256 net, for three hours at a constant 5e-6. They moved it
+little: at most 0.0005, on `bench-money`, and within 0.0001 on the other
+three benchmarks. Differences below about 0.0001, or 0.0003 on
+`bench-mc0`, would not show. Two questions remain open. The first is
+early training, where the noise scale is small and the model says
+sampled at 1024 is the cheapest backup. The second is a Bellman finish
+at the end of a decaying schedule rather than a constant one. The
+deep4 experiment's Bellman finishing arm tests that case. Separately,
+fern's weights depend on how often a run saves a checkpoint, since each
+checkpoint steps the optimizer's partial batch. Because of this, arms
+that save at different intervals do not share a seed's path.
+
+Scores of every final net are in the [score catalogue](../results.md),
+"The backup at batch 1024". None is a new best.
