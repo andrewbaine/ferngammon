@@ -1,14 +1,17 @@
 #!/bin/sh
 # Launches a sample of hard decisions (docs/rollouts.md) as a SkyPilot
-# managed job, after putting its inputs in the bucket:
+# managed job, with its inputs, which the job puts in the bucket:
 #
 #   tools/sky/sample-launch.sh <run> <net> <settings>
 #
 # run names s3://fern-runs/samples/<run>. net is the checkpoint to sample,
 # and settings a fern script of set lines: set seed and set sample, as
-# set sample ply and set sample decisions. The inputs are copied up only
-# if the run has none yet, and refused if it has others, so launching
-# again is safe. A sample already done is skipped by sample.sh itself.
+# set sample ply and set sample decisions. SkyPilot sends them to the VM,
+# and tools/sky/inputs.sh copies them up there only if the run has none
+# yet, and stops the job if it has others, so launching again is safe, and
+# needs no AWS credentials. With some that read the bucket, others are
+# refused here already. A sample already done is skipped by sample.sh
+# itself.
 #
 # When it is done, copy it down and roll it out:
 #
@@ -42,18 +45,17 @@ sky_api_home
 remote=s3://fern-runs/samples/$run
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-if aws s3 cp "$remote/net.net" "$tmp/net.net" --only-show-errors 2> /dev/null; then
-    aws s3 cp "$remote/settings" "$tmp/settings" --only-show-errors
-    cmp -s "$net" "$tmp/net.net" && cmp -s "$settings" "$tmp/settings" ||
-        { echo "$remote has another net or settings; choose another run name" >&2; exit 1; }
+cp "$net" "$tmp/net.net"
+cp "$settings" "$tmp/settings"
+echo "$COMMIT" > "$tmp/commit"
+if aws s3 ls s3://fern-runs/ > /dev/null 2>&1; then
+    CHECK=1 sh tools/sky/inputs.sh "$tmp" "$remote"
 else
-    aws s3 cp "$net" "$remote/net.net" --only-show-errors
-    aws s3 cp "$settings" "$remote/settings" --only-show-errors
-    echo "$COMMIT" | aws s3 cp - "$remote/commit" --only-show-errors
+    echo "the bucket cannot be read from here: the job checks the inputs"
 fi
 
 echo "launching sample $run"
 sky jobs launch -y -d -n "fern-sample-$run" tools/sky/sample.yaml \
     ${INSTANCE:+--instance-type "$INSTANCE"} \
     --config jobs.bucket=s3://fern-runs/sky-tmp \
-    --env RUN="$run" --env GAMES="${GAMES:-}" < /dev/null
+    --env INPUTS="$tmp" --env RUN="$run" --env GAMES="${GAMES:-}" < /dev/null

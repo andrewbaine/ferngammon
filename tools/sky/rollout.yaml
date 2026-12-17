@@ -18,7 +18,12 @@ resources:
 
 workdir: .
 
+# The inputs, gathered by the launch script in a directory of its machine.
+file_mounts:
+  ~/fern-inputs: ${INPUTS}
+
 envs:
+  INPUTS: null
   RUN: ""
   SHARD: ""
   THREADS: ""
@@ -33,4 +38,5 @@ run: |
   # Scripts lose their executable bit in the sync: run them by sh. An empty
   # THREADS means every CPU.
   [ -n "$THREADS" ] || unset THREADS
+  sh tools/sky/inputs.sh ~/fern-inputs "s3://fern-runs/rollouts/$RUN"
   sh tools/sky/rollout.sh

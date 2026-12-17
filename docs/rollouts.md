@@ -1069,26 +1069,33 @@ A sample runs as one SkyPilot managed job: `tools/sky/sample.yaml` runs
 tools/sky/sample-launch.sh <run> <net> <settings>
 ```
 
-puts the net and `settings`, a fern script of `set seed` and `set sample`
-lines, in `s3://fern-runs/samples/<run>/` and launches it. The job writes
-`sample.bm`, `sample.bm.games`, `sample.log` and `machines` beside them,
+launches it with the net and `settings`, a fern script of `set seed` and
+`set sample` lines. The job puts them in `s3://fern-runs/samples/<run>/`
+("Inputs", below) and writes `sample.bm`, `sample.bm.games`, `sample.log` and `machines` beside them,
 and `done` last. A sample is made in one go, so a preempted job starts it
 again. Copy it down with `aws s3 sync` and roll it out as below.
 
 Large rollouts run as SkyPilot managed jobs, one per shard:
 `tools/sky/rollout.yaml` runs `tools/sky/rollout.sh` on a spot VM, and
-`tools/sky/rollout-launch.sh` puts a run's inputs in the bucket and launches
-its shards with `sky`, which must be on PATH. The jobs share
+`tools/sky/rollout-launch.sh` launches a run's shards, with its inputs, with
+`sky`, which must be on PATH. The jobs share
 `s3://fern-runs` (us-east-2) with fern's training experiments.
 
 - **Bucket.** A run is `s3://fern-runs/rollouts/<run>/`:
   - `net.net`, the sample's checkpoint; `sample.bm`; `settings`, a fern
     script of `set seed` and `set rollout` lines; `commit`, the commit
     of the first launch;
-  - `launches`, a line for each launch: its time, its commit and the
-    shards it launched;
+  - `launch-<time>-<commit>`, one for each launch that has started: a line
+    of its time, its commit and the shards it launched. Runs from before
+    2026-12-17 have these lines in one file, `launches`;
   - for each shard, `shard-<i>-of-<k>.bm`, its `.log`, the `.machines` it
     ran on, and `.done` when it is finished.
+- **Inputs.** The launch scripts need no AWS credentials. SkyPilot copies
+  the inputs to each VM, and the job's first step, `tools/sky/inputs.sh`,
+  puts them in the bucket with the cluster's role. Where the run has one
+  already it must be the same, or the job fails before any work. A
+  session that can read the bucket makes the same checks before it
+  launches, and refuses there.
 - **Instances.** `c7i.48xlarge` spot instances in us-east-2 only, one type
   for every shard of a run, so that every shard has the same build. fern is
   built on the instance, with `-DNET_LANES=16` where the CPU has AVX-512,
@@ -1111,16 +1118,17 @@ its shards with `sky`, which must be on PATH. The jobs share
   tools/sky/rollout-launch.sh <run> <net> <sample> <settings> <k> [i ...]
   ```
 
-  Inputs are copied up only if the run has none, and refused if it has
-  others, so launching again to restart a shard is safe; a shard that is
+  Inputs are put in the bucket only if the run has none, and refused if
+  it has others, so launching again to restart a shard is safe; a shard that is
   done is skipped.
 
   Shards built from different sources do not merge: `merge` refuses them
   as made by "another net, setting or build", after they have cost their
   rollout. So a launch is refused if `src/`, the `Makefile` or
   `tools/fingerprint.c`, the sources of the build id, differ from those of
-  any commit in the run's `launches`; for a run from before `launches`,
-  those of its `commit`, once it has a shard. To relaunch a shard of
+  any earlier launch's commit; for a run with no record of launches, those
+  of its `commit`, once it has a shard. A launch that has started is not
+  checked again, so its preempted shards go on whatever came later. To relaunch a shard of
   such a run, launch it from the commit named in the refusal, from a
   clean worktree:
 
@@ -1131,9 +1139,10 @@ its shards with `sky`, which must be on PATH. The jobs share
   ```
 
   `ANY_BUILD=1` launches anyway, with a warning, for a shard that will
-  not be merged with the others. A launch from a commit older than this
-  check runs that commit's `rollout-launch.sh`, which neither checks nor
-  adds to `launches`.
+  not be merged with the others. A launch from an older commit runs that
+  commit's `rollout-launch.sh`: before 2026-12-17 it needs AWS credentials
+  that write the bucket, and before 2026-12-10 it neither checks nor
+  records the launch.
 - **Joining.** When every shard is done:
 
   ```

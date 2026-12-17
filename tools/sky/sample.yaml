@@ -18,7 +18,12 @@ resources:
 
 workdir: .
 
+# The inputs, gathered by the launch script in a directory of its machine.
+file_mounts:
+  ~/fern-inputs: ${INPUTS}
+
 envs:
+  INPUTS: null
   RUN: ""
   GAMES: ""
   THREADS: ""
@@ -34,4 +39,5 @@ run: |
   # GAMES and THREADS take sample.sh's defaults.
   [ -n "$GAMES" ] || unset GAMES
   [ -n "$THREADS" ] || unset THREADS
+  sh tools/sky/inputs.sh ~/fern-inputs "s3://fern-runs/samples/$RUN"
   sh tools/sky/sample.sh

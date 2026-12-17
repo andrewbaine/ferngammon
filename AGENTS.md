@@ -46,11 +46,12 @@ TODOs or TODO comments in the code.
   healthy, not `aws s3 ls`. You are free to spend about $30 per agent
   session, all its jobs together, without asking. Estimate the cost
   before launching and put it in the bead's notes; ask the user first if
-  it would take the session's total above that. A few launch scripts do
-  run `aws s3` in your session: `rollout-launch.sh` and
-  `sample-launch.sh` upload their inputs, so they need write access, and
-  `stages-launch.sh` needs read access if its experiment sets `FROM`.
-  `launch.sh` and `bearoff-launch.sh` need none. See
+  it would take the session's total above that. One launch script
+  needs read access to S3 in your session: `stages-launch.sh`, if its
+  experiment sets `FROM`. The others need none. `rollout-launch.sh` and
+  `sample-launch.sh` send their inputs, local files, through SkyPilot;
+  without read access they cannot see a clash with an existing run, and
+  its jobs fail instead, so check `sky jobs logs` once they start. See
   `tools/sky/server.md`.
 - Anyone may comment on any bead and add dependencies or relations
   between beads, whoever owns them.
