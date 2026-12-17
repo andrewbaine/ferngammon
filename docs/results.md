@@ -390,6 +390,45 @@ errors. Against fern's best of the rules the 5L is ahead by 0.0016 ±
 0.0002 jacoby (`deep256/jac-...-s2`), 0.0016 ± 0.0003 cubeful
 (`deep3/cbf-...-s1`) and 0.0012 ± 0.0002 cubeless (`deep256/cbl-...-s1`).
 
+`puretd-5lw-jacoby` (`jobs/sky/puretd-5lw-bench.sh`, 2026-12-17) is the
+same for PureTD's strongest money net, the wide 5-layer `cubeful-5lw`,
+which is stronger than any net behind the benchmarks above: its 2-ply
+self-play, sample seed 3810, rolled out by itself at 1296 games a
+candidate, seed 3811. 70 games, 2,717 plies, 2,004 records, 2,146
+decisions: 1,855 moves, 207 doubles, 84 takes. The sample, the net and the
+eight shards are in `s3://fern-runs/rollouts/puretd-5lw-jacoby/`; the
+merged `bench.bm`, gnubg's choices and the logs are in
+`../runs/puretd-5lw-bench/jacoby/`, made by `score.sh jacoby` and
+`fern-nets.sh` in the directory above it. Seven of its shards took 40 to 46
+minutes each on a c7i.48xlarge. Loss at 0-ply unless named (fern 1a1d83a's
+sources), and paired with fern's best, the player less fern, all decisions:
+
+| player | all | move | double | take | less fern's best |
+| ------ | --- | ---- | ------ | ---- | ---------------- |
+| PureTD `cubeful-5lw` (768,768,256,256,256), the sampler | 0.0017 | 0.0018 | 0.0005 | 0.0034 | -0.0014 +/- 0.0003 |
+| gnubg 2-ply | 0.0021 | 0.0021 | 0.0021 | 0.0015 | -0.0011 +/- 0.0002 |
+| PureTD `cubeful-4l` (512,512,256,256) | 0.0025 | 0.0026 | 0.0008 | 0.0046 | -0.0006 +/- 0.0002 |
+| fern `deep4/jac-yfumjc-zijkois2-c998-x-s2/run/112390000.net` (512,512,256, trained as long) | 0.0030 | 0.0030 | 0.0020 | 0.0045 | -0.0002 +/- 0.0002 |
+| fern its twin, s1 | 0.0032 | 0.0032 | 0.0019 | 0.0062 | +0.0001 +/- 0.0001 |
+| fern `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net` (512,512,256,256), fern's best | 0.0031 | 0.0032 | 0.0020 | 0.0044 | |
+| fern its twin, s2 | 0.0031 | 0.0031 | 0.0024 | 0.0047 | -0.0000 +/- 0.0001 |
+| PureTD `cubeful-3l-27a728cf` (512,512,256) | 0.0032 | 0.0033 | 0.0019 | 0.0044 | +0.0001 +/- 0.0002 |
+| fern `deep256/jac-zijkoi-tgxspds2-d998-x-s1/run/68400000.net` (512,512,256) | 0.0033 | 0.0034 | 0.0021 | 0.0047 | +0.0001 +/- 0.0002 |
+| fern its twin, s2 | 0.0034 | 0.0034 | 0.0026 | 0.0047 | +0.0003 +/- 0.0001 |
+| gnubg 1-ply | 0.0038 | 0.0039 | 0.0035 | 0.0019 | +0.0007 +/- 0.0003 |
+| PureTD `cubeful-3l` (799f8c75), TD alone | 0.0040 | 0.0043 | 0.0020 | 0.0022 | +0.0008 +/- 0.0002 |
+| fern `gpurules/mgadam-s2/run/26640000.net` (512,512) | 0.0042 | 0.0042 | 0.0037 | 0.0048 | +0.0010 +/- 0.0003 |
+| gnubg 0-ply | 0.0059 | 0.0061 | 0.0049 | 0.0031 | +0.0027 +/- 0.0004 |
+
+The 5L judges as the 4L did. fern's best is behind the 5L by 0.0014 and
+the 4L by 0.0006, level with PureTD's distilled 3-layer net, and ahead
+of its TD-only one and of gnubg at 0 and 1-ply. The gap to the 4L is
+0.0009 on `puretd-jacoby`, the 4L's own ground, and 0.0006 here, where
+the 4L is not the judge, though its own engine's net still is. The 5L's lead over the 4L is
+0.0008 +/- 0.0002 here, on its own ground, against 0.0003 on the 4L's.
+fern's gaps to both are the same where neither side missed, -0.0013 and
+-0.0006 (+/- 0.0002) a move, so the charge for misses does not make them.
+
 ## Every net on every benchmark
 
 Each net's loss at 0-ply on every benchmark of its rules, all decisions
@@ -735,18 +774,18 @@ its moves score the same within 0.0004, but it doubled worse at 0 and
 | gnubg 1-ply | 0.0040 (0.0047) | 0.0062 (0.0028) | 0.0053 (0.0033) | 0.0056 (0.0050) |
 | gnubg 2-ply | 0.0023 (0.0030) | 0.0049 (0.0022) | 0.0038 (0.0026) | 0.0036 (0.0022) |
 
-| money | bench-mgadam | bench-money | bench-mc0 |
-| ----- | ------------ | ----------- | --------- |
-| `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net`, fern's best | 0.0030 (0.0014) | 0.0077 (0.0037) | 0.0048 (0.0014) |
-| `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, fern's best before | 0.0032 (0.0009) | 0.0084 (0.0032) | 0.0048 (0.0013) |
-| `gpurules/mgadam-s2/run/26640000.net`, fern's best before that | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) |
-| PureTD `experimental/cubeful_money_768_768_256_256_256`, its strongest | 0.0022 (0.0011) | 0.0064 (0.0045) | 0.0035 (0.0011) |
-| PureTD `cubeful_money_512_512_256_256` | 0.0022 (0.0010) | 0.0076 (0.0037) | 0.0038 (0.0010) |
-| PureTD `small_models/cubeful_money_512_512_256` | 0.0029 (0.0010) | 0.0074 (0.0044) | 0.0046 (0.0010) |
-| PureTD `cubeful_money_512_512_256` | 0.0037 (0.0015) | 0.0081 (0.0040) | 0.0057 (0.0015) |
-| gnubg 0-ply | 0.0065 (0.0078) | 0.0111 (0.0034) | 0.0075 (0.0041) |
-| gnubg 1-ply | 0.0042 (0.0051) | 0.0084 (0.0032) | 0.0057 (0.0041) |
-| gnubg 2-ply | 0.0023 (0.0017) | 0.0067 (0.0033) | 0.0032 (0.0013) |
+| money | bench-mgadam | bench-money | bench-mc0 | puretd-5lw-jacoby |
+| ----- | ------------ | ----------- | --------- | ----------------- |
+| `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net`, fern's best | 0.0030 (0.0014) | 0.0077 (0.0037) | 0.0048 (0.0014) | 0.0031 (0.0020) |
+| `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, fern's best before | 0.0032 (0.0009) | 0.0084 (0.0032) | 0.0048 (0.0013) | 0.0034 (0.0026) |
+| `gpurules/mgadam-s2/run/26640000.net`, fern's best before that | 0.0040 (0.0017) | 0.0088 (0.0045) | 0.0056 (0.0025) | 0.0042 (0.0037) |
+| PureTD `experimental/cubeful_money_768_768_256_256_256`, its strongest | 0.0022 (0.0011) | 0.0064 (0.0045) | 0.0035 (0.0011) | 0.0017 (0.0005) |
+| PureTD `cubeful_money_512_512_256_256` | 0.0022 (0.0010) | 0.0076 (0.0037) | 0.0038 (0.0010) | 0.0025 (0.0008) |
+| PureTD `small_models/cubeful_money_512_512_256` | 0.0029 (0.0010) | 0.0074 (0.0044) | 0.0046 (0.0010) | 0.0032 (0.0019) |
+| PureTD `cubeful_money_512_512_256` | 0.0037 (0.0015) | 0.0081 (0.0040) | 0.0057 (0.0015) | 0.0040 (0.0020) |
+| gnubg 0-ply | 0.0065 (0.0078) | 0.0111 (0.0034) | 0.0075 (0.0041) | 0.0059 (0.0049) |
+| gnubg 1-ply | 0.0042 (0.0051) | 0.0084 (0.0032) | 0.0057 (0.0041) | 0.0038 (0.0035) |
+| gnubg 2-ply | 0.0023 (0.0017) | 0.0067 (0.0033) | 0.0032 (0.0013) | 0.0021 (0.0021) |
 
 | cubeless | bench-cl512 | bench-cl256 |
 | -------- | ----------- | ----------- |

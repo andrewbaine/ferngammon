@@ -389,9 +389,11 @@ last:
   grades its own net and line up to 0.0005 high;
 - fern's older benchmarks, from other lines of training;
 - other engines' benchmarks: positions from PureTD's self-play rolled
-  out by PureTD's 4-layer net of the rules (`jobs/sky/puretd-bench.sh`),
-  and, once they are made, from gnubg's rolled out by gnubg. These lean
-  away from fern, so a lead there is a lead.
+  out by PureTD's 4-layer net of the rules (`jobs/sky/puretd-bench.sh`)
+  and, for money, by its stronger 5-layer one
+  (`jobs/sky/puretd-5lw-bench.sh`), and, once they are made, from
+  gnubg's rolled out by gnubg. These lean away from fern, so a lead
+  there is a lead.
 
 The error is known in advance. A net's loss on a benchmark of about
 2,000 decisions has a standard error of 0.0002 to 0.0010; two nets
