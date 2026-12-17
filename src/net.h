@@ -450,10 +450,12 @@ typedef struct {
      * and steps beside each checkpoint (lockstep_save). */
     float *grad, *moment1, *moment2;
     long steps;
-    /* The updates in the batch so far: their states, V(s) and delta. */
+    /* The updates in the batch so far: their states, V(s), delta and
+     * targets. A checkpoint's state keeps the states and targets, from
+     * which a resumed run makes the summed gradient again. */
     int pending;
     GameState *pending_states;
-    float *pending_before, *pending_delta;
+    float *pending_before, *pending_delta, *pending_target;
     /* Since the last trainer_stats_reset: every update's delta and step,
      * and the last few of them, oldest first from recent_at, to show how a
      * run diverged. The step is net_update's, to first order, when it
@@ -511,8 +513,9 @@ void trainer_set_rates(Trainer *t, const NetRates *rates);
  * finite: a diverged net must not overwrite anything worth keeping. */
 void trainer_check_finite(const Trainer *t, float delta);
 
-/* Takes the step of a partial batch now, as before a checkpoint, so that
- * the weights saved have learned from every update so far. */
+/* Takes the step of a partial batch now, so that the weights have learned
+ * from every update so far. Training never does this: a checkpoint keeps
+ * the partial batch in its state instead (lockstep_save). */
 void trainer_flush(Trainer *t);
 
 /* Decides the cube, updates the net, plays the best move for g's dice and

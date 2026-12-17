@@ -1662,7 +1662,9 @@ static const char *save_state(const Session *s, Lockstep *l) {
 }
 
 /* Logs the interval's figures and saves <games>.net and latest.net, and
- * their states. The weights saved have learned from every update so far. */
+ * their states. The weights saved have learned from every full batch so
+ * far; the state keeps the partial one, so that where a run checkpoints
+ * does not change how it trains. */
 static const char *train_checkpoint(TrainLoop *loop) {
     Session *s = loop->s;
     Trainer *t = loop->t;
@@ -1864,8 +1866,13 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
     }
     if (gpu != NULL)
         log_line(stdout, "gpu: %s", gpu_name(gpu));
-    /* A new run's state at its start, beside the latest.net train wrote,
-     * so that one stopped before its first checkpoint resumes exactly. */
+    /* The rates first, for a resumed partial batch that a smaller batch
+     * steps at once. A new run's state at its start, beside the latest.net
+     * train wrote, so that one stopped before its first checkpoint resumes
+     * exactly. */
+    TrainLoop loop = {.s = s, .t = t, .l = l, .rules = rules,
+                      .base = training.alpha, .factor = 1};
+    schedule_rates(&loop);
     err = resuming ? resume_state(s, l) : save_state(s, l);
     if (err != NULL) {
         lockstep_free(l);
@@ -1873,10 +1880,7 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
         trainer_free(t);
         return err;
     }
-    TrainLoop loop = {.s = s, .t = t, .l = l, .rules = rules,
-                      .base = training.alpha, .factor = 1,
-                      .start = now()};
-    schedule_rates(&loop);
+    loop.start = now();
     while (loop.err == NULL && !loop.done && !stopping) {
         s->net_hashed = false;
         if (!lockstep_step(l, train_game_ended, &loop, &loop.plies))

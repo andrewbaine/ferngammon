@@ -977,9 +977,11 @@ from before a setting existed gets its default.
   size, and a value tuned for one would mislead the other. The per-layer
   rates of `set alpha` apply to all three.
 - `set batch <n>`, default 1: the gradients of n updates, at the weights
-  of the batch's start, are averaged into one step. A partial batch is
-  stepped before each checkpoint. Updates are those of consecutive plies of
-  the one game, so a batch is correlated, not a random sample.
+  of the batch's start, are averaged into one step. A checkpoint does not
+  step a partial batch: its net has learned from every full batch, and its
+  `<games>.state` keeps the rest, so where a run checkpoints does not
+  change how it trains. Updates are those of consecutive plies of the one
+  game, so a batch is correlated, not a random sample.
 - `set schedule constant|linear|cosine`, default constant: the rates over
   the run's games, a factor on every layer's alpha. linear and cosine run
   from 1 at the run's first game down to `set schedule end` (default 0.1)
@@ -1272,7 +1274,11 @@ build loads on an AVX-512 or arm64 one.
 
 Beside each checkpoint of a run, `<games>.state` holds what else training
 needs to go on: each slot's game, dice and place in its step, and the
-optimizer's moments and step count, the GPU learner's included. A new run
+optimizer's moments, step count and partial batch, the GPU learner's
+included. The partial batch is its updates' states and targets, which a
+resume makes again on the checkpoint's weights, the ones they were made
+on; they carry over between the CPU and the GPU learner, and a
+`set batch` no larger than they are steps them at once. A new run
 writes `0.state`; `resume` loads the state of latest.net's games, so a run
 stopped and resumed trains exactly as one that was not, on the same build
 and machine, to the bit. A state names its checkpoint by the hash of its

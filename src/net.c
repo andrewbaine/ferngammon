@@ -1878,6 +1878,7 @@ Trainer *trainer_new(Net *n, int threads, const NetTraining *cfg) {
         t->pending_states = alloc_aligned(b * sizeof *t->pending_states);
         t->pending_before = alloc_aligned(b * sizeof *t->pending_before);
         t->pending_delta = alloc_aligned(b * sizeof *t->pending_delta);
+        t->pending_target = alloc_aligned(b * sizeof *t->pending_target);
     }
     trainer_stats_reset(t);
     return t;
@@ -2005,6 +2006,7 @@ static float update(Trainer *t, const GameState *s, float target, bool done) {
     t->pending_states[i] = *s;
     t->pending_before[i] = target - delta;
     t->pending_delta[i] = delta;
+    t->pending_target[i] = target;
     if (t->pending == t->cfg.batch)
         trainer_step(t);
     return delta;
@@ -2041,6 +2043,7 @@ void trainer_free(Trainer *t) {
     free(t->pending_states);
     free(t->pending_before);
     free(t->pending_delta);
+    free(t->pending_target);
     free(t->fwd);
     free(t);
 }

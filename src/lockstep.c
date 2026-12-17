@@ -3,6 +3,7 @@
 #include "lockstep.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,12 +201,8 @@ void lockstep_set_rates(Lockstep *l, const NetRates *rates) {
 }
 
 void lockstep_sync(Lockstep *l) {
-    if (!l->learn) {
-        trainer_flush(l->t);
-        return;
-    }
-    learn_step(l);
-    gpu_download(l->gpu, l->t->net);
+    if (l->learn)
+        gpu_download(l->gpu, l->t->net);
 }
 
 /* An update of s toward target: through the trainer, noting that the
@@ -768,13 +765,15 @@ bool lockstep_step(Lockstep *l, LockstepEnd *end, void *ctx, long *plies) {
 
 /* ---- saving ---- */
 
-/* The file: a header, each slot's game, dice and decisions, then the
- * optimizer's moments, laid out as the net's blob. Fixed widths in the
- * host's byte order: a state lives with the run that wrote it. */
+/* The file: a header, each slot's game, dice and decisions, the
+ * optimizer's moments, laid out as the net's blob, then the partial
+ * batch: its states, then their targets. Fixed widths in the host's byte
+ * order: a state lives with the run that wrote it. A state from before
+ * the partial batch was kept has 0 where pending is. */
 typedef struct {
     char magic[8];
     uint32_t rules, optimizer, backup, learn;
-    int32_t slots, batch, phase, at, moments, reserved;
+    int32_t slots, batch, phase, at, moments, pending;
     int64_t steps;
     uint64_t nfloats, net_hash;
 } StateHeader;
@@ -818,12 +817,13 @@ static int moments_of(const Trainer *t) {
 bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
                    char *err, size_t size) {
     Trainer *t = l->t;
-    if ((l->learn ? l->pending : t->pending) > 0) {
-        snprintf(err, size, "%s: a batch is part made; lockstep_sync first",
-                 path);
-        return false;
-    }
     size_t nf = t->net->nfloats;
+    /* The partial batch, the GPU learner's or the trainer's. */
+    int pending = l->learn ? l->pending : t->pending;
+    const GameState *pend_states =
+        l->learn ? l->pend_states : t->pending_states;
+    const float *pend_targets =
+        l->learn ? l->pend_targets : t->pending_target;
     int moments = moments_of(t);
     if (l->learn && moments > 0)
         gpu_get_state(l->gpu, t);
@@ -836,6 +836,7 @@ bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
                      .phase = l->phase,
                      .at = l->at,
                      .moments = moments,
+                     .pending = pending,
                      .steps = t->steps,
                      .nfloats = nf,
                      .net_hash = net_hash};
@@ -883,6 +884,10 @@ bool lockstep_save(Lockstep *l, const char *path, uint64_t net_hash,
         ok = fwrite(t->moment1, sizeof(float), nf, f) == nf;
     if (ok && moments >= 2)
         ok = fwrite(t->moment2, sizeof(float), nf, f) == nf;
+    size_t np = (size_t)pending;
+    if (ok && np > 0)
+        ok = fwrite(pend_states, sizeof *pend_states, np, f) == np &&
+             fwrite(pend_targets, sizeof *pend_targets, np, f) == np;
     /* Synced before the rename, so that a crash cannot leave the name
      * pointing at a file whose data never reached the disk. The error
      * reported is the first one, not what fclose or rename left. */
@@ -930,13 +935,17 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
     else if (h.slots != l->nslots)
         bad = "the state of another number of slots";
     else if (h.phase < PHASE_START || h.phase > PHASE_PLY || h.at < 0 ||
-             h.at > l->nslots || h.steps < 0)
+             h.at > l->nslots || h.steps < 0 || h.pending < 0 ||
+             (h.pending > 0 && h.pending >= h.batch))
         bad = "damaged";
     Slot *slots = slots_new(l->nslots);
     float *m1 = moments >= 1 ? malloc(nf * sizeof *m1) : NULL;
     float *m2 = moments >= 2 ? malloc(nf * sizeof *m2) : NULL;
+    size_t np = bad == NULL ? (size_t)h.pending : 0;
+    GameState *pend = aligned_alloc(32, (np + 1) * sizeof *pend);
+    float *targets = malloc((np + 1) * sizeof *targets);
     if (slots == NULL || (moments >= 1 && m1 == NULL) ||
-        (moments >= 2 && m2 == NULL)) {
+        (moments >= 2 && m2 == NULL) || pend == NULL || targets == NULL) {
         log_line(stderr, "out of memory");
         abort();
     }
@@ -991,8 +1000,13 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
     if (bad == NULL &&
         ((moments >= 1 && fread(m1, sizeof *m1, nf, f) != nf) ||
          (moments >= 2 && fread(m2, sizeof *m2, nf, f) != nf) ||
+         fread(pend, sizeof *pend, np, f) != np ||
+         fread(targets, sizeof *targets, np, f) != np ||
          fgetc(f) != EOF || ferror(f)))
         bad = "truncated or too long";
+    for (size_t i = 0; bad == NULL && i < np; i++)
+        if (!state_valid(&pend[i]) || !isfinite(targets[i]))
+            bad = "damaged";
     fclose(f);
     if (bad == NULL) {
         memcpy(l->slots, slots, (size_t)l->nslots * sizeof *slots);
@@ -1010,8 +1024,21 @@ bool lockstep_load(Lockstep *l, const char *path, uint64_t net_hash,
             gpu_put_state(l->gpu, t);
         /* The GPU's weights are the checkpoint's, as it loaded them. */
         l->stale = !l->learn;
+        /* The partial batch, made again on the checkpoint's weights, which
+         * are those it was made on: the trainer's summed gradient comes out
+         * the same to the bit, as the same updates in the same order. A
+         * smaller batch than the saved one may step on the way. */
+        if (t->pending > 0) {
+            memset(t->grad, 0, nf * sizeof *t->grad);
+            t->pending = 0;
+        }
+        l->pending = 0;
+        for (size_t i = 0; i < np; i++)
+            update(l, &pend[i], targets[i], false);
     }
     free(slots);
+    free(pend);
+    free(targets);
     free(m1);
     free(m2);
     if (bad == NULL)

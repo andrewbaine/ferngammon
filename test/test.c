@@ -1645,10 +1645,11 @@ static void test_net_pool(void) {
     net_free(n);
 }
 
-/* Stops a lockstep at a game, as a checkpoint does: the trainer's batch
- * stepped, the net and the state saved, and the run then going on. */
+/* Stops a lockstep at a game, or every so many, as a checkpoint does: the
+ * weights synced, the net and the state saved, and the run then going on.
+ * partial counts the saves that kept part of a trainer's batch. */
 typedef struct {
-    long games, at, wanted;
+    long games, at, every, wanted, partial;
     Lockstep *l;
     Trainer *t;
     const char *net_path, *state_path;
@@ -1662,8 +1663,9 @@ static bool lockstep_save_at(void *ctx, const Game *g, int points,
     (void)points;
     (void)covered;
     c->games++;
-    if (c->games == c->at) {
+    if (c->games == c->at || (c->every > 0 && c->games % c->every == 0)) {
         char err[256];
+        c->partial += c->t->pending > 0;
         lockstep_sync(c->l);
         CHECK(net_save(c->t->net, c->net_path, (uint64_t)c->games));
         CHECK(lockstep_save(c->l, c->state_path,
@@ -1677,7 +1679,7 @@ static bool lockstep_save_at(void *ctx, const Game *g, int points,
 /* A run stopped at a game and resumed from its checkpoint and state goes
  * on exactly as the run that was not stopped: the same weights to the bit,
  * for each optimizer and backup, with the cube, slots ending games
- * mid-step, and a batch cut short by the checkpoint. A state refuses
+ * mid-step, and a partial batch kept in the state. A state refuses
  * another checkpoint, optimizer or number of slots. */
 static void test_lockstep_resume(void) {
     NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
@@ -1767,6 +1769,130 @@ static bool ply_end(void *ctx, const Game *g, int points, bool covered) {
     c->games++;
     c->last = *g;
     return true;
+}
+
+/* A run to wanted games, checkpointing every so many (0 for never) to
+ * the paths given, on the GPU's learner if gpu, else on the CPU. Returns
+ * the net, and the saves that kept a partial batch in *partial. */
+static Net *interval_run(Rules rules, const NetShape *shape,
+                         const NetTraining *cfg, Backup backup, long every,
+                         long wanted, bool gpu, const char *net_path,
+                         const char *state_path, long *partial) {
+    Net *n = net_new(4, rules, shape);
+    Trainer *t = trainer_new(n, 2, cfg);
+    t->backup = backup;
+    Lockstep *l = lockstep_new(t, rules, 7, 9);
+    char err[256];
+    Gpu *g = gpu ? gpu_new(n, err, sizeof err) : NULL;
+    if (gpu) {
+        CHECK(g != NULL && gpu_learn(g, n, cfg, err, sizeof err));
+        lockstep_use_gpu_learner(l, g);
+    }
+    LockstepSave c = {.every = every, .wanted = wanted, .l = l, .t = t,
+                      .net_path = net_path, .state_path = state_path};
+    long plies = 0;
+    while (lockstep_step(l, lockstep_save_at, &c, &plies))
+        ;
+    lockstep_sync(l);
+    CHECK(c.games == wanted);
+    *partial = c.partial;
+    lockstep_free(l);
+    gpu_free(g);
+    trainer_free(t);
+    return n;
+}
+
+/* Where a run checkpoints does not change how it trains: the same seed
+ * with checkpoints every 3 games, every 4, or none, gives the same weights
+ * to the bit at 12 games, for each optimizer, though many checkpoints
+ * fell in the middle of a batch. */
+static void test_lockstep_interval(void) {
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    char net_path[] = "/tmp/fern-test-XXXXXX";
+    char state_path[] = "/tmp/fern-test-XXXXXX";
+    int fd = mkstemp(net_path);
+    CHECK(fd >= 0);
+    close(fd);
+    fd = mkstemp(state_path);
+    CHECK(fd >= 0);
+    close(fd);
+    for (int o = 0; o < 3; o++) {
+        NetTraining cfg = net_training(o == 2 ? 0.001f : 0.01f);
+        cfg.optimizer = (Optimizer)o;
+        cfg.batch = 5;
+        Rules rules = o == 1 ? JACOBY : CUBEFUL;
+        Backup backup = o == 0 ? BACKUP_SAMPLED : BACKUP_SEXTET;
+        long partial = 0, p;
+        Net *a = interval_run(rules, &shape, &cfg, backup, 0, 12, false,
+                              net_path, state_path, &p);
+        for (long every = 3; every <= 4; every++) {
+            Net *b = interval_run(rules, &shape, &cfg, backup, every, 12,
+                                  false, net_path, state_path, &p);
+            CHECK(net_equal(a, b));
+            partial += p;
+            net_free(b);
+        }
+        CHECK(partial >= 2);
+        net_free(a);
+    }
+
+    /* The same on the GPU's learner, deterministic on its device, and a
+     * run stopped at 6 games, with a partial batch, resumes there to the
+     * same weights at 12; its state loads on the CPU too. */
+    char err[256];
+    Net *probe = net_new(1, CUBEFUL, &shape);
+    Gpu *g = gpu_new(probe, err, sizeof err);
+    net_free(probe);
+    if (g == NULL) {
+        printf("test_lockstep_interval: gpu skipped, %s\n", err);
+    } else {
+        gpu_free(g);
+        for (int o = 0; o < 3; o++) {
+            NetTraining cfg = net_training(o == 2 ? 0.001f : 0.01f);
+            cfg.optimizer = (Optimizer)o;
+            cfg.batch = 5;
+            long p;
+            Net *a = interval_run(CUBEFUL, &shape, &cfg, BACKUP_SEXTET, 0, 12,
+                                  true, net_path, state_path, &p);
+            Net *b = interval_run(CUBEFUL, &shape, &cfg, BACKUP_SEXTET, 3, 12,
+                                  true, net_path, state_path, &p);
+            CHECK(net_equal(a, b));
+            net_free(b);
+            b = interval_run(CUBEFUL, &shape, &cfg, BACKUP_SEXTET, 6, 6, true,
+                             net_path, state_path, &p);
+            net_free(b);
+            for (int on = 1; on >= 0; on--) {
+                uint64_t games, hash;
+                Net *r = net_load_hashed(net_path, &games, &hash);
+                CHECK(r != NULL && games == 6);
+                Trainer *t = trainer_new(r, 2, &cfg);
+                t->backup = BACKUP_SEXTET;
+                Lockstep *l = lockstep_new(t, CUBEFUL, 7, 12345);
+                Gpu *rg = on ? gpu_new(r, err, sizeof err) : NULL;
+                if (on) {
+                    CHECK(rg != NULL && gpu_learn(rg, r, &cfg, err,
+                                                  sizeof err));
+                    lockstep_use_gpu_learner(l, rg);
+                }
+                CHECK(lockstep_load(l, state_path, hash, err, sizeof err));
+                LockstepSave d = {.games = 6, .wanted = 12, .l = l, .t = t};
+                long plies = 0;
+                while (lockstep_step(l, lockstep_save_at, &d, &plies))
+                    ;
+                lockstep_sync(l);
+                CHECK(d.games == 12);
+                if (on)
+                    CHECK(net_equal(a, r));
+                lockstep_free(l);
+                gpu_free(rg);
+                trainer_free(t);
+                net_free(r);
+            }
+            net_free(a);
+        }
+    }
+    remove(net_path);
+    remove(state_path);
 }
 
 /* What one turn of test_lockstep_ply checks the lockstep against. */
@@ -5973,6 +6099,7 @@ int main(void) {
     test_lockstep_ply();
     test_lockstep_ply_resume();
     test_lockstep_resume();
+    test_lockstep_interval();
     test_gpu();
     test_cube();
     test_trainer_cube();
