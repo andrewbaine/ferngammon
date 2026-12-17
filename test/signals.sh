@@ -182,15 +182,16 @@ if command -v curl > /dev/null; then
     test ! -e "$dir/after-quit.net"
 fi
 
-# While a command waits for the quiz's judging, gui says so in /state, refuses
-# a second command, and ends the wait on POST /stop or a signal. The wait is
+# While a command waits for the quiz's judging, gui says so in /state, with
+# what the command has drawn and printed so far, refuses a second command,
+# and ends the wait on POST /stop or a signal. The wait is
 # for one play at 4-ply, after the human resigns: over 3 minutes for a net of
 # this width, where the 16-wide one above takes 20 s, too near the test's own
 # time on a slow machine.
 if command -v curl > /dev/null; then
     judging() {
         curl -sf "${url}state" > "$dir/judging.state" &&
-            grep -q '"judging":"Judging your choices at 4-ply","prompt":"(No game) "' \
+            grep -q '"judging":"Judging your choices at 4-ply","frames":\[' \
                 "$dir/judging.state"
     }
     printf 'set hidden 256,256\nset activation relu\nset encoding tesauro\nset backup sampled\nset seed 1\nset threads 2\nset episodes 1\nset checkpoints %s/wide\ntrain\nset seed 3\nset quiz ply 4\ngui 0\n' \
@@ -205,6 +206,13 @@ if command -v curl > /dev/null; then
     curl -sf -d 'resign backgammon' "${url}command" > "$dir/wait.resign" &
     asker=$!
     await judging
+    # The resignation's board and the game's result are there before the
+    # answer, which begins with the same.
+    sofar='"frames":[{"text":"you offers to resign a backgammon.\n","board":{'
+    grep -Fq "\"judging\":\"Judging your choices at 4-ply\",$sofar" \
+        "$dir/judging.state"
+    grep -Fq '}}],"text":"fern accepts and wins a backgammon.\nfern wins a backgammon and 3 points.\nThe score (after 1 game) is: fern 3, you 0 (money session, without the cube).\nJudging your choices at 4-ply...\n","prompt":"(No game) "' \
+        "$dir/judging.state"
     test "$(curl -s -o "$dir/body" -w '%{http_code}' -d 'new game' \
         "${url}command")" = 503
     grep -qx "another command is waiting for the quiz's judging" "$dir/body"
@@ -213,6 +221,7 @@ if command -v curl > /dev/null; then
     judging
     test "$(curl -sf -X POST "${url}stop")" = '{"stopped":true}'
     wait "$asker"
+    grep -Fq "{$sofar" "$dir/wait.resign"
     grep -Fq "Judging your choices at 4-ply...\\nYour choices are not all judged yet. Type \`quiz' to wait" \
         "$dir/wait.resign"
     curl -sf "${url}state" > "$dir/body"

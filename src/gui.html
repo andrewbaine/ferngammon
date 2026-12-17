@@ -414,7 +414,7 @@ function print(text, cls) {
 // What a command waits for, if it waits for the quiz's judging, over the
 // board with a button that ends the wait, or nothing once it is over. The
 // command's answer comes only then, so the once-a-second look at /state
-// finds out.
+// finds out, and shows what the command drew and printed before the wait.
 const judgingEl = document.getElementById("judging");
 
 function tellJudging(what) {
@@ -436,10 +436,40 @@ judgingEl.querySelector("button").addEventListener("click", async () => {
 // they are typed.
 let queue = Promise.resolve();
 
+// The command whose answer the page awaits: how many it has sent, whether
+// one is out, and how much of its output is on the page already, as frames
+// and as characters of the text after them. A command that waits for the
+// quiz's judging has its output so far in /state, which grows into its
+// answer, so both are shown through show, one after the other.
+let sent = 0, asking = false;
+let sofar = {frames: 0, chars: 0, last: null};
+let showing = Promise.resolve();
+
+// Shows what r has past what is shown: its frames, one board moving into
+// the next, and its text.
+function show(r) {
+  showing = showing.then(async () => {
+    if (r.frames.length < sofar.frames) return; // older than what is shown
+    for (let i = sofar.frames; i < r.frames.length; i++) {
+      const f = r.frames[i];
+      print(f.text.slice(sofar.chars));
+      await moveTo(f.board);
+      sofar = {frames: i + 1, chars: 0, last: f.board};
+      await sleep(120);
+    }
+    print(r.text.slice(sofar.chars));
+    sofar.chars = r.text.length;
+  });
+  return showing;
+}
+
 async function run(line) {
   told = [];
   print(promptEl.textContent + line + "\n", "cmd");
   let r;
+  sent++;
+  sofar = {frames: 0, chars: 0, last: null};
+  asking = true;
   try {
     const res = await fetch("/command", {method: "POST", body: line});
     if (res.status === 503) { // another tab's command is waiting
@@ -452,16 +482,11 @@ async function run(line) {
     print("fern is not answering: " + e.message + "\n");
     return;
   } finally {
+    asking = false;
     tellJudging("");
   }
-  let last = null;
-  for (const f of r.frames) {
-    print(f.text);
-    await moveTo(f.board);
-    last = f.board;
-    await sleep(120);
-  }
-  print(r.text);
+  await show(r);
+  const last = sofar.last;
   if (r.cut) print("(output cut)\n");
   // A bare position stays until the next command; otherwise the game, which
   // may have moved on since its last board, as when it ends.
@@ -563,12 +588,16 @@ async function watch(server) {
   for (;;) {
     await sleep(1000);
     try {
+      const mine = sent;
       const r = await (await fetch("/state")).json();
       if (r.server !== server) {
         location.reload();
         return;
       }
       tellJudging(r.judging);
+      // Only this page's command, and only while its answer is still to
+      // come: another tab's wait is not this page's to print.
+      if (r.judging && asking && mine === sent) show(r);
     } catch (e) {
       // fern is down, or rebuilding.
     }

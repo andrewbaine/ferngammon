@@ -4,7 +4,9 @@
  *   GET /state    {"server": ..., "prompt": ..., "board": ...}, for a page
  *                 that has just loaded, and polled after, so that the page
  *                 can tell from "server" that fern has restarted. While a
- *                 command waits for the quiz's judging, "judging" says so
+ *                 command waits for the quiz's judging, "judging" says so,
+ *                 and "frames" and "text" are what the command has drawn
+ *                 and printed so far, as in its answer to come
  *   POST /command the body is one line; the answer is
  *                 {"frames": [{"text": ..., "board": ...}, ...],
  *                  "text": ..., "board": ..., "prompt": ..., "quit": ...}
@@ -120,6 +122,13 @@ static void buf_board(Buf *b, const Table *t, const GameState *s, bool game) {
     buf_add(b, json, (size_t)n < sizeof json ? (size_t)n : sizeof json - 1);
 }
 
+/* The boards a command draws, each with where it fell in the output. */
+typedef struct {
+    Buf boards; /* one JSON object per board, each ending in a newline */
+    long *at;
+    int n, cap;
+} Frames;
+
 /* A server while it runs. */
 typedef struct {
     const GuiHost *host;
@@ -128,6 +137,8 @@ typedef struct {
     int sock, port;
     const char *judging; /* what a command waits for, or NULL */
     bool end_wait;       /* POST /stop has come during it */
+    const Frames *frames; /* the running command's boards, */
+    int out_fd;           /* and the file its output goes to */
 } Server;
 
 /* This server's start id: another value means another fern, or another
@@ -135,13 +146,6 @@ typedef struct {
 static char server_id[48];
 
 /* ---- running a command ---- */
-
-/* The boards a command draws, each with where it fell in the output. */
-typedef struct {
-    Buf boards; /* one JSON object per board, each ending in a newline */
-    long *at;
-    int n, cap;
-} Frames;
 
 static void on_board(void *ctx, const Table *t, const GameState *s,
                      bool game) {
@@ -158,6 +162,54 @@ static void on_board(void *ctx, const Table *t, const GameState *s,
     f->at[f->n++] = (long)lseek(STDOUT_FILENO, 0, SEEK_CUR);
     buf_board(&f->boards, t, s, game);
     buf_str(&f->boards, "\n");
+}
+
+/* Adds "frames":[...],"text":... to out: the boards of f, each with the
+ * output before it, and the output after the last, read from fd, or from
+ * only if fd is negative. The file is read in place, since a command still
+ * running writes at the offset it shares. Returns whether the output was
+ * cut. */
+static bool add_output(Buf *out, const Frames *f, int fd, const char *only) {
+    Buf text = {0};
+    bool cut = false;
+    buf_str(&text, ""); /* so that text.p is a string even with no output */
+    if (fd >= 0) {
+        char chunk[8192];
+        off_t off = 0;
+        ssize_t r;
+        while ((r = pread(fd, chunk, sizeof chunk, off)) != 0) {
+            if (r < 0 && errno == EINTR)
+                continue;
+            if (r < 0)
+                break;
+            size_t room = text.n < OUTPUT_MAX ? OUTPUT_MAX - text.n : 0;
+            cut |= (size_t)r > room;
+            buf_add(&text, chunk, (size_t)r < room ? (size_t)r : room);
+            off += r;
+        }
+    } else {
+        buf_str(&text, only);
+    }
+
+    buf_str(out, "\"frames\":[");
+    size_t from = 0;
+    const char *board = f->boards.p;
+    for (int i = 0; i < f->n; i++) {
+        size_t at = f->at[i] < 0 ? from : (size_t)f->at[i];
+        at = at > text.n ? text.n : at < from ? from : at;
+        const char *end = strchr(board, '\n');
+        buf_str(out, i ? ",{\"text\":" : "{\"text\":");
+        buf_json(out, text.p + from, at - from);
+        buf_str(out, ",\"board\":");
+        buf_add(out, board, (size_t)(end - board));
+        buf_str(out, "}");
+        board = end + 1;
+        from = at;
+    }
+    buf_str(out, "],\"text\":");
+    buf_json(out, text.p + from, text.n - from);
+    free(text.p);
+    return cut;
 }
 
 static bool on_wait(void *ctx, const char *what);
@@ -178,6 +230,8 @@ static const char *run_command(Server *sv, char *line, Buf *out) {
         fflush(stderr);
         dup2(fileno(tmp), STDOUT_FILENO);
         dup2(fileno(tmp), STDERR_FILENO);
+        sv->frames = &f;
+        sv->out_fd = fileno(tmp);
         table_on_board(h->table, on_board, &f);
         table_on_wait(h->table, on_wait, sv);
         err = h->run(h->ctx, line);
@@ -188,6 +242,7 @@ static const char *run_command(Server *sv, char *line, Buf *out) {
         fflush(stderr);
         table_on_board(h->table, NULL, NULL);
         table_on_wait(h->table, NULL, NULL);
+        sv->frames = NULL;
         dup2(saved_out, STDOUT_FILENO);
         dup2(saved_err, STDERR_FILENO);
     }
@@ -196,46 +251,17 @@ static const char *run_command(Server *sv, char *line, Buf *out) {
     if (saved_err >= 0)
         close(saved_err);
 
-    Buf text = {0};
-    bool cut = false;
-    if (tmp != NULL) {
-        char chunk[8192];
-        size_t r;
-        rewind(tmp);
-        while ((r = fread(chunk, 1, sizeof chunk, tmp)) > 0) {
-            size_t room = text.n < OUTPUT_MAX ? OUTPUT_MAX - text.n : 0;
-            cut |= r > room;
-            buf_add(&text, chunk, r < room ? r : room);
-        }
+    bool caught = tmp != NULL && saved_out >= 0 && saved_err >= 0;
+    char only[128];
+    snprintf(only, sizeof only, "%s\n", caught ? "" : err);
+    buf_str(out, "{");
+    bool cut = add_output(out, &f, caught ? fileno(tmp) : -1, only);
+    if (tmp != NULL)
         fclose(tmp);
-    }
-    if (tmp == NULL || saved_out < 0 || saved_err < 0) {
-        buf_str(&text, err);
-        buf_str(&text, "\n");
-    }
-
-    buf_str(out, "{\"frames\":[");
-    size_t from = 0;
-    const char *board = f.boards.p;
-    for (int i = 0; i < f.n; i++) {
-        size_t at = f.at[i] < 0 ? from : (size_t)f.at[i];
-        at = at > text.n ? text.n : at < from ? from : at;
-        const char *end = strchr(board, '\n');
-        buf_str(out, i ? ",{\"text\":" : "{\"text\":");
-        buf_json(out, text.p + from, at - from);
-        buf_str(out, ",\"board\":");
-        buf_add(out, board, (size_t)(end - board));
-        buf_str(out, "}");
-        board = end + 1;
-        from = at;
-    }
-    buf_str(out, "],\"text\":");
-    buf_json(out, text.n ? text.p + from : "", text.n - from);
     if (cut)
         buf_str(out, ",\"cut\":true");
     buf_str(out, ",\"quit\":");
     buf_str(out, err != NULL && strcmp(err, "quit") == 0 ? "true" : "false");
-    free(text.p);
     free(f.boards.p);
     free(f.at);
     return err;
@@ -450,6 +476,10 @@ static const char *serve(int fd, Server *sv) {
         if (sv->judging != NULL) {
             buf_str(&out, ",\"judging\":");
             buf_json(&out, sv->judging, strlen(sv->judging));
+            fflush(stdout);
+            fflush(stderr);
+            buf_str(&out, ",");
+            add_output(&out, sv->frames, sv->out_fd, "");
         }
         add_state(h, &out);
         respond(fd, "200 OK", "application/json", out.p, out.n);
