@@ -192,6 +192,18 @@ id is out of order. At 22:08 two were running, six starting and eight
 pending, on a spot quota of 8 shared with another experiment's jobs, so
 the legs run in two or three waves of 4 hours.
 
+Spot capacity was short, and the legs started one by one over 21 hours
+rather than in waves. Training began (the first line of each
+`train.log`, UTC) on 12-16 at 21:52 cbfx-s1, 22:06 cblx-s1, 22:33
+cblb-s1 and 23:29 dmpb-s2; on 12-17 at 02:04 dmpx-s1, 03:21 cbfb-s1,
+04:53 cbfb-s2 and cblx-s2, 06:45 dmpx-s2, 07:07 dmpb-s1, 09:00 jacx-s2,
+10:40 cbfx-s2, 11:11 jacb-s1, 14:28 jacb-s2, 16:13 cblb-s2 and 18:43
+jacx-s1. The last `done` marker was written at 22:20 on 12-17. All
+sixteen jobs ended `SUCCEEDED` with no spot recovery, each in 3 h 35 min
+to 3 h 56 min of job time. Every leg's games an hour over its first
+hour of training (`timeline.tsv`) were within 7% of the rates
+`deep4f.sh` assumes, so the schedules stood as written.
+
 **Results, stage 1 — 2026-12-16.** Every final at 0-ply, paired, by
 `../runs/deep4-stage1/score.py` (fern e2543e8; 436 scores; its `finals.tsv`,
 `hours.tsv` and `tables.txt` hold every split). Negative is better for the
