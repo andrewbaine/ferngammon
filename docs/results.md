@@ -1063,7 +1063,7 @@ each engine's own.
 The same nets as sides in a game (`match`), each under its own
 rules, paired dice, seed 21, every side at 0-ply, fern's points a game
 +/- its standard error. These are game results, beside the losses above
-and not in place of them. The best money, cubeless and dmp nets (fern
+and not in place of them. deep256's money, cubeless and dmp nets (fern
 910327f, `../runs/deep256/match-fg-06u.sh`): raw over 40,000 games, and
 luck-adjusted over 10,000 with PureTD's 4-layer net of the rules as the
 reference (`set match reference`; `prob5` for cubeless), the scale of

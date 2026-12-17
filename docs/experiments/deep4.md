@@ -195,8 +195,8 @@ the legs run in two or three waves of 4 hours.
 **Results, stage 1 — 2026-12-16.** Every final at 0-ply, paired, by
 `../runs/deep4-stage1/score.py` (fern e2543e8; 436 scores; its `finals.tsv`,
 `hours.tsv` and `tables.txt` hold every split). Negative is better for the
-first net named; figures are `s1` / `s2`, with the larger error. The last
-two columns pair seeds. All runs had ended their schedules, at 7.2 to 7.9
+first net named; figures are `s1` / `s2`, with the larger error. 4L
+less control pairs the same seed. All runs had ended their schedules, at 7.2 to 7.9
 training hours, so the finals are within half an hour of equal hours.
 
 | rules | benchmark | 4L loss | 4L less parent | 4L less 3L control | 3L control less parent |
@@ -223,8 +223,8 @@ training hours, so the finals are within half an hour of equal hours.
   two errors at most and less on `s2` than on `s1`; on `bench-mc0` `s1`
   leans the other way, by 0.0003.
 - **The gain over the parents is small:** clear at dmp on two of three
-  benchmarks, and on some of the other rules' too. Cubeful, the 4L nets are level on
-  `bench-gadam` with the listed best, deep3's 512,512,512
+  benchmarks, and on some of the other rules' too. Cubeful, the 4L nets are
+  level on `bench-gadam` with the listed best, deep3's 512,512,512
   (+0.0002 / +0.0002 +/- 0.0002), so that one stays listed.
 - **The cube split is mixed.** The doubles lose 0.0003 to 0.0010 more than
   the parent's on `bench-gadam`, `bench-mgadam` and `bench-money`, and no
