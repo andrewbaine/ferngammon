@@ -547,7 +547,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 | `test/gnubg-ports.sh` | Two ferns' gnubgs never share a port, nor does fern talk to itself; Linux with gnubg only |
 | `test/gnubg-ports.c` | What it preloads, to make both faults certain           |
-| `test/rollout-launch.sh` | `rollout-launch.sh` and `sample-launch.sh`: inputs put in the bucket by the job, other inputs and mixed builds refused |
+| `test/rollout-launch.sh` | `rollout-launch.sh` and `sample-launch.sh`: inputs put in the bucket by the job, a sample taken from a finished run, other inputs and mixed builds refused |
 | `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
 | `test/launch.sh`   | `launch.sh` names the runs sky failed to launch, and fails; refuses unknown names |
 | `test/names.sh`    | Run names and `launch.sh`'s checks against `jobs/runs.tsv` |
@@ -578,7 +578,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/aws/host-s3/` | The Mac's default AWS identity: a role that may read and write `s3://fern-runs` and no more |
 | `tools/aoe/s3-read/` | Read-only `s3://fern-runs` for aoe sandboxes: the role's policies, the host hook that hands out twelve hours of it, and how to start a collector |
 | `tools/sky/names.sh` | Run names; `jobs/runs.tsv`, every id and what it is |
-| `tools/sky/inputs.sh` | Puts a sample's or rollout's inputs in the bucket, from its job, and refuses a clash with the run's |
+| `tools/sky/inputs.sh` | Puts a sample's or rollout's inputs in the bucket, from its job, a rollout's sample from a finished sample run if told to, and refuses a clash with the run's |
 | `tools/sky/rollout*` | Rollout shards as SkyPilot spot jobs (`docs/rollouts.md`) |
 | `tools/sky/sample*` | A rollout's sample as a SkyPilot spot job (`docs/rollouts.md`) |
 | `tools/sky/stages*` | A curriculum of runs as one SkyPilot spot job       |

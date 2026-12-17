@@ -1073,7 +1073,7 @@ launches it with the net and `settings`, a fern script of `set seed` and
 `set sample` lines. The job puts them in `s3://fern-runs/samples/<run>/`
 ("Inputs", below) and writes `sample.bm`, `sample.bm.games`, `sample.log` and `machines` beside them,
 and `done` last. A sample is made in one go, so a preempted job starts it
-again. Copy it down with `aws s3 sync` and roll it out as below.
+again. Roll it out as below, from the bucket or from a copy of it.
 
 Large rollouts run as SkyPilot managed jobs, one per shard:
 `tools/sky/rollout.yaml` runs `tools/sky/rollout.sh` on a spot VM, and
@@ -1093,8 +1093,10 @@ Large rollouts run as SkyPilot managed jobs, one per shard:
 - **Inputs.** The launch scripts need no AWS credentials. SkyPilot copies
   the inputs to each VM, and the job's first step, `tools/sky/inputs.sh`,
   puts them in the bucket with the cluster's role. Where the run has one
-  already it must be the same, or the job fails before any work. A
-  session that can read the bucket makes the same checks before it
+  already it must be the same, or the job fails before any work. A sample
+  given as `s3://fern-runs/samples/<run>` is fetched by that step instead,
+  with its `.games`, and checked the same way; the job fails if that run
+  has no `done` yet. A session that can read the bucket makes the same checks before it
   launches, and refuses there.
 - **Instances.** `c7i.48xlarge` spot instances in us-east-2 only, one type
   for every shard of a run, so that every shard has the same build. fern is
@@ -1117,6 +1119,10 @@ Large rollouts run as SkyPilot managed jobs, one per shard:
   ```
   tools/sky/rollout-launch.sh <run> <net> <sample> <settings> <k> [i ...]
   ```
+
+  `<sample>` is a local file, or `s3://fern-runs/samples/<run>` for what a
+  finished `sample-launch.sh` run left there, which needs no copy here and
+  so no access to the bucket.
 
   Inputs are put in the bucket only if the run has none, and refused if
   it has others, so launching again to restart a shard is safe; a shard that is

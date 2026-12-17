@@ -1,6 +1,7 @@
 #!/bin/sh
 # tools/sky/rollout-launch.sh and sample-launch.sh with the job's
-# tools/sky/inputs.sh: the inputs put in the bucket, other inputs refused,
+# tools/sky/inputs.sh: the inputs put in the bucket, a sample taken from a
+# finished sample run there, other inputs refused,
 # the record of launches, and the refusal to add shards built from other
 # sources than a run's earlier ones. Each is tried from a session that can
 # read the bucket, which refuses before it launches, and from one that
@@ -221,9 +222,59 @@ samples() {
     cmp -s net.net "$remote/net.net" || no "sample: net replaced"
 }
 
+# A rollout of a sample that is in the bucket already.
+from_bucket() {
+    remote=$tmp/s3/fern-runs/rollouts/b
+    made=$tmp/s3/fern-runs/samples/made
+    rm -rf "$remote" "$made"
+    mkdir -p "$made"
+    cp sample.bm "$made/sample.bm"
+    echo games > "$made/sample.bm.games"
+    at "$one"
+    bucket() {
+        try sh tools/sky/rollout-launch.sh b net.net "$1" settings 4 1
+    }
+
+    bucket s3://fern-runs/samples/made
+    refused "unfinished sample"
+    says "unfinished sample" 'samples/made is not done'
+    [ ! -e "$remote" ] || no "unfinished sample: the run was begun"
+    bucket s3://fern-runs/samples/none
+    refused "no such sample"
+    says "no such sample" 'samples/none is not done'
+
+    : > "$made/done"
+    bucket s3://fern-runs/samples/made/
+    passed "sample from the bucket"
+    for f in sample.bm sample.bm.games; do
+        cmp -s "$made/$f" "$remote/$f" || no "$f not taken from the sample"
+    done
+    bucket s3://fern-runs/samples/made
+    passed "sample from the bucket again"
+    bucket sample.bm
+    passed "the same sample, sent"
+
+    echo another > "$made/sample.bm"
+    bucket s3://fern-runs/samples/made
+    refused "another sample from the bucket"
+    says "another sample from the bucket" 'has another sample.bm'
+    cmp -s sample.bm "$remote/sample.bm" || no "sample replaced"
+
+    : > "$tmp/sky.log"
+    for s in s3://fern-runs/samples/ s3://fern-runs/samples/made/sample.bm \
+        s3://fern-runs/rollouts/b s3://elsewhere/samples/made; do
+        bucket "$s"
+        [ "$st" = 2 ] || no "$s: taken for a sample run"
+    done
+    bucket missing.bm
+    [ "$st" = 1 ] || no "missing.bm: launched"
+    [ ! -s "$tmp/sky.log" ] || no "a bad sample launched a job"
+}
+
 for NOAWS in "" 1; do
     rollouts
     samples
+    from_bucket
 done
 
 # An error of aws's is not taken for an empty run.

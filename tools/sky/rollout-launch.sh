@@ -6,8 +6,10 @@
 #   tools/sky/rollout-launch.sh <run> <net> <sample> <settings> <k> [i ...]
 #
 # run names s3://fern-runs/rollouts/<run>. net is the checkpoint the sample
-# was made with, sample the sample file, and settings a fern script of set
-# lines: set seed, set rollout games, set rollout truncate, set rollout vr.
+# was made with, sample the sample file, or s3://fern-runs/samples/<run>
+# for the one a finished sample-launch.sh run left there, which the jobs
+# fetch, and settings a fern script of set lines: set seed, set rollout
+# games, set rollout truncate, set rollout vr.
 # k is the number of shards; naming shards launches only those. SkyPilot
 # sends the inputs to the VMs, and tools/sky/inputs.sh copies them up there
 # only if the run has none yet, and stops the job if it has others, so
@@ -42,9 +44,22 @@ set -eu
 }
 run=$1 net=$2 sample=$3 settings=$4 k=$5
 shift 5
-for f in "$net" "$sample" "$settings"; do
+from=
+case $sample in
+s3://*)
+    from=${sample%/}
+    name=${from#s3://fern-runs/samples/}
+    case $name in
+    '' | */*)
+        echo "$sample: a sample in the bucket is s3://fern-runs/samples/<run>" >&2
+        exit 2 ;;
+    esac ;;
+esac
+for f in "$net" "$settings"; do
     [ -f "$f" ] || { echo "$f: no such file" >&2; exit 1; }
 done
+[ -n "$from" ] || [ -f "$sample" ] ||
+    { echo "$sample: no such file" >&2; exit 1; }
 case $k in '' | *[!0-9]* | 0) echo "k is a positive number" >&2; exit 2 ;; esac
 grep -v '^ *\(#\|$\)' "$settings" | grep -qv '^set \(seed\|rollout\|jacoby\|cube use\|gammons\) ' &&
     { echo "$settings: only set seed, rollout, and the rules (jacoby, cube use, gammons) for a PureTD net" >&2; exit 1; }
@@ -60,8 +75,12 @@ remote=s3://fern-runs/rollouts/$run
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp "$net" "$tmp/net.net"
-cp "$sample" "$tmp/sample.bm"
-[ ! -f "$sample.games" ] || cp "$sample.games" "$tmp/sample.bm.games"
+if [ -n "$from" ]; then
+    echo "$from" > "$tmp/sample-from"
+else
+    cp "$sample" "$tmp/sample.bm"
+    [ ! -f "$sample.games" ] || cp "$sample.games" "$tmp/sample.bm.games"
+fi
 cp "$settings" "$tmp/settings"
 echo "$COMMIT" > "$tmp/commit"
 [ "${ANY_BUILD:-}" != 1 ] || : > "$tmp/any-build"

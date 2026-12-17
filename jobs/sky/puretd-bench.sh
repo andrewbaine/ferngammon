@@ -47,9 +47,8 @@ for r in jacoby:cubeful-4l:3710 cubeful:cubeful-4l:3720 cubeless:prob5-4l:3730 d
         { cat "$s/rules"; printf 'set seed %s\nset sample ply 2\nset sample decisions 2000\n' "$seed"; } > "$s/settings"
         sh tools/sky/sample-launch.sh "$run" "$net" "$s/settings"
     else
-        aws s3 cp "s3://fern-runs/samples/$run/sample.bm" "$s/sample.bm" --only-show-errors
-        aws s3 cp "s3://fern-runs/samples/$run/sample.bm.games" "$s/sample.bm.games" --only-show-errors
         { cat "$s/rules"; printf 'set seed %s\nset rollout games 1296\nset rollout truncate off\nset rollout vr on\n' "$((seed + 1))"; } > "$s/settings"
-        sh tools/sky/rollout-launch.sh "$run" "$net" "$s/sample.bm" "$s/settings" 8
+        sh tools/sky/rollout-launch.sh "$run" "$net" \
+            "s3://fern-runs/samples/$run" "$s/settings" 8
     fi
 done

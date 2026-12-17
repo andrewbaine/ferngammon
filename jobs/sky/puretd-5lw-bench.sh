@@ -36,10 +36,8 @@ if [ "$stage" = sample ]; then
         "$seed" >> "$tmp/settings"
     sh tools/sky/sample-launch.sh "$run" "$net" "$tmp/settings"
 else
-    for file in sample.bm sample.bm.games; do
-        aws s3 cp "s3://fern-runs/samples/$run/$file" "$tmp/$file" --only-show-errors
-    done
     printf 'set seed %s\nset rollout games 1296\nset rollout truncate off\nset rollout vr on\n' \
         "$((seed + 1))" >> "$tmp/settings"
-    sh tools/sky/rollout-launch.sh "$run" "$net" "$tmp/sample.bm" "$tmp/settings" 8 "$@"
+    sh tools/sky/rollout-launch.sh "$run" "$net" \
+        "s3://fern-runs/samples/$run" "$tmp/settings" 8 "$@"
 fi

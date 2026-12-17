@@ -49,7 +49,8 @@ TODOs or TODO comments in the code.
   it would take the session's total above that. One launch script
   needs read access to S3 in your session: `stages-launch.sh`, if its
   experiment sets `FROM`. The others need none. `rollout-launch.sh` and
-  `sample-launch.sh` send their inputs, local files, through SkyPilot;
+  `sample-launch.sh` send their inputs, local files, through SkyPilot,
+  and a sample already in the bucket is fetched by the rollout's jobs;
   without read access they cannot see a clash with an existing run, and
   its jobs fail instead, so check `sky jobs logs` once they start. See
   `tools/sky/server.md`.

@@ -13,10 +13,10 @@
 # refused here already. A sample already done is skipped by sample.sh
 # itself.
 #
-# When it is done, copy it down and roll it out:
+# When it is done, roll it out from the bucket:
 #
-#   aws s3 sync s3://fern-runs/samples/<run>/ <dir>/
-#   tools/sky/rollout-launch.sh <run> <net> <dir>/sample.bm <settings> <k>
+#   tools/sky/rollout-launch.sh <run> <net> s3://fern-runs/samples/<run> \
+#       <settings> <k>
 #
 # INSTANCE names another instance type than sample.yaml's c7i.16xlarge,
 # and GAMES the most games it plays (sample.sh's default 100000).

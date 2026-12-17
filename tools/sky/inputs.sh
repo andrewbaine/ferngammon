@@ -11,6 +11,9 @@
 #   net.net, settings, sample.bm   the inputs. One the run has already must
 #                                  be the same, or the job is refused
 #   sample.bm.games, commit        kept with them, if the run has none
+#   sample-from    in place of sample.bm and sample.bm.games, the finished
+#                  run of sample-launch.sh to take them from, as
+#                  s3://bucket/samples/<run>
 #   launch     a rollout's launch, "<time> <commit> <shards>"
 #   builds     a line for each commit of the repository: its id, and those
 #              of src, Makefile and tools/fingerprint.c in it, the sources
@@ -39,14 +42,37 @@ trap 'rm -rf "$tmp"' EXIT
 # must not pass for an empty run.
 aws s3 ls "$remote/" > "$tmp/ls" || [ $? -eq 1 ] ||
     { echo "cannot list $remote" >&2; exit 1; }
-has() { awk -v f="$1" '$NF == f { y = 1 } END { exit !y }' "$tmp/ls"; }
+has() { awk -v f="$1" '$NF == f { y = 1 } END { exit !y }' "${2:-$tmp/ls}"; }
 get() { aws s3 cp "$remote/$1" "$tmp/$1" --only-show-errors; }
-put() { aws s3 cp "$in/$1" "$remote/${2:-$1}" --only-show-errors; }
+put() { aws s3 cp "$(input "$1")" "$remote/${2:-$1}" --only-show-errors; }
+
+# Where an input is: in the directory, or fetched from the sample's run,
+# after which it is checked and kept as one that was sent.
+sample=$in
+input() {
+    case $1 in
+    sample.*) echo "$sample/$1" ;;
+    *) echo "$in/$1" ;;
+    esac
+}
+if [ -f "$in/sample-from" ]; then
+    from=$(cat "$in/sample-from")
+    aws s3 ls "$from/" > "$tmp/from" || [ $? -eq 1 ] ||
+        { echo "cannot list $from" >&2; exit 1; }
+    # sample.sh writes done last, so without it the sample may not be whole.
+    has done "$tmp/from" ||
+        { echo "$from is not done: no sample to roll out yet" >&2; exit 1; }
+    sample=$tmp/sample
+    mkdir "$sample"
+    for f in sample.bm sample.bm.games; do
+        aws s3 cp "$from/$f" "$sample/$f" --only-show-errors
+    done
+fi
 
 for f in net.net sample.bm settings; do
-    if [ -f "$in/$f" ] && has "$f"; then
+    if [ -f "$(input "$f")" ] && has "$f"; then
         get "$f"
-        cmp -s "$in/$f" "$tmp/$f" ||
+        cmp -s "$(input "$f")" "$tmp/$f" ||
             { echo "$remote has another $f; choose another run name" >&2; exit 1; }
     fi
 done
@@ -100,7 +126,7 @@ fi
 [ "${CHECK:-}" != 1 ] || exit 0
 
 for f in net.net sample.bm sample.bm.games settings commit; do
-    [ -f "$in/$f" ] || continue
+    [ -f "$(input "$f")" ] || continue
     if ! has "$f" || { [ "$f" = commit ] && $fresh; }; then put "$f"; fi
 done
 [ -z "$launch" ] || has "$launch" || put launch "$launch"
