@@ -113,7 +113,9 @@ the quiz, as the losses it asks about no longer stand; `quiz` starts it
 again. Commands that would change the position are refused during a question.
 
 **A long wait** at the end of a game says so after a second, and Ctrl-C ends
-it. The next game still waits, and `quiz` waits for the rest.
+it. In the browser the page says so over the board, with a button that ends
+it, since Ctrl-C there ends `gui`. The next game still waits, and `quiz`
+waits for the rest.
 
 ## Building it
 

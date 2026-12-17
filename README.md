@@ -279,8 +279,9 @@ setting, the net or the bearoff database leaves a quiz under way.
 
 A thread judges each choice as soon as it is made, while the game goes on,
 so the game's end waits only for what is left; Ctrl-C ends the wait, and
-`quiz` takes it up again. In the browser nothing tells of the wait, and
-Ctrl-C ends `gui` itself.
+`quiz` takes it up again. In the browser a wait of over a second is told
+over the board, with a button, Stop waiting, that ends it; Ctrl-C at the
+terminal ends `gui` itself.
 
 How long judging takes, by `tools/quiz-time.py` with a 512,512,512 jacoby
 net on a 16-cpu Linux sandbox that was busy with other work (load 11 to
@@ -329,6 +330,11 @@ Only the page itself may drive fern: a request whose `Host` is not
 one, is not `http://` and one of those, is refused with 403. Another
 site open in the browser, or a hostname rebound to 127.0.0.1, cannot
 send fern commands, which can read and write files.
+
+fern runs one command at a time, and answers nothing else meanwhile, but
+for a command that has waited over a second for the quiz's judging. Then
+`GET /state` has a `"judging"` that says so, `POST /stop` ends the wait,
+and another command, as from a second tab, is refused with 503.
 
 fern serves the embedded page by default. To edit the page while
 playing, start `FERN_GUI_HTML=src/gui.html build/fern --exec gui` from the

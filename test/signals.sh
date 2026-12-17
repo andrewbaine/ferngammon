@@ -182,6 +182,52 @@ if command -v curl > /dev/null; then
     test ! -e "$dir/after-quit.net"
 fi
 
+# While a command waits for the quiz's judging, gui says so in /state, refuses
+# a second command, and ends the wait on POST /stop or a signal. The wait is
+# for one play at 4-ply, after the human resigns: over 3 minutes for a net of
+# this width, where the 16-wide one above takes 20 s, too near the test's own
+# time on a slow machine.
+if command -v curl > /dev/null; then
+    judging() {
+        curl -sf "${url}state" > "$dir/judging.state" &&
+            grep -q '"judging":"Judging your choices at 4-ply","prompt":"(No game) "' \
+                "$dir/judging.state"
+    }
+    printf 'set hidden 256,256\nset activation relu\nset encoding tesauro\nset backup sampled\nset seed 1\nset threads 2\nset episodes 1\nset checkpoints %s/wide\ntrain\nset seed 3\nset quiz ply 4\ngui 0\n' \
+        "$dir" > "$dir/wait.fern"
+    "$fern" "$dir/wait.fern" > "$dir/wait.out" 2> "$dir/wait.err" & child=$!
+    await grep -q 'gui at' "$dir/wait.out"
+    url=$(sed -n 's|.*gui at \(http://[^ ]*\)$|\1|p' "$dir/wait.out")
+    test "$(curl -sf -X POST "${url}stop")" = '{"stopped":false}'
+    test "$(curl -s -o /dev/null -w '%{http_code}' "${url}stop")" = 405
+    curl -sf -d 'new game' "${url}command" > /dev/null
+    curl -sf -d '13/8 13/11' "${url}command" > /dev/null
+    curl -sf -d 'resign backgammon' "${url}command" > "$dir/wait.resign" &
+    asker=$!
+    await judging
+    test "$(curl -s -o "$dir/body" -w '%{http_code}' -d 'new game' \
+        "${url}command")" = 503
+    grep -qx "another command is waiting for the quiz's judging" "$dir/body"
+    test "$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+        -H 'Origin: http://evil.example' "${url}stop")" = 403
+    judging
+    test "$(curl -sf -X POST "${url}stop")" = '{"stopped":true}'
+    wait "$asker"
+    grep -Fq "Judging your choices at 4-ply...\\nYour choices are not all judged yet. Type \`quiz' to wait" \
+        "$dir/wait.resign"
+    curl -sf "${url}state" > "$dir/body"
+    if grep -q '"judging"' "$dir/body"; then
+        echo "gui still tells of a wait that has ended" >&2
+        exit 1
+    fi
+    curl -s -d 'quiz' "${url}command" > /dev/null &
+    asker=$!
+    await judging
+    stop_child INT 130
+    wait "$asker" || :
+    test ! -s "$dir/wait.err"
+fi
+
 # SIGTERM interrupts a blocked read, rather than waiting for another line.
 mkfifo "$dir/input"
 exec 3<> "$dir/input"

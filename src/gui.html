@@ -9,6 +9,8 @@
   #top { flex: 0 0 62%; min-height: 0; display: flex; flex-direction: column;
          align-items: center; padding: 8px 8px 0; box-sizing: border-box; }
   #status { font: 15px sans-serif; min-height: 22px; white-space: pre; }
+  #judging { font: 15px sans-serif; color: #ffd166; padding-bottom: 4px; }
+  #judging button { font: inherit; margin-left: 8px; }
   svg { flex: 1; min-height: 0; width: 100%; }
   #term { flex: 1; min-height: 0; display: flex; flex-direction: column;
           margin: 8px; background: #111; border-radius: 6px;
@@ -27,6 +29,8 @@
 <body>
 <div id="top">
   <div id="status"></div>
+  <div id="judging" hidden><span></span><button type="button">Stop
+      waiting</button></div>
   <svg id="board" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet"
        xmlns="http://www.w3.org/2000/svg"></svg>
 </div>
@@ -407,6 +411,27 @@ function print(text, cls) {
   out.scrollTop = out.scrollHeight;
 }
 
+// What a command waits for, if it waits for the quiz's judging, over the
+// board with a button that ends the wait, or nothing once it is over. The
+// command's answer comes only then, so the once-a-second look at /state
+// finds out.
+const judgingEl = document.getElementById("judging");
+
+function tellJudging(what) {
+  judgingEl.hidden = !what;
+  judgingEl.querySelector("span").textContent = what ? what + "…" : "";
+}
+
+judgingEl.querySelector("button").addEventListener("click", async () => {
+  tellJudging("");
+  input.focus();
+  try {
+    await fetch("/stop", {method: "POST"});
+  } catch (e) {
+    // fern is down; the command that waited says so.
+  }
+});
+
 // Commands run one after another, each with its animation, however fast
 // they are typed.
 let queue = Promise.resolve();
@@ -417,11 +442,17 @@ async function run(line) {
   let r;
   try {
     const res = await fetch("/command", {method: "POST", body: line});
+    if (res.status === 503) { // another tab's command is waiting
+      print("fern is busy: " + await res.text());
+      return;
+    }
     if (!res.ok) throw new Error(await res.text());
     r = await res.json();
   } catch (e) {
     print("fern is not answering: " + e.message + "\n");
     return;
+  } finally {
+    tellJudging("");
   }
   let last = null;
   for (const f of r.frames) {
@@ -537,6 +568,7 @@ async function watch(server) {
         location.reload();
         return;
       }
+      tellJudging(r.judging);
     } catch (e) {
       // fern is down, or rebuilding.
     }
@@ -557,8 +589,20 @@ addEventListener("popstate", () => {
 });
 
 async function main() {
-  const first = await (await fetch("/state")).json();
-  const r = await restore(first);
+  let first = await (await fetch("/state")).json();
+  // Loaded during a wait for the quiz's judging, the page waits too, and
+  // then takes fern's game: the URL's is the one that has just ended, and
+  // to set it up again would lose the quiz.
+  const waited = !!first.judging;
+  if (waited) await moveTo(first.board);
+  while (first.judging) {
+    tellJudging(first.judging);
+    await sleep(1000);
+    first = await (await fetch("/state")).json();
+  }
+  tellJudging("");
+  if (waited) keep(first.board);
+  const r = waited ? first : await restore(first);
   promptEl.textContent = r.prompt;
   await moveTo(r.board);
   watch(first.server);

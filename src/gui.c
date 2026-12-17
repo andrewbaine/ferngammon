@@ -1,12 +1,15 @@
-/* The server answers three requests:
+/* The server answers four requests:
  *
  *   GET /         the page
  *   GET /state    {"server": ..., "prompt": ..., "board": ...}, for a page
  *                 that has just loaded, and polled after, so that the page
- *                 can tell from "server" that fern has restarted
+ *                 can tell from "server" that fern has restarted. While a
+ *                 command waits for the quiz's judging, "judging" says so
  *   POST /command the body is one line; the answer is
  *                 {"frames": [{"text": ..., "board": ...}, ...],
  *                  "text": ..., "board": ..., "prompt": ..., "quit": ...}
+ *   POST /stop    ends the wait for the judging, if there is one; the
+ *                 answer is {"stopped": true} or {"stopped": false}
  *
  * A frame is one board the game drew, with the text printed before it and
  * after the frame before; the text after the last frame comes last. The
@@ -18,7 +21,9 @@
  * A request must name 127.0.0.1 or localhost at fern's port as its Host,
  * and any Origin it has must be the same; others get a 403 (see serve).
  *
- * Connections are served one at a time and closed after each response. The
+ * Connections are served one at a time and closed after each response. A
+ * command that waits for the judging serves others from inside the wait
+ * (on_wait), all but a second command, which gets a 503. The
  * listening socket is polled with a timeout, so that a stop is noticed even
  * with no requests coming in. */
 #define _POSIX_C_SOURCE 200809L
@@ -115,6 +120,16 @@ static void buf_board(Buf *b, const Table *t, const GameState *s, bool game) {
     buf_add(b, json, (size_t)n < sizeof json ? (size_t)n : sizeof json - 1);
 }
 
+/* A server while it runs. */
+typedef struct {
+    const GuiHost *host;
+    const StopFlag *stop;
+    const char *page_file; /* read on each GET /, if not NULL or empty */
+    int sock, port;
+    const char *judging; /* what a command waits for, or NULL */
+    bool end_wait;       /* POST /stop has come during it */
+} Server;
+
 /* This server's start id: another value means another fern, or another
  * gui in this one, and the page reloads itself to show it. */
 static char server_id[48];
@@ -145,10 +160,13 @@ static void on_board(void *ctx, const Table *t, const GameState *s,
     buf_str(&f->boards, "\n");
 }
 
+static bool on_wait(void *ctx, const char *what);
+
 /* Runs line with stdout and stderr in a temporary file and the table's
- * boards caught, and writes the answer to out. Returns the command's
+ * boards and waits caught, and writes the answer to out. Returns the command's
  * result. */
-static const char *run_command(const GuiHost *h, char *line, Buf *out) {
+static const char *run_command(Server *sv, char *line, Buf *out) {
+    const GuiHost *h = sv->host;
     Frames f = {0};
     FILE *tmp = tmpfile();
     int saved_out = dup(STDOUT_FILENO), saved_err = dup(STDERR_FILENO);
@@ -161,6 +179,7 @@ static const char *run_command(const GuiHost *h, char *line, Buf *out) {
         dup2(fileno(tmp), STDOUT_FILENO);
         dup2(fileno(tmp), STDERR_FILENO);
         table_on_board(h->table, on_board, &f);
+        table_on_wait(h->table, on_wait, sv);
         err = h->run(h->ctx, line);
         bool quit = err != NULL && strcmp(err, "quit") == 0;
         if (err != NULL && !quit)
@@ -168,6 +187,7 @@ static const char *run_command(const GuiHost *h, char *line, Buf *out) {
         fflush(stdout);
         fflush(stderr);
         table_on_board(h->table, NULL, NULL);
+        table_on_wait(h->table, NULL, NULL);
         dup2(saved_out, STDOUT_FILENO);
         dup2(saved_err, STDERR_FILENO);
     }
@@ -395,8 +415,9 @@ static bool own_host(const char *host, int port) {
  * here, so a request must name this server as its Host, and come from
  * the page itself if it says where it comes from: otherwise another site
  * could drive fern, which reads and writes files. */
-static const char *serve(int fd, const GuiHost *h, const char *page_file,
-                         int port) {
+static const char *serve(int fd, Server *sv) {
+    const GuiHost *h = sv->host;
+    int port = sv->port;
     char method[8], path[256], line[COMMAND_MAX];
     Headers hd = {0};
     size_t len;
@@ -421,31 +442,81 @@ static const char *serve(int fd, const GuiHost *h, const char *page_file,
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
     const char *err = NULL;
     if (get && strcmp(path, "/") == 0) {
-        serve_page(fd, page_file);
+        serve_page(fd, sv->page_file);
     } else if (get && strcmp(path, "/state") == 0) {
         Buf out = {0};
         buf_str(&out, "{\"ok\":true,\"server\":");
         buf_json(&out, server_id, strlen(server_id));
+        if (sv->judging != NULL) {
+            buf_str(&out, ",\"judging\":");
+            buf_json(&out, sv->judging, strlen(sv->judging));
+        }
         add_state(h, &out);
         respond(fd, "200 OK", "application/json", out.p, out.n);
         free(out.p);
+    } else if (post && strcmp(path, "/stop") == 0) {
+        sv->end_wait = sv->judging != NULL;
+        const char *body = sv->end_wait ? "{\"stopped\":true}"
+                                        : "{\"stopped\":false}";
+        respond(fd, "200 OK", "application/json", body, strlen(body));
+    } else if (post && strcmp(path, "/command") == 0 && sv->judging != NULL) {
+        refuse(fd, "503 Service Unavailable",
+               "another command is waiting for the quiz's judging\n");
     } else if (post && strcmp(path, "/command") == 0) {
         if (memchr(line, '\0', len) != NULL || strchr(line, '\n') != NULL) {
             refuse(fd, "400 Bad Request", "one line, without NUL\n");
             return NULL;
         }
         Buf out = {0};
-        err = run_command(h, line, &out);
+        err = run_command(sv, line, &out);
         add_state(h, &out);
         respond(fd, "200 OK", "application/json", out.p, out.n);
         free(out.p);
     } else if (strcmp(path, "/") == 0 || strcmp(path, "/state") == 0 ||
-               strcmp(path, "/command") == 0) {
+               strcmp(path, "/command") == 0 || strcmp(path, "/stop") == 0) {
         refuse(fd, "405 Method Not Allowed", "method not allowed\n");
     } else {
         refuse(fd, "404 Not Found", "not found\n");
     }
     return err;
+}
+
+/* Serves one connection, if one comes within ms milliseconds, and puts the
+ * command's result, or NULL, in *err. False if none came. */
+static bool serve_next(Server *sv, int ms, const char **err) {
+    struct pollfd p = {.fd = sv->sock, .events = POLLIN};
+    *err = NULL;
+    if (poll(&p, 1, ms) <= 0)
+        return false; /* a timeout, or a signal that may have set *stop */
+    int fd = accept(sv->sock, NULL, NULL);
+    if (fd < 0)
+        return false;
+    /* A client that stalls is dropped, so that one cannot hold up the
+     * rest or a stop. */
+    struct timeval tv = {.tv_sec = TIMEOUT_S};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+#ifdef SO_NOSIGPIPE
+    int on = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
+    *err = serve(fd, sv);
+    close(fd);
+    return true;
+}
+
+/* Answers the requests that have come while a command waits, so that the
+ * page can tell of the wait and end it. */
+static bool on_wait(void *ctx, const char *what) {
+    Server *sv = ctx;
+    const char *err; /* always NULL: no command runs from here */
+    sv->judging = what;
+    sv->end_wait = false;
+    while (!sv->end_wait && !stop_requested(sv->stop) &&
+           serve_next(sv, 0, &err))
+        ;
+    sv->judging = NULL;
+    return !sv->end_wait;
 }
 
 const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
@@ -483,25 +554,12 @@ const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
              (unsigned long)now.tv_nsec);
     serving = true;
     const char *result = NULL;
+    Server sv = {.host = host, .stop = stop, .page_file = page_file,
+                 .sock = sock, .port = ntohs(addr.sin_port)};
     while (result == NULL && !stop_requested(stop)) {
-        struct pollfd p = {.fd = sock, .events = POLLIN};
-        int ready = poll(&p, 1, POLL_MS);
-        if (ready <= 0)
-            continue; /* a timeout, or a signal that may have set *stop */
-        int fd = accept(sock, NULL, NULL);
-        if (fd < 0)
-            continue;
-        /* A client that stalls is dropped, so that one cannot hold up the
-         * rest or a stop. */
-        struct timeval tv = {.tv_sec = TIMEOUT_S};
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-#ifdef SO_NOSIGPIPE
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
-#endif
-        const char *err = serve(fd, host, page_file, ntohs(addr.sin_port));
-        close(fd);
-        if (err != NULL && strcmp(err, "quit") == 0)
+        const char *err;
+        if (serve_next(&sv, POLL_MS, &err) && err != NULL &&
+            strcmp(err, "quit") == 0)
             result = "quit";
     }
     serving = false;

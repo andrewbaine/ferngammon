@@ -57,6 +57,8 @@ struct Table {
     Expansion *e;
     TableBoard board;  /* boards go here instead of out, when set */
     void *board_ctx;
+    TableWait wait;    /* told of a long wait, when set, and may end it */
+    void *wait_ctx;
     double tutor;      /* tell of a human's choice losing this much; <0 off */
     double quiz;       /* the quiz asks of a choice losing this much; <0 off */
     int quiz_ply;      /* the depth it judges at */
@@ -766,6 +768,11 @@ void table_on_board(Table *t, TableBoard board, void *ctx) {
     t->board_ctx = ctx;
 }
 
+void table_on_wait(Table *t, TableWait wait, void *ctx) {
+    t->wait = wait;
+    t->wait_ctx = ctx;
+}
+
 /* text as a JSON string, quoted. Names are the only text, and short. */
 static int json_string(const char *text, char *out, size_t size) {
     int n = snprintf(out, size, "\"");
@@ -1053,13 +1060,19 @@ static const char *quiz_lacks(const Table *t) {
 /* Waits for the judge, saying so if it takes a while. False if the wait was
  * interrupted. */
 static bool quiz_wait(Table *t) {
-    enum { QUIET_MS = 1000 };
+    enum { QUIET_MS = 1000, ASK_MS = 50 };
     JudgeWait how = judge_wait(t->judge, QUIET_MS, t->stop);
     if (how == JUDGE_LATE) {
-        say(t, "Judging your choices at %d-ply (Ctrl-C stops the wait)...",
-            t->quiz_ply);
+        char what[64];
+        snprintf(what, sizeof what, "Judging your choices at %d-ply",
+                 t->quiz_ply);
+        say(t, "%s%s...", what,
+            t->wait == NULL ? " (Ctrl-C stops the wait)" : "");
         fflush(t->out);
-        how = judge_wait(t->judge, -1, t->stop);
+        if (t->wait == NULL)
+            how = judge_wait(t->judge, -1, t->stop);
+        while (how == JUDGE_LATE && t->wait(t->wait_ctx, what))
+            how = judge_wait(t->judge, ASK_MS, t->stop);
     }
     return how == JUDGE_DONE;
 }

@@ -3,7 +3,8 @@
  * at the page's prompt run as fern's commands, as if typed at the terminal,
  * and the page is sent back what they printed and every board the game
  * drew on the way, as JSON, so that it can animate one board into the next.
- * One request is served at a time, so commands never run at once. */
+ * One command runs at a time. While one waits for the quiz's judging
+ * (docs/quiz.md), the page can still ask for the state, and end the wait. */
 #ifndef FERN_GUI_H
 #define FERN_GUI_H
 

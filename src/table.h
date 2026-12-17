@@ -76,6 +76,15 @@ typedef void (*TableBoard)(void *ctx, const Table *t, const GameState *s,
 /* Boards go to board instead of out, or to out again if board is NULL. */
 void table_on_board(Table *t, TableBoard board, void *ctx);
 
+/* Called about every 50 ms once a command has waited a second for the quiz's
+ * judging, with what it waits for, in words. Returns false to end the wait,
+ * as Ctrl-C does at the terminal. It may ask for the prompt and the board,
+ * but must not run a command. */
+typedef bool (*TableWait)(void *ctx, const char *what);
+
+/* Long waits are told to wait too, or only to out again if wait is NULL. */
+void table_on_wait(Table *t, TableWait wait, void *ctx);
+
 /* A board as one JSON object, for a page to draw: s and game as for a
  * TableBoard, or with s NULL the game in progress, or the last one, or the
  * start position before any. Players are gnubg's numbers, 0 for O and 1 for
