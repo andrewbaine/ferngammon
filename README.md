@@ -337,7 +337,9 @@ for a command that has waited over a second for the quiz's judging. Then
 `"text"` of what the command has drawn and printed so far, so that the
 page shows a game's last moves and who won before the wait is over;
 `POST /stop` ends the wait, and another command, as from a second tab, is
-refused with 503.
+refused with 503. A page loaded during the wait, as by a reload, shows
+what the command has drawn and printed too, but not what it prints after
+the wait: that goes only to the page that sent it.
 
 fern serves the embedded page by default. To edit the page while
 playing, start `FERN_GUI_HTML=src/gui.html build/fern --exec gui` from the
