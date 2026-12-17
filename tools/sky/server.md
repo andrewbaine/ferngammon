@@ -70,6 +70,7 @@ Read-only file system: '/root/.ssh/config'` and exits 1, though the
 cluster is up and its job submitted. Give the keys the line it wants, once
 per Mac:
 
+    mkdir -p ~/.aoe-keys/ferngammon
     printf 'Include ~/.sky/generated/ssh/*\n' \
         > ~/.aoe-keys/ferngammon/config
 
