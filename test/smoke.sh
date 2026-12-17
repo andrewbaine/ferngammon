@@ -16,6 +16,12 @@ not() {
     fi
     test "$status" -eq 1
 }
+# Resumes a run on 2 threads. A run does not keep its thread count, and
+# fern's own is every core: on a busy machine the threads of one ply then
+# wait for each other, and a resume of seconds takes many minutes.
+resume() {
+    printf 'set threads 2\nresume %s\n' "$1" | $fern
+}
 run=$dir/run
 # Log lines start with the local time, as 2026-11-11T10:54:55-0500.
 ts='[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9][-+][0-9]\{4\} '
@@ -54,7 +60,7 @@ grep -q "^${ts}line 2: $run: .*use resume" "$dir/err2"
 # latest.net with the count it had.
 printf 'resume %s\n' "$run" | $fern | grep -q "already trained to 6 games"
 sed -i.bak 's/"episodes": 6,/"episodes": 9,/' "$run/config.json"
-$fern --exec resume "$run" > "$dir/out3"
+resume "$run" > "$dir/out3"
 grep -q "loaded $run/latest.net: jacoby, net 32,16 sigmoid,relu tesauro, 6 games" "$dir/out3"
 grep -q "training to 9 games from 6" "$dir/out3"
 test -f "$run/9.net"
@@ -68,13 +74,14 @@ set cube use on
 set jacoby on
 set episodes 2
 set threads 2
+set seed 5
 set checkpoints $dir/fresh
 set hidden 32,16
 set activation sigmoid,relu
 train
 SCRIPT
 cp "$dir/fresh/latest.net" "$dir/early/latest.net"
-$fern --exec resume "$dir/early" > "$dir/early.out"
+resume "$dir/early" > "$dir/early.out"
 grep -q "training to 9 games from 2" "$dir/early.out"
 
 # compare: a run's newest checkpoint, or a named one, against those before
@@ -272,7 +279,7 @@ grep -q "^${ts}line 4: the loaded net was trained under other rules (cubeless, n
 grep -q '"encoding": "tesauro"' "$dir/tes2/config.json"
 # The curriculum: a cubeless net starts a cubeful run, counted from 0, and
 # the config says where it came from. A dmp net cannot start from it.
-printf 'load weights %s/tes2/latest.net\nset cube use on\nset episodes 2\nset threads 2\nset checkpoints %s/cubeful\ntrain\n' "$dir" "$dir" |
+printf 'load weights %s/tes2/latest.net\nset cube use on\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/cubeful\ntrain\n' "$dir" "$dir" |
     $fern > "$dir/cur1"
 grep -q "^${ts}from $dir/tes2/latest.net, cubeless at 2 games, to cubeful" "$dir/cur1"
 grep -q "cubeful, net 32 relu tesauro: training to 2 games from 0" "$dir/cur1"
@@ -291,7 +298,7 @@ printf 'set encoding tesauro\nset hidden 16,16\nset alpha 0.004,0.002,0.001\nset
 grep -q "training to 1 games from 0, alpha 0.004,0.002,0.001," "$dir/rates.out"
 grep -q '"alpha": \[0.004, 0.002, 0.001\],' "$dir/rates/config.json"
 sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/rates/config.json"
-$fern --exec resume "$dir/rates" > "$dir/rates2.out" # grep -q would stop it early
+resume "$dir/rates" > "$dir/rates2.out" # grep -q would stop it early
 grep -q "training to 2 games from 1, alpha 0.004,0.002,0.001," "$dir/rates2.out"
 test -f "$dir/rates/2.net"
 grep -q '"alpha": 0.003,' "$dir/tes2/config.json"
@@ -316,14 +323,14 @@ for kv in '"optimizer": "adam"' '"batch": 8' '"momentum": 0.5' '"adam beta1": 0.
     grep -q "$kv," "$dir/adam/config.json"
 done
 sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/adam/config.json"
-$fern --exec resume "$dir/adam" > "$dir/adam2.out"
+resume "$dir/adam" > "$dir/adam2.out"
 grep -q "training to 2 games from 1, alpha 0.001, backup bellman, adam 0.8,0.99,1e-06 batch 8 decay 0.0001," "$dir/adam2.out"
 mkdir "$dir/noopt"
 sed -e '/"optimizer"/d' -e '/"batch"/d' -e '/"momentum"/d' -e '/"adam /d' \
     -e '/"weight-decay"/d' -e '/"init"/d' \
     -e 's/"episodes": 2,/"episodes": 3,/' "$dir/adam/config.json" > "$dir/noopt/config.json"
 cp "$dir/adam/latest.net" "$dir/noopt/"
-$fern --exec resume "$dir/noopt" > "$dir/noopt.out"
+resume "$dir/noopt" > "$dir/noopt.out"
 grep -q "training to 3 games from 2, alpha 0.001, backup bellman, sgd, " "$dir/noopt.out"
 printf 'set optimizer momentum\nset momentum 0.5\nset batch 4\nset init xavier\nset init 0.05\nset optimizer sgd\n' | $fern
 # Slots: games in lockstep. The run stops at exactly its last game, writes
@@ -337,7 +344,7 @@ for g in 3 6 7; do test -f "$dir/slots/$g.net"; done
 test "$(ls "$dir/slots" | grep -c '^[0-9]*\.net$')" -eq 3
 grep -q "^${ts}games        7 " "$dir/slots.out"
 sed -i.bak 's/"episodes": 7,/"episodes": 9,/' "$dir/slots/config.json"
-$fern --exec resume "$dir/slots" > "$dir/slots2.out"
+resume "$dir/slots" > "$dir/slots2.out"
 grep -q "training to 9 games from 7, .* 5 slots, " "$dir/slots2.out"
 test -f "$dir/slots/9.net"
 # Training states: each checkpoint has its <games>.state, and a run stopped
@@ -347,7 +354,7 @@ common='set encoding tesauro\nset hidden 16\nset cube use on\nset slots 5\nset o
 printf "${common}set episodes 9\nset checkpoints %s/st1\ntrain\n" "$dir" | $fern > /dev/null
 printf "${common}set episodes 3\nset checkpoints %s/st2\ntrain\n" "$dir" | $fern > /dev/null
 sed -i.bak 's/"episodes": 3,/"episodes": 9,/' "$dir/st2/config.json"
-$fern --exec resume "$dir/st2" > "$dir/st2.out"
+resume "$dir/st2" > "$dir/st2.out"
 grep -q "^${ts}resumed $dir/st2/3.state$" "$dir/st2.out"
 cmp "$dir/st1/9.net" "$dir/st2/9.net"
 cmp "$dir/st1/9.state" "$dir/st2/9.state"
@@ -355,7 +362,7 @@ cmp "$dir/st1/9.state" "$dir/st2/9.state"
 # not of latest.net is refused.
 rm "$dir/st2"/*.state
 sed -i.bak 's/"episodes": 9,/"episodes": 10,/' "$dir/st2/config.json"
-$fern --exec resume "$dir/st2" > /dev/null 2> "$dir/st2.err"
+resume "$dir/st2" > /dev/null 2> "$dir/st2.err"
 grep -q "^${ts}warning: $dir/st2 has no 9.state, from before training states were kept" "$dir/st2.err"
 cp "$dir/st1/6.state" "$dir/st1/9.state"
 sed -i.bak 's/"episodes": 9,/"episodes": 10,/' "$dir/st1/config.json"
@@ -373,7 +380,7 @@ for kv in '"schedule": "cosine"' '"schedule end": 0.05' '"warmup": 2' '"start": 
 done
 grep -vq '"schedule"' "$dir/tes2/config.json"
 sed -i.bak 's/"episodes": 6,/"episodes": 8,/' "$dir/sched/config.json"
-$fern --exec resume "$dir/sched" > "$dir/sched2.out"
+resume "$dir/sched" > "$dir/sched2.out"
 grep -q "training to 8 games from 6, .* cosine schedule to 0.05 from 0, warmup 2," "$dir/sched2.out"
 if printf 'set schedule step\n' | $fern 2> "$dir/errsc1"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: schedule is constant, linear or cosine$" "$dir/errsc1"
@@ -392,7 +399,7 @@ for kv in '"train ply": 2' '"train play-candidates": 2' '"train play-delta": 0.0
 done
 test -f "$dir/ply/1.net" && test -f "$dir/ply/1.state"
 sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/ply/config.json"
-$fern --exec resume "$dir/ply" > "$dir/ply2.out"
+resume "$dir/ply" > "$dir/ply2.out"
 grep -q "^${ts}resumed $dir/ply/1.state$" "$dir/ply2.out"
 grep -q "training to 2 games from 1, .* train ply 2 over 2 within 0.05, " "$dir/ply2.out"
 test -f "$dir/ply/2.net"
@@ -425,7 +432,7 @@ if printf 'set gpu on\n' | $fern 2> "$dir/errg2"; then
         for g in 2 4 5; do test -f "$dir/learn/$g.net"; done
         ! cmp -s "$dir/learn/2.net" "$dir/learn/5.net"
         sed -i.bak 's/"episodes": 5,/"episodes": 7,/' "$dir/learn/config.json"
-        $fern --exec resume "$dir/learn" > "$dir/learn2.out"
+        resume "$dir/learn" > "$dir/learn2.out"
         test -f "$dir/learn/7.net"
     else
         grep -q "gpu: no CUDA device" "$dir/gpu.err"
@@ -621,7 +628,7 @@ printf 'set encoding tesauro\nset hidden 16\nset backup sextet\nset episodes 2\n
 grep -q "training to 2 games from 0, alpha 0.003, backup sextet," "$dir/sextet.out"
 grep -q '"backup": "sextet"' "$dir/sextet/config.json"
 sed -i.bak 's/"episodes": 2,/"episodes": 3,/' "$dir/sextet/config.json"
-$fern --exec resume "$dir/sextet" > "$dir/sextet2.out"
+resume "$dir/sextet" > "$dir/sextet2.out"
 grep -q "training to 3 games from 2, alpha 0.003, backup sextet," "$dir/sextet2.out"
 printf 'set encoding tesauro\nset hidden 16\nset backup sampled\nset cube use on\nset episodes 2\nset threads 2\nset seed 3\nset checkpoints %s/sampled\ntrain\n' "$dir" | $fern > "$dir/sampled.out"
 grep -q "backup sampled," "$dir/sampled.out"
@@ -638,7 +645,7 @@ grep -q "training to 2 games from 0, alpha 0.003, backup bellman clamped, sgd," 
 grep -q "^${ts}games        2 .* max [-0-9.]*  clamped [0-9.]*%$" "$dir/clamp.out"
 grep -q '"clamp": "on"' "$dir/clamp/config.json"
 sed -i.bak 's/"episodes": 2,/"episodes": 3,/' "$dir/clamp/config.json"
-$fern --exec resume "$dir/clamp" > "$dir/clamp2.out"
+resume "$dir/clamp" > "$dir/clamp2.out"
 grep -q "training to 3 games from 2, alpha 0.003, backup bellman clamped," "$dir/clamp2.out"
 printf 'set clamp on\nset clamp off\n' | $fern
 if printf 'set clamp yes\n' | $fern 2> "$dir/err58"; then echo "expected an error"; exit 1; fi
@@ -662,7 +669,7 @@ if $fern --exec resume "$dir/v2cube" 2> "$dir/err30d"; then echo "expected an er
 grep -q "^${ts}$dir/v2cube/config.json: a cubeful run from when the cube was decided at 1-ply" "$dir/err30d"
 cp -R "$dir/sextet" "$dir/v2nocube"
 sed -i.bak -e 's/"version": 3,/"version": 2,/' -e 's/"episodes": 3,/"episodes": 4,/' "$dir/v2nocube/config.json"
-$fern --exec resume "$dir/v2nocube" > "$dir/v2nocube.out"
+resume "$dir/v2nocube" > "$dir/v2nocube.out"
 grep -q "training to 4 games from 3, alpha 0.003, backup sextet," "$dir/v2nocube.out"
 cp -R "$dir/sextet" "$dir/nocubeply"
 sed -i.bak 's/"episodes": 3,/"episodes": 3, "cube ply": 0,/' "$dir/nocubeply/config.json"
@@ -1179,7 +1186,7 @@ grep -q "^${ts}line 1: $dir/stp/latest.net was trained to need" "$dir/err53"
 printf 'load bearoff %s/b46.db\nset seed 2\nmatch %s/stp/latest.net %s/bkp/latest.net 2\n' "$dir" "$dir" "$dir" | $fern | grep -q "^${ts}match $dir/stp/latest.net vs $dir/bkp/latest.net: cubeless"
 # resume loads the run's database, and refuses another in its place.
 sed -i.bak 's/"episodes": 6,/"episodes": 7,/' "$dir/bkp/config.json"
-$fern --exec resume "$dir/bkp" > "$dir/bkp2.out"
+resume "$dir/bkp" > "$dir/bkp2.out"
 grep -q "^${ts}loaded bearoff $dir/b46.db: cubeless, 4 checkers on 6 points" "$dir/bkp2.out"
 grep -q "training to 7 games from 6, .*by backup$" "$dir/bkp2.out"
 cp "$dir/bo.db" "$dir/b46.db"

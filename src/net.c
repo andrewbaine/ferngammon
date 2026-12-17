@@ -1440,6 +1440,18 @@ static inline void cpu_relax(void) {
 
 enum { SPINS_BEFORE_YIELD = 1 << 14 };
 
+/* One turn of a wait for another thread, after spins turns before it;
+ * returns the count for the next. A stalled spinner holds up the ply, but
+ * if there are more threads than cores the one it is waiting for needs this
+ * core, so a long wait yields it. */
+static inline int spin_wait(int spins) {
+    cpu_relax();
+    if (spins < SPINS_BEFORE_YIELD)
+        return spins + 1;
+    sched_yield();
+    return spins;
+}
+
 typedef struct {
     NetPool *pool;
     int index;
@@ -1509,15 +1521,10 @@ static void *worker_main(void *arg) {
     unsigned seen = 0;
 
     for (;;) {
-        /* A stalled spinner holds up the ply, but if there are more threads
-         * than cores the one it is waiting for needs this core. */
-        for (int spins = 0;
-             atomic_load_explicit(&p->generation, memory_order_acquire) == seen;
-             spins++) {
-            cpu_relax();
-            if (spins >= SPINS_BEFORE_YIELD)
-                sched_yield();
-        }
+        int spins = 0;
+        while (atomic_load_explicit(&p->generation, memory_order_acquire) ==
+               seen)
+            spins = spin_wait(spins);
         seen++;
 
         if (p->stop)
@@ -1571,8 +1578,9 @@ static void pool_run(NetPool *p, PoolFn *fn) {
     atomic_fetch_add_explicit(&p->generation, 1, memory_order_release);
 
     fn(p, 0);
+    int spins = 0;
     while (atomic_load_explicit(&p->running, memory_order_acquire) > 0)
-        cpu_relax();
+        spins = spin_wait(spins);
 }
 
 void net_pool_eval(NetPool *p, const GameState *states, int n, float *values) {
