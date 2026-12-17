@@ -128,13 +128,19 @@ RUN /bin/bash -euo pipefail -c ' \
 # each package against the registry's integrity hash, and a published version
 # cannot change, so no hash is kept here. codex-acp runs its own nested copy
 # unless CODEX_PATH is set, not this one.
+#
+# Each start of codex leaves a directory in ~/.codex/tmp for a later one to
+# clean up. One left in an image layer cannot be: overlayfs will not rename
+# it, and codex would warn of that at every start in a sandbox. So a RUN
+# that runs codex, here or below, ends by removing them.
 ARG CODEX_VERSION=0.178.0
 RUN /bin/bash -euo pipefail -c ' \
       npm install -g --prefix /usr --cache /tmp/npm-cache --no-fund --no-audit \
         "@openai/codex@${CODEX_VERSION}"; \
       rm -rf /tmp/npm-cache; \
       test "$(command -v codex)" = /usr/bin/codex; \
-      test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"'
+      test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"; \
+      rm -rf "${HOME}/.codex/tmp"'
 
 # Claude Code, pinned: it releases faster than the base image does. This
 # replaces the base's native install, in the same layout, rather than adding
@@ -176,4 +182,5 @@ RUN /bin/bash -euo pipefail -c ' \
       bd --version | grep -qF "${BD_VERSION}"; \
       gnubg --version < /dev/null | grep -F "GNU Backgammon ${GNUBG_VERSION} " > /dev/null; \
       aws --version | grep -qF "aws-cli/${AWS_CLI_VERSION} "; \
-      sky --version | grep -qxF "skypilot, version ${SKY_VERSION}"'
+      sky --version | grep -qxF "skypilot, version ${SKY_VERSION}"; \
+      rm -rf "${HOME}/.codex/tmp"'
