@@ -37,7 +37,9 @@ EC2 is limited by `aws:RequestedRegion`, so a job with `infra: aws` and no
 region fails over only within us-east-1 and us-east-2 (us-west-2 has no
 default VPC for SkyPilot anyway).
 
-To change a policy, edit it here and put it again:
+To change a policy, edit it here and put it again, as the administrator
+(`AWS_PROFILE` set to that profile: the Mac's default identity has no
+IAM):
 
     aws iam put-user-policy --user-name skypilot-server \
         --policy-name skypilot \
