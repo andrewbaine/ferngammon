@@ -193,8 +193,8 @@ tsan: build/test-tsan build/fern-tsan
 	FERN=./build/fern-tsan sh test/smoke.sh
 	FERN=./build/fern-tsan sh test/signals.sh
 
-# The tree under gcc 13 on Linux, in docker, warnings as errors
-# (tools/gcc.sh): what clang on the Mac does not see.
+# The tree under gcc 13 on Linux, in docker, or else the local GNU gcc,
+# warnings as errors (tools/gcc.sh): what clang on the Mac does not see.
 gcc:
 	sh tools/gcc.sh
 

@@ -432,7 +432,7 @@ ids.
     make test       # build/test, the speedy goldens, the test/*.sh scripts
     make asan       # tests under ASan + UBSan
     make tsan       # tests under TSan
-    make gcc        # build and unit tests under gcc 13, in docker
+    make gcc        # build and unit tests under gcc 13 in docker, or local gcc
     make clean
 
 `make test` runs `build/test`, the speedy goldens, and `test/smoke.sh`,
@@ -456,10 +456,12 @@ README.md ("Building") explains the build: objects, flags, ccache.
   changes to `expand.c`, `state.c` or `net.c`, and `make tsan` after changes
   to the thread pool, `net_pool_eval`, `lockstep.c`, `lookahead.c` or
   `match_play`.
-- Run `make gcc` (about 5 min, needs docker) before landing a change to C
-  sources or the Makefile: clang on the Mac misses gcc's warnings and
-  glibc's alignment. After changing a heap allocation, run
-  `GCC_ALIGN=1 make gcc` (about 20 min), with the alignment sanitizer.
+- Run `make gcc` (about 5 min) before landing a change to C sources or
+  the Makefile: clang on the Mac misses gcc's warnings and glibc's
+  alignment. It uses docker's gcc 13 where there is docker, and in the
+  sandboxes, which have none, their own gcc (about 7 min). After changing
+  a heap allocation, run `GCC_ALIGN=1 make gcc` (about 20 min), with the
+  alignment sanitizer.
 - The build must stay free of warnings under `-Wall -Wextra -Wpedantic`.
 - Use vector extensions (`__attribute__((vector_size))`), not intrinsics. Do
   not add any `#include <immintrin.h>`-style code that ties it to one CPU.

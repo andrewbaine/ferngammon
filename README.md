@@ -19,7 +19,7 @@ says how each is taken and when a difference is real.
     make test       # tests, including a scripted training job
     make asan       # tests under ASan and UBSan
     make tsan       # tests under TSan
-    make gcc        # build and unit tests under gcc 13, in docker
+    make gcc        # build and unit tests under gcc 13 in docker, or local gcc
 
 `fern` reads commands, one per line, from stdin. At a terminal it gives a
 prompt with line editing, if libedit was found at build time (macOS has it;
@@ -563,7 +563,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/session.c`   | `test-session`: runs a signal test in a session of its own |
 | `test/bearoff_probe.c` | `bearoff-probe`: a bearoff database in use; not a test |
 | `tools/fingerprint.c` | A build's identity: hash of compiler, flags and sources |
-| `tools/gcc.sh`     | `make gcc`: the tree built and tested under gcc 13 in docker |
+| `tools/gcc.sh`     | `make gcc`: the tree built and tested under gcc 13 in docker, or the local gcc |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
 | `tools/gui-dev.sh` | The gui's dev loop: rebuild and restart fern on each change |
 | `tools/quiz-time.py` | How long the quiz takes to judge a decision, and the wait at a game's end, at each depth |
@@ -1297,7 +1297,10 @@ uses aligned stores. `make gcc` (`tools/gcc.sh`) copies the tree as it
 stands into docker's `gcc:13`, builds `fern` and the tests from clean
 with warnings as errors, and runs `build/test` and the successor goldens.
 It takes about five minutes, most of it `build/test`, which runs slower
-in docker than on the Mac. After changing an allocation, add the
+in docker than on the Mac. Where there is no docker, as in the agents'
+sandboxes, it builds a copy of the tree in a temporary directory with
+the machine's own gcc instead, if that is GNU gcc on Linux, and says
+so: a newer gcc than 13, but glibc's allocator and the same flags. After changing an allocation, add the
 alignment sanitizer, which stops at the first misaligned access whether
 or not it faults; it takes about 20 minutes:
 
