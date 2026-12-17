@@ -1494,15 +1494,6 @@ struct NetPool {
  * is several times slower. Part 0, which makes it, takes that many fewer. */
 enum { ROOT_COST = 4 };
 
-/* Parts a thread, and the fewest positions worth one: more parts share the
- * work more evenly, and cost more claims and smaller batches. */
-#ifndef PARTS_PER_THREAD
-#define PARTS_PER_THREAD 2
-#endif
-#ifndef PART_MIN
-#define PART_MIN 12
-#endif
-
 static int slice_start(const NetPool *p, int index) {
     int extra = p->root != NULL ? ROOT_COST : 0;
     int at = (int)((int64_t)(p->nstates + extra) * index / p->parts) - extra;
@@ -1617,11 +1608,12 @@ static void pool_run(NetPool *p, PoolFn *fn, int parts) {
         spins = spin_wait(spins);
 }
 
-/* How many parts to cut n positions into. */
+/* How many parts to cut n positions into: one a thread, as many as there
+ * are positions. Measured, more parts a thread cost more than their evener
+ * shares gained, and a least size for a part cost the small batches of the
+ * sampled backup up to a fifth of their speed. */
 static int eval_parts(const NetPool *p, int n) {
-    int most = p->threads == 1 ? 1 : p->threads * PARTS_PER_THREAD;
-    int parts = n / PART_MIN;
-    return parts < 1 ? 1 : parts > most ? most : parts;
+    return n < 1 ? 1 : n < p->threads ? n : p->threads;
 }
 
 void net_pool_eval(NetPool *p, const GameState *states, int n, float *values) {

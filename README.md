@@ -747,7 +747,10 @@ There is one game and one set of weights, so a run with a seed gives the same
 weights at any thread count. The opening position is neither evaluated nor
 trained: its roll is already thrown and never a double, so its value before
 the roll is one the game never uses. Its ply only plays the thrown roll's
-best play. Threads divide the states; vector code handles
+best play. Threads divide the states: a batch is cut into one part a thread,
+and the threads claim the parts one at a time until none is left, so that a
+ply waits for its parts and never for a thread. A thread the system is not
+running takes no part, and the others do its work. Vector code handles
 one state's neurons at a time. Set the vector width with `-DNET_LANES=16` for
 AVX-512.
 
@@ -768,6 +771,19 @@ c7i.2xlarge (4 cores, 8 hyperthreads) the hyperthreads now help: 8 threads
 train 512,512,256,256 at 840 plies/s and 4 at 750. An AMD Genoa (`c7a`, 32
 cores, no hyperthreads) is slower per core but scales further, to 2,060 on
 32 threads.
+
+`threads` defaults to the physical cores on macOS and to every processor
+elsewhere. On an idle c7i.4xlarge (8 cores, 16 hyperthreads, 2026-12-17,
+medians of 5 `bench` runs) 16 threads were level with 8: 512,512,256 relu
+by Bellman 1,352 plies/s against 1,313 and by sampled 4,551 against 4,644,
+256,256 by sextet 17,427 against 16,979, and 32,16 by Bellman 28,953
+against 29,601, by sampled 180,604 against 202,187. So the default is
+sound on a machine fern has to itself. On one it shares, set `threads` to
+no more than the cores that are free: beside 8 busy loops the same machine
+made 21,890 plies/s on 32,16 at 8 threads and 19,084 at 16, and 804 and 676
+on 512,512,256. Before 2026-12-17 each thread had a fixed share of the
+batch, and those two were 453 and 353 at 12 and 16 threads, and 151 and
+114: one thread waiting for a processor held up every ply.
 
 ### Games in lockstep
 
