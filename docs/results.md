@@ -1130,6 +1130,32 @@ reference, over 200,000 games. Here the 5-layer nets beat gnubg by
 0.007 and 0.006 a game more than the 4-layer nets did (+0.0996 and
 +0.0510 adjusted, README.md); PureTD reports 0.010 and 0.007.
 
+The bests since, deep4's (2026-12-16, fern e2543e8,
+`../runs/deep4-stage1/match.sh`), under the same settings and reference;
+raw and adjusted are of the same games, and gnubg is 1.08.003 here, 1.07
+above:
+
+| rules | fern's net | opponent | games | raw | adjusted |
+| ----- | ---------- | -------- | ----- | --- | -------- |
+| money | `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net` | PureTD 4-layer `cubeful_money` | 10,000 | -0.024 +/- 0.025 | -0.0205 +/- 0.0018 |
+| | | gnubg 0-ply | 4,000 | +0.141 +/- 0.043 | +0.0795 +/- 0.0038 |
+| | | pubeval | 2,000 | +1.392 +/- 0.050 | +1.3863 +/- 0.0235 |
+| cubeless | `deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/run/96090937.net` | PureTD 4-layer `prob5` | 10,000 | -0.001 +/- 0.011 | -0.0106 +/- 0.0009 |
+| | | gnubg 0-ply | 4,000 | +0.056 +/- 0.020 | +0.0367 +/- 0.0017 |
+| | | pubeval | 2,000 | +0.655 +/- 0.028 | +0.6717 +/- 0.0112 |
+| dmp | `deep4/dmp-pzppko-wgrofls2-d9988-x-s1/run/84310609.net` | PureTD 4-layer `dmp` | 10,000 | +0.014 +/- 0.009 | +0.0060 +/- 0.0009 |
+| | | gnubg 0-ply | 4,000 | +0.058 +/- 0.015 | +0.0412 +/- 0.0017 |
+| | | pubeval | 2,000 | +0.455 +/- 0.020 | +0.4759 +/- 0.0076 |
+
+Against PureTD's 4-layer nets each is ahead of where deep256's net stood,
+by 0.0056 a game under money, 0.0035 cubeless and 0.0022 at dmp, adjusted,
+1.7 to 2.7 errors of the difference: a fifth to a quarter of the gap closed
+under money and cubeless. Head to head over 4,000 games, deep4's
+512,512,256,256 net less the 512,512,256 one trained as long from the same
+parent and seed (`s1`) is +0.0009 +/- 0.0023 adjusted under money, level,
+and +0.0025 +/- 0.0011 cubeless, a little over two errors ahead, though on
+the cubeless benchmarks it is level or behind.
+
 All earlier matches, at 40,000 games raw:
 
 | rules | fern's net | vs gnubg 0-ply | vs PureTD 4-layer |

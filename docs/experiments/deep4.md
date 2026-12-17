@@ -232,15 +232,23 @@ training hours, so the finals are within half an hour of equal hours.
   them.
 - **Behind with two or more checkers back,** the jacoby class with the
   largest gap, 4L less parent is -0.0001 to -0.0013 on the four benchmarks
-  and 4L less control -0.0006 to +0.0004 (+/- 0.0003 to 0.0006): hours moved
-  it, not the layer. PureTD 4L less fern's 4L there is still -0.0011 to
+  and 4L less control -0.0006 to +0.0004 (+/- 0.0003 to 0.0006): the hours
+  moved it, not the layer. PureTD 4L less fern's 4L there is still -0.0011 to
   -0.0029 (+/- 0.0004 to 0.0013).
 - **By the hour** (4L less parent, the mean over benchmarks), the restart
   costs 0.0001 to 0.0004 in the first hour. The nets pass their parent
   for good between hours 2 and 7, most of them as the rate falls. 4L less
   control shows no trend in the hours on either rules.
 
-Against PureTD 4L, fern's 4L is ahead at dmp on every benchmark, level
+In play (`../runs/deep4-stage1/match.sh`, 0-ply, seed 21, luck-adjusted by
+PureTD 4L), the 4L net less its 3L control, both `s1`, is +0.0009 +/- 0.0023
+a game under jacoby and +0.0025 +/- 0.0011 cubeless, over 4,000 games each:
+at most a small gain from the layer, on one seed. Against PureTD 4L over
+10,000 games, `dmp-s1` is +0.0060 +/- 0.0009, `jac-s1` -0.0205 +/- 0.0018
+and `cbl3-s1`, the cubeless net listed as best, -0.0106 +/- 0.0009; their
+parents had +0.0038, -0.0261 and -0.0141.
+
+On the benchmarks, against PureTD 4L, fern's 4L is ahead at dmp on every benchmark, level
 cubeful on fern's four and behind on `puretd-cubeful`, and behind under
 jacoby and cubeless by up to 0.0011. The table and the matches are in the
 [catalogue](../results.md) ("Against gnubg and PureTD").
