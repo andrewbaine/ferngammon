@@ -261,7 +261,7 @@ are in `../runs/puretd-bench/<rules>/`, made and scored by
 | ------ | --- | ---- | ------ | ---- |
 | PureTD `cubeful-5lw` (768,768,256,256,256) | 0.0013 | 0.0013 | 0.0014 | 0.0014 |
 | PureTD `cubeful-4l`, the sampler | 0.0016 | 0.0017 | 0.0015 | 0.0001 |
-| gnubg 2-ply | 0.0016 | 0.0018 | 0.0007 | 0.0001 |
+| gnubg 2-ply | 0.0016 | 0.0017 | 0.0007 | 0.0001 |
 | PureTD `cubeful-3l-27a728cf` | 0.0027 | 0.0028 | 0.0022 | 0.0012 |
 | fern `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net` (512,512,256,256) | 0.0025 | 0.0026 | 0.0027 | 0.0001 |
 | fern its twin, s2 | 0.0026 | 0.0028 | 0.0024 | 0.0001 |
@@ -271,8 +271,8 @@ are in `../runs/puretd-bench/<rules>/`, made and scored by
 | fern its twin, s2 | 0.0029 | | | |
 | PureTD `cubeful-3l` (799f8c75), TD alone | 0.0030 | 0.0033 | 0.0015 | 0.0005 |
 | fern `gpurules/mgadam-s2/run/26640000.net` (512,512), their parent | 0.0035 | 0.0037 | 0.0031 | 0.0001 |
-| gnubg 1-ply | 0.0042 | 0.0034 | 0.0120 | 0.0014 |
-| gnubg 0-ply | 0.0060 | 0.0053 | 0.0137 | 0.0023 |
+| gnubg 1-ply | 0.0035 | 0.0034 | 0.0049 | 0.0005 |
+| gnubg 0-ply | 0.0053 | 0.0054 | 0.0057 | 0.0021 |
 
 The sampler scores best on its own benchmark: the rollouts are its play,
 so the benchmark favours it, as fern's favour fern. On PureTD's own
@@ -296,9 +296,9 @@ games, 2,179 decisions: 1,806 moves, 273 doubles, 100 takes):
 | fern `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net` (512,512,256) | 0.0031 | 0.0031 | 0.0030 | 0.0040 |
 | fern its twin, s2 | 0.0031 | 0.0030 | 0.0031 | 0.0042 |
 | fern `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` (512,512,512), the best on fern's | 0.0032 | 0.0030 | 0.0036 | 0.0047 |
+| gnubg 1-ply | 0.0035 | 0.0033 | 0.0048 | 0.0024 |
 | fern `optsplit2/gadam-s1/run/35879906.net` (512,512), their start | 0.0038 | 0.0037 | 0.0037 | 0.0061 |
-| gnubg 1-ply | 0.0040 | 0.0034 | 0.0081 | 0.0039 |
-| gnubg 0-ply | 0.0062 | 0.0058 | 0.0080 | 0.0076 |
+| gnubg 0-ply | 0.0059 | 0.0058 | 0.0070 | 0.0048 |
 
 Here PureTD 3L is ahead of fern's 512,512,256 by 0.0005 ± 0.0002
 (paired; moves 0.0004 ± 0.0002, takes 0.0018 ± 0.0011). On fern's four
@@ -341,7 +341,7 @@ moves). Loss at 0-ply unless named:
 | fern its twin, s1 | 0.0023 |
 | fern `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net` (512,512,256) | 0.0022 |
 | fern its twin, s2 | 0.0022 |
-| gnubg 1-ply | 0.0024 |
+| gnubg 1-ply | 0.0023 |
 | fern `gpurules/cl-s1/run/29350937.net` (512,512), their start | 0.0028 |
 | gnubg 0-ply | 0.0041 |
 
@@ -357,7 +357,7 @@ gnubg 1-ply is about level with fern's best.
 
 | player | all |
 | ------ | --- |
-| gnubg 2-ply | 0.0012 |
+| gnubg 2-ply | 0.0011 |
 | fern `deep4/dmp-pzppko-wgrofls2-d9988-x-s1/run/84310609.net` (512,512,256,256) | 0.0019 |
 | fern its twin, s2 | 0.0019 |
 | PureTD `dmp-4l`, the sampler | 0.0021 |
@@ -366,7 +366,7 @@ gnubg 1-ply is about level with fern's best.
 | fern `gpurules/dmp-s1/run/27070609.net` (512,512), their start | 0.0026 |
 | gnubg 1-ply | 0.0026 |
 | PureTD `dmp-3l` | 0.0032 |
-| gnubg 0-ply | 0.0038 |
+| gnubg 0-ply | 0.0039 |
 
 fern's 512,512,256 is ahead of PureTD 3L by 0.0011 ± 0.0002 and level
 with the sampler, its 4L (4L less fern -0.0001 ± 0.0002, both seeds),
@@ -711,12 +711,15 @@ behind the control on both benchmarks (the experiment doc,
 
 ## Against gnubg and PureTD
 
-Every benchmark has gnubg 1.07 at 0, 1
+Every benchmark has gnubg 1.08.003 at 0, 1
 and 2-ply scored on it by `tools/gnubg/`, and PureTD's published nets
 (`best_models/`) by `score <bench> puretd:<export> <net>`, each as it
 plays, the same way and on the same decisions as fern's nets. PureTD
 decides at 0-ply. All decisions, the doubles alone in brackets; gnubg's
-choices are kept beside each benchmark as `gnubg-<ply>.txt`:
+choices are kept beside each benchmark as `gnubg-<ply>.txt`. Until
+2026-12-17 they were gnubg 1.07.001's, kept now as `gnubg-1.07-<ply>.txt`:
+its moves score the same within 0.0004, but it doubled worse at 0 and
+1-ply, by up to 0.0121 a double (`bench-mc0`, 1-ply):
 
 | cubeful | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
 | ------- | ----------- | --------- | ----------- | --------- |
@@ -728,9 +731,9 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 | PureTD `cubeful_money_512_512_256_256` | 0.0043 (0.0073) | 0.0062 (0.0034) | 0.0056 (0.0047) | 0.0052 (0.0047) |
 | PureTD `small_models/cubeful_money_512_512_256` | 0.0046 (0.0074) | 0.0064 (0.0039) | 0.0060 (0.0049) | 0.0052 (0.0044) |
 | PureTD `cubeful_money_512_512_256` | 0.0049 (0.0083) | 0.0079 (0.0037) | 0.0070 (0.0099) | 0.0058 (0.0072) |
-| gnubg 0-ply | 0.0068 (0.0094) | 0.0088 (0.0051) | 0.0087 (0.0075) | 0.0077 (0.0084) |
-| gnubg 1-ply | 0.0043 (0.0071) | 0.0064 (0.0033) | 0.0059 (0.0057) | 0.0059 (0.0080) |
-| gnubg 2-ply | 0.0023 (0.0030) | 0.0048 (0.0020) | 0.0038 (0.0026) | 0.0035 (0.0023) |
+| gnubg 0-ply | 0.0065 (0.0052) | 0.0089 (0.0049) | 0.0085 (0.0066) | 0.0076 (0.0077) |
+| gnubg 1-ply | 0.0040 (0.0047) | 0.0062 (0.0028) | 0.0053 (0.0033) | 0.0056 (0.0050) |
+| gnubg 2-ply | 0.0023 (0.0030) | 0.0049 (0.0022) | 0.0038 (0.0026) | 0.0036 (0.0022) |
 
 | money | bench-mgadam | bench-money | bench-mc0 |
 | ----- | ------------ | ----------- | --------- |
@@ -741,9 +744,9 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 | PureTD `cubeful_money_512_512_256_256` | 0.0022 (0.0010) | 0.0076 (0.0037) | 0.0038 (0.0010) |
 | PureTD `small_models/cubeful_money_512_512_256` | 0.0029 (0.0010) | 0.0074 (0.0044) | 0.0046 (0.0010) |
 | PureTD `cubeful_money_512_512_256` | 0.0037 (0.0015) | 0.0081 (0.0040) | 0.0057 (0.0015) |
-| gnubg 0-ply | 0.0073 (0.0126) | 0.0110 (0.0049) | 0.0083 (0.0126) |
-| gnubg 1-ply | 0.0052 (0.0123) | 0.0086 (0.0049) | 0.0070 (0.0162) |
-| gnubg 2-ply | 0.0023 (0.0019) | 0.0067 (0.0033) | 0.0033 (0.0013) |
+| gnubg 0-ply | 0.0065 (0.0078) | 0.0111 (0.0034) | 0.0075 (0.0041) |
+| gnubg 1-ply | 0.0042 (0.0051) | 0.0084 (0.0032) | 0.0057 (0.0041) |
+| gnubg 2-ply | 0.0023 (0.0017) | 0.0067 (0.0033) | 0.0032 (0.0013) |
 
 | cubeless | bench-cl512 | bench-cl256 |
 | -------- | ----------- | ----------- |
@@ -755,9 +758,9 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 | PureTD `cubeless_money_512_512_256_256` | 0.0019 | 0.0029 |
 | PureTD `small_models/cubeless_prob5_512_512_256` | 0.0021 | 0.0029 |
 | PureTD `cubeless_money_512_512_256` | 0.0025 | 0.0033 |
-| gnubg 0-ply | 0.0040 | 0.0048 |
+| gnubg 0-ply | 0.0040 | 0.0050 |
 | gnubg 1-ply | 0.0026 | 0.0031 |
-| gnubg 2-ply | 0.0011 | 0.0017 |
+| gnubg 2-ply | 0.0011 | 0.0019 |
 
 | dmp | bench-dmp512 | bench-dmp256 |
 | --- | ------------ | ------------ |
@@ -766,8 +769,8 @@ choices are kept beside each benchmark as `gnubg-<ply>.txt`:
 | `gpurules/dmp-s1/run/27070609.net`, fern's best before that | 0.0021 | 0.0030 |
 | PureTD `dmp_512_512_256_256` | 0.0019 | 0.0031 |
 | PureTD `dmp_512_512_256` | 0.0028 | 0.0035 |
-| gnubg 0-ply | 0.0037 | 0.0043 |
-| gnubg 1-ply | 0.0020 | 0.0031 |
+| gnubg 0-ply | 0.0038 | 0.0042 |
+| gnubg 1-ply | 0.0021 | 0.0031 |
 | gnubg 2-ply | 0.0012 | 0.0020 |
 
 `small_models/` is PureTD's `best_models/experimental/small_models/`,
@@ -825,10 +828,10 @@ the moves where neither missed, the 5L less fern's best is -0.0013,
 
 Cubeful, played without the jacoby it was trained under, the 5L is
 level with fern's best and with PureTD's 4L on fern's four benchmarks,
-but for its doubles, about as bad as gnubg 0-ply's: 0.0049 to 0.0096 a
-double against fern's 0.0015 to 0.0037 and the 4L's 0.0034 to 0.0073
-(5L less 4L +0.0023 +/- 0.0014 `bench-gadam`, +0.0062 +/- 0.0032
-`bench-ref`, +0.0030 +/- 0.0016 `bench-cube0`). Its moves are ahead of
+but for its doubles, worse than gnubg 0-ply's on all but `bench-c3m`:
+0.0049 to 0.0096 a double against fern's 0.0015 to 0.0037 and the 4L's
+0.0034 to 0.0073 (5L less 4L +0.0023 +/- 0.0014 `bench-gadam`, +0.0062
++/- 0.0032 `bench-ref`, +0.0030 +/- 0.0016 `bench-cube0`). Its moves are ahead of
 fern's by 0.0002 to 0.0008 where neither missed. On `puretd-cubeful`,
 where the 4L sampled and rolled out, it is ahead of both, its doubles
 included.
@@ -972,7 +975,7 @@ few large misplays do not decide it:
 - It is a few large misplays. On `bench-money` the ten decisions worst
   for fern sum to all of the gap, and one (`4r4DwQDWzJghIA` 31, charged
   0.70 by the rollout, 0.62 when rolled out again with another seed,
-  0.044 by gnubg 2-ply) to a third of it. gnubg 2-ply sides with PureTD
+  0.044 by gnubg 1.07 2-ply) to a third of it. gnubg 2-ply sides with PureTD
   on 16 to 19 of the 20 worst for fern on every benchmark: they are real
   misplays, though the size of some is that benchmark's rollout net's.
 - It is in the values, evenly. Each candidate's 0-ply value against the
@@ -1032,10 +1035,10 @@ everywhere. Against fern's best 512,512 nets they are behind on cubeful
 but for `bench-c3m`, and on dmp; level on money; and on cubeless ahead
 on `bench-cl512` (-0.0005 +/- 0.0002) and level on `bench-cl256`.
 gnubg at 0-ply is behind fern's best 512,512 nets on every benchmark,
-by 0.0010 to 0.0033 by the losses alone, and its doubles are worse on
-every benchmark with a cube. gnubg at 1-ply is about level with them at
-0-ply, but behind on `bench-mgadam` and `bench-mc0`; at 2-ply it is
-ahead on every benchmark. The benchmarks are
+by 0.0010 to 0.0026 by the losses alone, and its doubles are worse on
+every benchmark with a cube but `bench-money`. gnubg at 1-ply is level
+with them at 0-ply within two errors (paired, -0.0007 to +0.0002); at
+2-ply it is ahead on every benchmark. The benchmarks are
 fern's own self-play rolled out by fern, so the comparison leans fern's
 way, which makes PureTD's lead the more telling.
 
@@ -1052,8 +1055,8 @@ paired move loss of PureTD's 4-layer net less fern's best is -0.0010 on
 -0.0003 `bench-dmp512` and -0.0000 `bench-dmp256` (each +/- 0.0001 to
 0.0006): PureTD's lead in checker play is the same or larger there, so
 the charge does not explain it. gnubg 0-ply less fern's best on the same
-footing is +0.0007 to +0.0023, behind on every benchmark; gnubg 1-ply
--0.0012 to -0.0001, a little ahead on most; and gnubg 2-ply -0.0033 to
+footing is +0.0007 to +0.0022, behind on every benchmark; gnubg 1-ply
+-0.0013 to -0.0000, a little ahead on most; and gnubg 2-ply -0.0033 to
 -0.0011, ahead on all. The other lean, that the candidates and the
 rollout are a fern net's, is not measured: that needs benchmarks of
 each engine's own.
@@ -1206,13 +1209,13 @@ of the frequencies played out. So the cubeless gap is in which plays the
 values pick, not in their level.
 
 At 0-ply, paired decision by decision on `bench-cube0`, gnubg less
-`cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0007 +/-
-0.0007 over all decisions: level on moves (-0.0000 +/- 0.0007), and
-ahead on doubles (-0.0031 +/- 0.0025) and takes (-0.0068 +/- 0.0048). On
+`cube0c/cube0-s1/run/9279906.net` (the benchmark's own) is -0.0009 +/-
+0.0007 over all decisions: level on moves (-0.0001 +/- 0.0007), and
+ahead on doubles (-0.0040 +/- 0.0022) and takes (-0.0078 +/- 0.0045). On
 `bench-ref` gnubg is ahead of `reference/cubeful256-5500000.net`, the
-benchmark's own, by -0.0031 +/- 0.0008, nearly all of it doubles. On
+benchmark's own, by -0.0030 +/- 0.0008, nearly all of it doubles. On
 the fernbm 1 `bench256` files, which `score` refuses but whose moves
-still stand, gnubg at 2-ply loses 0.0015 on cubeless and 0.0021 on dmp.
+still stand, gnubg at 2-ply loses 0.0015 on cubeless and 0.0022 on dmp.
 
 ## Other nets
 

@@ -980,18 +980,22 @@ performance ratings are scaled differently; this is plain equity.
 ### Scoring gnubg
 
 `tools/gnubg/` scores gnubg on a benchmark, as `score` scores a net, so
-that a net's loss has an outside engine's beside it. It needs docker and
-the `andrewbaine/gnubg` image, and python3 on the host; nothing in the
-build depends on it.
+that a net's loss has an outside engine's beside it. It needs gnubg
+1.08.003 and python3; nothing in the build depends on it.
 
-The image's gnubg is 1.07.001, and every `gnubg-<ply>.txt` to compare with
-must be of one version: 1.08 has other nets. On `bench-ref/cubeful.bm`
-(2005 records) 1.08.003 chooses otherwise on 59 at 0-ply, 47 at 1-ply and
-34 at 2-ply, with cube equities up to 0.068 apart, though its loss is the
-same within the error (0.0089 +/- 0.0007 against 0.0088 at 0-ply). Where
-there is no docker, as in the agents' sandbox, `-g gnubg` runs the local
-gnubg, 1.08.003 there, and prints its version. Do not put its scores in a
-table of 1.07's.
+The standard is gnubg 1.08.003, which the agents' sandbox and Ubuntu
+26.04's apt have: every `gnubg-<ply>.txt` and every gnubg score in
+`docs/results.md` is of that version, since another has other nets and
+makes other choices. 1.07.001, the standard until 2026-12-17, chooses
+otherwise on 1 to 5% of a benchmark's records. Its moves are as good, but
+its doubles at 0 and 1-ply are worse: on `bench-mc0/money.bm` at 1-ply it
+loses 0.0162 a double against 0.0041, and 0.0070 against 0.0057 over all
+decisions. `run.sh` runs the `gnubg` on the PATH and refuses one of
+another version. `-g <gnubg>` names another program and `-i <image>` a
+docker image with gnubg in `/usr/games`, such as the sandbox's own
+(`docker/agent/`); of these it only prints the version. The
+`andrewbaine/gnubg` image is 1.07.001: do not put its scores in a table
+of 1.08.003's.
 
     tools/gnubg/run.sh ../runs/bench-ref/cubeful.bm 0 /tmp/gnubg-0.txt
     tools/gnubg/score.py ../runs/bench-ref/cubeful.bm /tmp/gnubg-0.txt

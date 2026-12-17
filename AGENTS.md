@@ -458,8 +458,8 @@ up to date when you add, remove or rename one.
   are sides in a game, not a substitute for the 0-ply benchmark loss.
 - **Every new benchmark gets gnubg and PureTD scored on it**, in the same
   change that adds it to `docs/results.md`: gnubg at 0, 1 and 2-ply by
-  `tools/gnubg/run.sh` (its image's 1.07.001, so on a machine with
-  docker) and `score.py`, its choices kept beside the
+  `tools/gnubg/run.sh` (gnubg 1.08.003, the one standard version, which
+  the agents' sandbox has) and `score.py`, its choices kept beside the
   benchmark as `gnubg-<ply>.txt`, and every PureTD net of its rules by
   `score <bench> puretd:<export> <fern's best>`. Their rows go in
   `docs/results.md`'s "Against gnubg and PureTD" tables, with the paired
@@ -562,8 +562,7 @@ up to date when you add, remove or rename one.
   such as `match` against gnubg and PureTD agreeing with their own
   published figures.
 - The game at the prompt copies gnubg: its commands, its messages word for
-  word, and its board. Check new behaviour against gnubg itself, which runs
-  as `docker run -it andrewbaine/gnubg`; piping a script into
-  `docker run -i --rm andrewbaine/gnubg` works for most commands. That is
-  1.07.001; the agents' sandbox has no docker but has 1.08.003, as
-  `gnubg -t -q`.
+  word, and its board. Check new behaviour against gnubg itself,
+  1.08.003, which the agents' sandbox has as `gnubg -t -q`; piping a
+  script into it works for most commands. The `andrewbaine/gnubg` docker
+  image is the older 1.07.001.

@@ -39,8 +39,9 @@ RUN apt-get update && apt-get install -y \
 
 # gnubg, for `match` against it, tools/gnubg and checking the prompt against
 # the real thing. The last step checks its version, because that decides the
-# play: 1.08's nets are not 1.07's, with which gnubg's kept benchmark scores
-# were made (docs/rollouts.md, "Scoring gnubg"). A base image whose Ubuntu
+# play: gnubg's kept benchmark scores are all of this version, and another
+# has other nets (docs/rollouts.md, "Scoring gnubg"). To change it, rescore
+# them and change tools/gnubg/run.sh's too. A base image whose Ubuntu
 # has another version fails there rather than change it unseen. The package
 # puts gnubg in /usr/games, which is not on the PATH, so it is linked. Only
 # its recommended packages, themes and sounds for its window, are left out.

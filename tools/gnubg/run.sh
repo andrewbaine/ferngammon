@@ -5,15 +5,16 @@
 #   tools/gnubg/run.sh [-j shards] [-i image | -g gnubg] <bench> <plies> <out>
 #   tools/gnubg/run.sh ../runs/bench-ref/cubeful.bm 0 ../runs/bench-ref/gnubg-0.txt
 #
-# Shards default to the machine's processors. gnubg runs in a docker image,
-# andrewbaine/gnubg unless -i names another, or with -g as the program given,
-# for a machine without docker. The kept scores are the image's, gnubg
-# 1.07.001; 1.08 has other nets and makes other choices, so a local gnubg is
-# used only when asked for, and its version is told on stderr. A whole
-# benchmark takes about 15 s at 0-ply and 40 s at 2-ply on 14 shards of an
-# M-series Mac. A shard that fails stops it, with the shard's log on stderr.
+# Shards default to the machine's processors. The kept scores are all of
+# gnubg 1.08.003: another version has other nets and makes other choices. So
+# the gnubg on the PATH is run only if it is that version. -g names another
+# program, and -i a docker image with gnubg in /usr/games; these may be of
+# any version, which is told on stderr. A whole benchmark takes about 3 s at
+# 0 and 1-ply and 30 to 80 s at 2-ply on 16 shards of an x86 sandbox. A
+# shard that fails stops it, with the shard's log on stderr.
 set -eu
 
+standard=1.08.003
 shards=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 image=
 gnubg=
@@ -32,15 +33,25 @@ if [ $# -ne 3 ] || { [ -n "$image" ] && [ -n "$gnubg" ]; }; then
 fi
 bench=$1 plies=$2 out=$3
 [ -f "$bench" ] || { echo "run.sh: no benchmark $bench" >&2; exit 1; }
-if [ -n "$gnubg" ]; then
-    command -v "$gnubg" > /dev/null ||
-        { echo "run.sh: no program $gnubg" >&2; exit 1; }
-    echo "run.sh: $("$gnubg" --version < /dev/null | head -n 1)" >&2
-elif ! command -v docker > /dev/null; then
-    echo "run.sh: no docker; -g gnubg runs a local gnubg, whose choices" \
-        "compare only with those of its own version" >&2
-    exit 1
+if [ -n "$image" ]; then
+    command -v docker > /dev/null || { echo "run.sh: no docker" >&2; exit 1; }
+    version=$(docker run --rm --entrypoint /usr/games/gnubg "$image" \
+        --version < /dev/null | head -n 1)
+else
+    command -v "${gnubg:-gnubg}" > /dev/null ||
+        { echo "run.sh: no program ${gnubg:-gnubg}" >&2; exit 1; }
+    version=$("${gnubg:-gnubg}" --version < /dev/null | head -n 1)
 fi
+echo "run.sh: $version" >&2
+case "$version " in
+*" $standard "*) ;;
+*)
+    echo "run.sh: the kept scores are gnubg $standard's, and this one's" \
+        "compare only with its own version's" >&2
+    [ -n "$image$gnubg" ] || exit 1
+    ;;
+esac
+gnubg=${gnubg:-gnubg}
 
 here=$(cd "$(dirname "$0")" && pwd)
 benchdir=$(cd "$(dirname "$bench")" && pwd)
@@ -49,7 +60,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # One shard, in the image or by the local program.
 choose() {
-    if [ -n "$gnubg" ]; then
+    if [ -z "$image" ]; then
         BENCH="$benchdir/$(basename "$bench")" OUT="$tmp/$1.txt" \
             PLIES="$plies" SHARD=$1 NSHARDS="$shards" \
             "$gnubg" -t -q -r -p "$here/choose.py" < /dev/null
@@ -58,7 +69,7 @@ choose() {
             -v "$benchdir:/bench:ro" -v "$here:/tools:ro" -v "$tmp:/out" \
             -e BENCH="/bench/$(basename "$bench")" -e OUT="/out/$1.txt" \
             -e PLIES="$plies" -e SHARD="$1" -e NSHARDS="$shards" \
-            --entrypoint /usr/games/gnubg "${image:-andrewbaine/gnubg}" \
+            --entrypoint /usr/games/gnubg "$image" \
             -t -q -r -p /tools/choose.py
     fi
 }
