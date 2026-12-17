@@ -1071,7 +1071,14 @@ and not in place of them. deep256's money, cubeless and dmp nets (fern
 luck-adjusted over 10,000 with PureTD's 4-layer net of the rules as the
 reference (`set match reference`; `prob5` for cubeless), the scale of
 PureTD's published figures. The 512,512 bests before them are
-adjusted so too, for the contrast:
+adjusted so too, for the contrast. gnubg is 1.08.003 in every match
+of this section, so its rows compare with one another. The logs before
+deep4's do not name it, but every raw 40,000-game row against gnubg
+0-ply, here and below, replayed at 1.08.003 on 2026-12-17, gave the
+same points and error to the last digit, as did deep256's adjusted
+money row (`../runs/gnubg-108-matches/`, fern 1bb9764). 1.07.001, which
+chooses otherwise on 94 of `bench-mgadam`'s 2,010 records at 0-ply,
+would not have:
 
 | rules | fern's net | opponent | raw | adjusted |
 | ----- | ---------- | -------- | --- | -------- |
@@ -1135,8 +1142,7 @@ reference, over 200,000 games. Here the 5-layer nets beat gnubg by
 
 The bests since, deep4's (2026-12-16, fern e2543e8,
 `../runs/deep4-stage1/match.sh`), under the same settings and reference;
-raw and adjusted are of the same games, and gnubg is 1.08.003 here, 1.07
-above:
+raw and adjusted are of the same games:
 
 | rules | fern's net | opponent | games | raw | adjusted |
 | ----- | ---------- | -------- | ----- | --- | -------- |
