@@ -1452,23 +1452,31 @@ static inline int spin_wait(int spins) {
     return spins;
 }
 
-typedef struct {
-    NetPool *pool;
-    int index;
-    pthread_t thread;
-} Worker;
+/* Does one part of a job, of p->parts. */
+typedef void PoolFn(NetPool *p, int part);
 
-/* What every thread of the pool does with its index, of threads. */
-typedef void PoolFn(NetPool *p, int index);
+/* A job is cut into parts, and the threads claim them one at a time until
+ * none is left. The caller waits for the parts, never for the threads: one
+ * that shares its core with a hyperthread takes fewer parts, and one the
+ * system is not running takes none, where a fixed share each would have the
+ * whole ply wait for the slowest.
+ *
+ * The ticket is the job's parts and the next one unclaimed, in one word, so
+ * that a thread that comes late can claim a part of the new job but never
+ * one of the old. Claiming adds 1, and each thread may add 1 too many, for
+ * which the low half has room. */
+enum { TICKET_PARTS = 16, TICKET_NEXT = (1 << TICKET_PARTS) - 1 };
+#define TICKET_STOP (1u << 31)
 
 struct NetPool {
     const Net *net;
     int threads;
-    Worker *workers;
+    pthread_t *workers; /* threads - 1 of them; the caller is the other */
 
-    /* The job, written before generation is stepped: fn, and the batch
-     * or rows it works on. */
+    /* The job, written before the ticket: fn, its parts, and the batch or
+     * rows it works on. Only a thread with a part of it may read it. */
     PoolFn *fn;
+    int parts;
     const GameState *states;
     float *values;
     int nstates;
@@ -1477,19 +1485,27 @@ struct NetPool {
     const RowsJob *rows;
     NetPoolFn *user_fn; /* net_pool_run's */
     void *user_ctx;
-    bool stop;
 
-    alignas(64) atomic_uint generation;
-    alignas(64) atomic_int running;
+    alignas(64) atomic_uint ticket;
+    alignas(64) atomic_int left; /* parts not finished */
 };
 
 /* What a root's forward pass costs, in positions of a batch: one at a time
- * is several times slower. Slice 0, which makes it, takes that many fewer. */
+ * is several times slower. Part 0, which makes it, takes that many fewer. */
 enum { ROOT_COST = 4 };
+
+/* Parts a thread, and the fewest positions worth one: more parts share the
+ * work more evenly, and cost more claims and smaller batches. */
+#ifndef PARTS_PER_THREAD
+#define PARTS_PER_THREAD 2
+#endif
+#ifndef PART_MIN
+#define PART_MIN 12
+#endif
 
 static int slice_start(const NetPool *p, int index) {
     int extra = p->root != NULL ? ROOT_COST : 0;
-    int at = (int)((int64_t)(p->nstates + extra) * index / p->threads) - extra;
+    int at = (int)((int64_t)(p->nstates + extra) * index / p->parts) - extra;
     return at < 0 ? 0 : at;
 }
 
@@ -1502,35 +1518,50 @@ static void eval_slice(NetPool *p, int index) {
     net_values(p->net, p->states + from, to - from, p->values + from);
 }
 
-/* A thread's rows, in whole cache lines of din so that no two threads
- * write the same one. */
+/* A part's rows, in whole cache lines of din so that no two threads write
+ * the same one. */
 static void rows_slice(NetPool *p, int index) {
     enum { STEP = 64 / sizeof(float) };
     int units = (p->rows->nin + STEP - 1) / STEP;
-    int from = (int)((int64_t)units * index / p->threads) * STEP;
-    int to = (int)((int64_t)units * (index + 1) / p->threads) * STEP;
+    int from = (int)((int64_t)units * index / p->parts) * STEP;
+    int to = (int)((int64_t)units * (index + 1) / p->parts) * STEP;
     if (to > p->rows->nin)
         to = p->rows->nin;
     if (from < to)
         update_rows(p->rows, from, to);
 }
 
+static bool ticket_open(unsigned ticket) {
+    return (ticket & TICKET_NEXT) < ticket >> TICKET_PARTS;
+}
+
+/* Claims parts and does them until there are none to claim. */
+static void do_parts(NetPool *p) {
+    while (ticket_open(
+        atomic_load_explicit(&p->ticket, memory_order_relaxed))) {
+        unsigned got =
+            atomic_fetch_add_explicit(&p->ticket, 1, memory_order_acquire);
+        if (!ticket_open(got) || got & TICKET_STOP)
+            return;
+        p->fn(p, (int)(got & TICKET_NEXT));
+        atomic_fetch_sub_explicit(&p->left, 1, memory_order_release);
+    }
+}
+
 static void *worker_main(void *arg) {
-    Worker *w = arg;
-    NetPool *p = w->pool;
-    unsigned seen = 0;
+    NetPool *p = arg;
 
-    for (;;) {
-        int spins = 0;
-        while (atomic_load_explicit(&p->generation, memory_order_acquire) ==
-               seen)
-            spins = spin_wait(spins);
-        seen++;
-
-        if (p->stop)
+    for (int spins = 0;;) {
+        unsigned ticket =
+            atomic_load_explicit(&p->ticket, memory_order_relaxed);
+        if (ticket & TICKET_STOP)
             return NULL;
-        p->fn(p, w->index);
-        atomic_fetch_sub_explicit(&p->running, 1, memory_order_release);
+        if (ticket_open(ticket)) {
+            do_parts(p);
+            spins = 0;
+        } else {
+            spins = spin_wait(spins);
+        }
     }
 }
 
@@ -1545,15 +1576,11 @@ NetPool *net_pool_new(const Net *n, int threads) {
         log_line(stderr, "out of memory");
         abort();
     }
-    atomic_init(&p->generation, 0);
-    atomic_init(&p->running, 0);
+    atomic_init(&p->ticket, 0);
+    atomic_init(&p->left, 0);
 
-    /* Slice 0 belongs to the caller. */
-    for (int i = 1; i < threads; i++) {
-        p->workers[i].pool = p;
-        p->workers[i].index = i;
-        if (pthread_create(&p->workers[i].thread, NULL, worker_main,
-                           &p->workers[i]) != 0) {
+    for (int i = 0; i < threads - 1; i++) {
+        if (pthread_create(&p->workers[i], NULL, worker_main, p) != 0) {
             log_line(stderr, "cannot start thread");
             abort();
         }
@@ -1562,25 +1589,39 @@ NetPool *net_pool_new(const Net *n, int threads) {
 }
 
 void net_pool_free(NetPool *p) {
-    p->stop = true;
-    atomic_fetch_add_explicit(&p->generation, 1, memory_order_release);
-    for (int i = 1; i < p->threads; i++)
-        pthread_join(p->workers[i].thread, NULL);
+    atomic_store_explicit(&p->ticket, TICKET_STOP, memory_order_release);
+    for (int i = 0; i < p->threads - 1; i++)
+        pthread_join(p->workers[i], NULL);
     free(p->workers);
     free(p);
 }
 
-/* Runs fn on every thread, the caller's being slice 0, and returns when
- * all are done. */
-static void pool_run(NetPool *p, PoolFn *fn) {
+/* Runs fn on each of parts parts and returns when all are done. The caller
+ * does part 0, then claims others as the workers do. */
+static void pool_run(NetPool *p, PoolFn *fn, int parts) {
     p->fn = fn;
-    atomic_store_explicit(&p->running, p->threads - 1, memory_order_relaxed);
-    atomic_fetch_add_explicit(&p->generation, 1, memory_order_release);
+    p->parts = parts;
+    if (p->threads == 1 || parts == 1) {
+        for (int i = 0; i < parts; i++)
+            fn(p, i);
+        return;
+    }
+    atomic_store_explicit(&p->left, parts - 1, memory_order_relaxed);
+    atomic_store_explicit(&p->ticket, (unsigned)parts << TICKET_PARTS | 1,
+                          memory_order_release);
 
     fn(p, 0);
+    do_parts(p);
     int spins = 0;
-    while (atomic_load_explicit(&p->running, memory_order_acquire) > 0)
+    while (atomic_load_explicit(&p->left, memory_order_acquire) > 0)
         spins = spin_wait(spins);
+}
+
+/* How many parts to cut n positions into. */
+static int eval_parts(const NetPool *p, int n) {
+    int most = p->threads == 1 ? 1 : p->threads * PARTS_PER_THREAD;
+    int parts = n / PART_MIN;
+    return parts < 1 ? 1 : parts > most ? most : parts;
 }
 
 void net_pool_eval(NetPool *p, const GameState *states, int n, float *values) {
@@ -1588,7 +1629,7 @@ void net_pool_eval(NetPool *p, const GameState *states, int n, float *values) {
     p->values = values;
     p->nstates = n;
     p->root = NULL;
-    pool_run(p, eval_slice);
+    pool_run(p, eval_slice, eval_parts(p, n));
 }
 
 /* net_pool_eval, with root's forward pass made into f at the same time. */
@@ -1600,17 +1641,17 @@ static void pool_eval_root(NetPool *p, const GameState *states, int n,
     p->nstates = n;
     p->root = root;
     p->fwd = f;
-    pool_run(p, eval_slice);
+    pool_run(p, eval_slice, eval_parts(p, n));
 }
 
 static void user_slice(NetPool *p, int index) {
-    p->user_fn(p->user_ctx, index, p->threads);
+    p->user_fn(p->user_ctx, index, p->parts);
 }
 
 void net_pool_run(NetPool *p, NetPoolFn *fn, void *ctx) {
     p->user_fn = fn;
     p->user_ctx = ctx;
-    pool_run(p, user_slice);
+    pool_run(p, user_slice, p->threads);
 }
 
 int net_pool_threads(const NetPool *p) {
@@ -1623,7 +1664,7 @@ static void pool_update_rows(NetPool *p, const RowsJob *job) {
         return;
     }
     p->rows = job;
-    pool_run(p, rows_slice);
+    pool_run(p, rows_slice, p->threads);
 }
 
 /* ---- decisions ---- */

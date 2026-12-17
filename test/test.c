@@ -1589,6 +1589,62 @@ static void test_net_threads(void) {
     test_net_threads_with(CUBEFUL, &big, &adam, 150);
 }
 
+enum { POOL_THREADS = 40 };
+
+typedef struct {
+    int job;
+    int did[POOL_THREADS]; /* the last job to run each index */
+    int runs[POOL_THREADS];
+} PoolCount;
+
+static void pool_count(void *ctx, int index, int threads) {
+    PoolCount *c = ctx;
+    (void)threads;
+    c->did[index] = c->job;
+    c->runs[index]++;
+}
+
+/* Jobs one straight after another, on more threads than most machines have
+ * cores, so that threads come late to a job or not at all: each index is
+ * run once a job, and a batch of any size has net_values' values. */
+static void test_net_pool(void) {
+    enum { MOST = 700 };
+    static GameState states[MOST];
+    static float want[MOST], got[MOST];
+    NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
+    Net *n = net_new(6, CUBELESS, &shape);
+    Rng r = rng_seed(12);
+    for (int i = 0; i < MOST; i++) {
+        GameState s = state_start(P1);
+        for (int k = 0; k < 12; k++)
+            s.checkers[1 + rng_below(&r, 24)] = (int8_t)rng_below(&r, 3);
+        states[i] = s;
+    }
+    net_values(n, states, MOST, want);
+    for (int k = 0; k < 3; k++) {
+        int threads = (int[]){1, 3, POOL_THREADS}[k];
+        NetPool *p = net_pool_new(n, threads);
+        PoolCount c = {0};
+        bool same = true, once = true;
+        for (c.job = 1; c.job <= 2000; c.job++) {
+            net_pool_run(p, pool_count, &c);
+            for (int i = 0; i < threads; i++)
+                once &= c.did[i] == c.job && c.runs[i] == c.job;
+            int count = (int)rng_below(&r, c.job % 20 == 0 ? MOST + 1 : 60);
+            int from = (int)rng_below(&r, (uint32_t)(MOST - count) + 1);
+            memset(got, 0, sizeof got);
+            net_pool_eval(p, states + from, count, got);
+            same &= memcmp(got, want + from,
+                           (size_t)count * sizeof *got) == 0;
+            same &= count == MOST || got[count] == 0;
+        }
+        CHECK(once);
+        CHECK(same);
+        net_pool_free(p);
+    }
+    net_free(n);
+}
+
 /* Stops a lockstep at a game, as a checkpoint does: the trainer's batch
  * stepped, the net and the state saved, and the run then going on. */
 typedef struct {
@@ -5910,6 +5966,7 @@ int main(void) {
     test_backup_cube_0ply();
     test_clamp_target();
     test_net_backup();
+    test_net_pool();
     test_net_threads();
     test_schedule();
     test_lockstep();

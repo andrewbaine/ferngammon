@@ -333,9 +333,11 @@ void net_pool_free(NetPool *p);
  * change during the call, and the result does not depend on the thread count. */
 void net_pool_eval(NetPool *p, const GameState *states, int n, float *values);
 
-/* Runs fn(ctx, index, threads) on every thread of the pool, index 0 the
- * caller's, and returns when all are done. What fn writes is visible to the
- * caller afterwards. The weights must not change during the call. */
+/* Runs fn(ctx, index, threads) once for each index below threads and returns
+ * when all are done. Index 0 is the caller's. The others go to whichever
+ * threads are free, so one thread may do several, one after another, and fn
+ * may keep scratch by index but not by thread. What fn writes is visible to
+ * the caller afterwards. The weights must not change during the call. */
 typedef void NetPoolFn(void *ctx, int index, int threads);
 void net_pool_run(NetPool *p, NetPoolFn *fn, void *ctx);
 int net_pool_threads(const NetPool *p);
