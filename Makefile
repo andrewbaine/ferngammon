@@ -181,6 +181,7 @@ test: build/test build/test-successors build/fern build/test-session
 	sh test/launch.sh
 	sh test/rollout-launch.sh
 	sh test/sky-api.sh
+	sh test/analysis.sh
 
 asan: build/test-asan build/fern-asan
 	./build/test-asan

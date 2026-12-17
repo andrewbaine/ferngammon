@@ -552,6 +552,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/gnubg-ports.c` | What it preloads, to make both faults certain           |
 | `test/rollout-launch.sh` | `rollout-launch.sh` and `sample-launch.sh`: inputs put in the bucket by the job, a sample taken from a finished run, other inputs and mixed builds refused |
 | `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
+| `test/analysis.sh` | `score-hours.sh`, `contrast.sh`, `compare.sh` and `chart.sh` on a made-up experiment, with stand-ins for the bucket, gnuplot and fern |
 | `test/launch.sh`   | `launch.sh` names the runs sky failed to launch, and fails; refuses unknown names |
 | `test/names.sh`    | Run names and `launch.sh`'s checks against `jobs/runs.tsv` |
 | `test/fingerprint.sh` | Dirty source or new flags change a build's identity |
@@ -1280,9 +1281,9 @@ counts, and its sparse form against its dense one on random boards.
 and the scripts in `test/`: `smoke.sh`, `gnubg-ports.sh` (skipped, with a
 line saying so, off Linux or without gnubg), `signals.sh`,
 `pbt-signals.sh`, `fingerprint.sh`, `names.sh`, `launch.sh`,
-`rollout-launch.sh` and `sky-api.sh`. It takes about two and a half
-minutes on an idle 8-core laptop (i9-9880H), most of it in `build/test`
-and `smoke.sh`, and much longer on a loaded machine. `make asan` takes
+`rollout-launch.sh`, `sky-api.sh` and `analysis.sh`. It takes about two
+and a half minutes on an idle 8-core laptop (i9-9880H), most of it in
+`build/test` and `smoke.sh`, and much longer on a loaded machine. `make asan` takes
 about 15 minutes and `make tsan` about 37.
 
 The Mac builds with clang, and some faults and warnings show only under

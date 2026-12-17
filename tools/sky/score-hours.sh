@@ -124,10 +124,14 @@ newest_at() {
     awk -F '\t' -v t="$2" 'NR > 1 && $1 + 0 <= t + 0 { print $2 }' \
         "$local/$1/timeline.tsv" | tail -n "$3" | sort -rn
 }
-# The loss of a net on the whole benchmark at score ply 0.
+# The loss of a net on the whole benchmark at score ply 0. Called in an
+# assignment, a net with no score stops the script rather than print a
+# blank.
 loss() {
-    printf 'load weights %s\nscore %s\n' "$1" "$bench" | "$FERN" 2>&1 |
-        sed -n 's/.*ply 0: all .* loss \([0-9.]*\) .*/\1/p' | head -n 1
+    l=$(printf 'load weights %s\nscore %s\n' "$1" "$bench" | "$FERN" 2>&1 |
+        sed -n 's/.*ply 0: all .* loss \([0-9.]*\) .*/\1/p' | head -n 1)
+    [ -n "$l" ] || { echo "$1: no score on $bench" >&2; return 1; }
+    echo "$l"
 }
 
 echo "== runs"
@@ -155,7 +159,8 @@ for h in $marks; do
             printf ' %9s' -
             continue
         fi
-        printf ' %9s' "$(loss "$local/$r/run/$g.net")"
+        l=$(loss "$local/$r/run/$g.net")
+        printf ' %9s' "$l"
     done
     echo
 done
@@ -192,7 +197,7 @@ for a in $arms; do
             [ -n "$gb" ] || break
             shift
             line=$(printf 'score %s %s %s\n' "$bench" "$local/$r/run/$ga.net" \
-                "$local/$control-s$k_seed/run/$gb.net" | "$FERN" 2>&1 | grep 'ply 0: all')
+                "$local/$control-s$k_seed/run/$gb.net" | "$FERN" 2>&1 | grep 'ply 0: all' || :)
             d=$(echo "$line" | sed -n 's/.*a-b \([-+0-9.]*\) +\/- \([0-9.]*\).*/\1 \2/p')
             [ -n "$out" ] || out="$ga $gb $(echo "$line" | sed -n 's/.* a \([0-9.]*\)  b \([0-9.]*\) .*/\1 \2/p') $d"
             [ -n "$d" ] || { echo "$r: no paired score of $ga.net against $gb.net" >&2; exit 1; }

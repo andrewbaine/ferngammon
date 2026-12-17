@@ -53,11 +53,13 @@ for r in $(cd "$local" && ls -d *-s* 2> /dev/null); do
         --only-show-errors 2> /dev/null || :
 done
 
-# The value for an arm in an "arm:value ..." list.
+# The value for an arm in an "arm:value ..." list, or nothing: called in
+# an assignment, an arm the list leaves out must not stop the script.
 by_arm() {
     for x in $1; do
         [ "${x%%:*}" = "$2" ] && { echo "${x#*:}" | tr '=' ' '; return; }
     done
+    return 0
 }
 # The arm of a run: by the id in its name, else its name less seed and shape.
 arm_of() {

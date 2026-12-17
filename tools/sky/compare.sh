@@ -133,13 +133,16 @@ at() {
 }
 
 # ppg and se of a against b over the match, on the dice of seed $3, or of
-# SEED when not given.
+# SEED when not given. Called in an assignment, a match fern cannot play
+# stops the script.
 play() {
-    { [ -z "$db" ] || echo "load bearoff $db"
+    m=$({ [ -z "$db" ] || echo "load bearoff $db"
       [ -z "$alone" ] || echo "set bearoff requirement off"
       printf 'set seed %s\nset threads %s\nmatch %s %s %s\n' \
         "${3:-$SEED}" "$threads" "$1" "$2" "$games"; } | "$FERN" |
-        sed -n 's/.* ppg \([-+0-9.]*\)  se \([0-9.]*\) .*/\1 \2/p'
+        sed -n 's/.* ppg \([-+0-9.]*\)  se \([0-9.]*\) .*/\1 \2/p' | tail -n 1)
+    [ -n "$m" ] || { echo "$1: no match against $2" >&2; return 1; }
+    echo "$m"
 }
 
 echo "== runs"
@@ -177,7 +180,8 @@ for h in $marks; do
             printf ' %10s' -
             continue
         fi
-        set -- $(play "$local/$r/run/$1.net" "$ref")
+        m=$(play "$local/$r/run/$1.net" "$ref")
+        set -- $m
         printf ' %+10.4f' "$1"
     done
     echo
@@ -195,8 +199,9 @@ for k in $seeds; do
     gb=$1
     # Each seed's match on dice of its own, so the differences are
     # independent and their spread measures all their noise.
-    set -- $(play "$local/$a-s$k/run/$ga.net" "$local/$b-s$k/run/$gb.net" \
+    m=$(play "$local/$a-s$k/run/$ga.net" "$local/$b-s$k/run/$gb.net" \
         $((SEED + 1000 * k)))
+    set -- $m
     printf 'seed %s: %s at %s games vs %s at %s games: %+.4f se %.4f\n' \
         "$k" "$a" "$ga" "$b" "$gb" "$1" "$2"
     results="$results $1 $2"
