@@ -984,6 +984,15 @@ that a net's loss has an outside engine's beside it. It needs docker and
 the `andrewbaine/gnubg` image, and python3 on the host; nothing in the
 build depends on it.
 
+The image's gnubg is 1.07.001, and every `gnubg-<ply>.txt` to compare with
+must be of one version: 1.08 has other nets. On `bench-ref/cubeful.bm`
+(2005 records) 1.08.003 chooses otherwise on 59 at 0-ply, 47 at 1-ply and
+34 at 2-ply, with cube equities up to 0.068 apart, though its loss is the
+same within the error (0.0089 +/- 0.0007 against 0.0088 at 0-ply). Where
+there is no docker, as in the agents' sandbox, `-g gnubg` runs the local
+gnubg, 1.08.003 there, and prints its version. Do not put its scores in a
+table of 1.07's.
+
     tools/gnubg/run.sh ../runs/bench-ref/cubeful.bm 0 /tmp/gnubg-0.txt
     tools/gnubg/score.py ../runs/bench-ref/cubeful.bm /tmp/gnubg-0.txt
 
