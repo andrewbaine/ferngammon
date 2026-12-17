@@ -406,11 +406,12 @@ ids.
     make clean
 
 `make test` runs `build/test`, the speedy goldens, and `test/smoke.sh`,
-`signals.sh`, `pbt-signals.sh`, `fingerprint.sh`, `names.sh`, `launch.sh`,
-`rollout-launch.sh` and `sky-api.sh`. It takes about 2.5 min on an idle
-i9-9880H laptop, most of it in `build/test` and `test/smoke.sh`, and
-several times that on a loaded machine. `make asan` takes about 15 min
-and `make tsan` about 37 min: give the shell timeouts to match.
+`gnubg-ports.sh`, `signals.sh`, `pbt-signals.sh`, `fingerprint.sh`,
+`names.sh`, `launch.sh`, `rollout-launch.sh` and `sky-api.sh`. It takes
+about 2.5 min on an idle i9-9880H laptop, most of it in `build/test` and
+`test/smoke.sh`, and several times that on a loaded machine. `make asan`
+takes about 15 min and `make tsan` about 37 min: give the shell timeouts
+to match.
 README.md ("Building") explains the build: objects, flags, ccache.
 
 - **Docs-only changes run no tests**, neither before a commit nor when

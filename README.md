@@ -531,6 +531,8 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)         |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
+| `test/gnubg-ports.sh` | Two ferns' gnubgs never share a port, nor does fern talk to itself; Linux with gnubg only |
+| `test/gnubg-ports.c` | What it preloads, to make both faults certain           |
 | `test/rollout-launch.sh` | `rollout-launch.sh`'s refusal of a mixed build |
 | `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
 | `test/launch.sh`   | `launch.sh` names the runs sky failed to launch, and fails; refuses unknown names |
@@ -1253,12 +1255,13 @@ The tesauro encoding is checked by hand on the points, bars and borne-off
 counts, and its sparse form against its dense one on random boards.
 
 `make test` runs `build/test`, the speedy goldens (`build/test-successors`)
-and the scripts in `test/`: `smoke.sh`, `signals.sh`, `pbt-signals.sh`,
-`fingerprint.sh`, `names.sh`, `launch.sh`, `rollout-launch.sh` and
-`sky-api.sh`. It takes about two and a half minutes on an idle 8-core
-laptop (i9-9880H), most of it in `build/test` and `smoke.sh`, and much
-longer on a loaded machine. `make asan` takes about 15 minutes and
-`make tsan` about 37.
+and the scripts in `test/`: `smoke.sh`, `gnubg-ports.sh` (skipped, with a
+line saying so, off Linux or without gnubg), `signals.sh`,
+`pbt-signals.sh`, `fingerprint.sh`, `names.sh`, `launch.sh`,
+`rollout-launch.sh` and `sky-api.sh`. It takes about two and a half
+minutes on an idle 8-core laptop (i9-9880H), most of it in `build/test`
+and `smoke.sh`, and much longer on a loaded machine. `make asan` takes
+about 15 minutes and `make tsan` about 37.
 
 The Mac builds with clang, and some faults and warnings show only under
 gcc on Linux. gcc 13 warns of a `snprintf` that may truncate where clang

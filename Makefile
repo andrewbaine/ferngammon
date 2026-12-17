@@ -173,6 +173,7 @@ test: build/test build/test-successors build/fern build/test-session
 	./build/test
 	gzip -dc $(GOLDEN) | ./build/test-successors
 	sh test/smoke.sh
+	CC="$(CC)" sh test/gnubg-ports.sh
 	sh test/signals.sh
 	sh test/pbt-signals.sh
 	sh test/fingerprint.sh
