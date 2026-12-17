@@ -217,6 +217,51 @@ grep -q "^It needs a net to judge by (see \`load weights').$" "$dir/tutor1"
 grep -q "^The tutor tells of every choice of yours that loses 0.001 or more.$" "$dir/tutor1"
 [ "$(grep -c "^Tutor" "$dir/tutor1")" -eq 1 ]
 grep -q "^Tutor\( ([a-z]*)\)\?: 8/4 8/7 loses 0\.[0-9][0-9][0-9]; the best play was 6/2 24/23\.$" "$dir/tutor1"
+# The quiz after a game (docs/quiz.md): the same play, then the roll that
+# wins, and the offer. A miss, an illegal play, which is not a try, and what
+# has no place in the quiz; leaving it and starting again; the pass.
+w='set turn 1\nset board GAAAMAAAAAAAAA\nset dice 6 5\nmove\n'
+g="load weights $dir/tes2/latest.net\nset seed 4\nset player 1 name you\n"
+printf "${g}quiz\ngive up\nend quiz\nset quiz 0.001\nquiz\nnew game\nquiz\n${s}8/4 8/7\n${w}roll\nquiz\n8/4 8/7\n24/1\nroll\ntake\nhint\nset dice 1 2\nset board x\nresign\nend game\ngive in\nshow dice\nend quiz\nshow turn\nquiz\n6/2 24/23\nroll\nquiz\n8/4 8/7\n6/2 24/23\nquiz\ngive up\nquiz\nset quiz blunder\nnew game\nquiz\n" |
+    $fern > "$dir/quiz1"
+grep -q "^The quiz is off (see \`set quiz').$" "$dir/quiz1"
+[ "$(grep -c "^You are not in the quiz.$" "$dir/quiz1")" -eq 2 ]
+grep -q "^There is no game to go over.$" "$dir/quiz1"
+[ "$(grep -c "^The quiz comes after the game.$" "$dir/quiz1")" -eq 2 ]
+grep -q "^You made 1 error of 0.001 or more, losing 0\.[0-9]*\. Type \`quiz' to go over it, or \`new game' to play on.$" "$dir/quiz1"
+[ "$(grep -c "^No game in progress (type \`new game' to start one).$" "$dir/quiz1")" -eq 2 ]
+[ "$(grep -c "^Error 1 of 1: you moved 8/4 8/7, which loses 0\.[0-9]*\.$" "$dir/quiz1")" -eq 5 ]
+[ "$(grep -c "^8/4 8/7 loses 0\.[0-9]*\. Try again, or \`give up'.$" "$dir/quiz1")" -eq 2 ]
+grep -q "^Illegal or unparsable move.$" "$dir/quiz1"
+[ "$(grep -c "^The question is which play to make.$" "$dir/quiz1")" -eq 2 ]
+grep -q "^\`hint' would give the answer away; \`give up' shows it.$" "$dir/quiz1"
+[ "$(grep -c "^You are in the quiz: answer, \`give up' or \`end quiz'.$" "$dir/quiz1")" -eq 4 ]
+grep -q "^usage: give up$" "$dir/quiz1"
+grep -q "^you has rolled 4 and 1.$" "$dir/quiz1"
+[ "$(grep -c "^You have left the quiz.$" "$dir/quiz1")" -eq 2 ]
+grep -q "^No game is being played.$" "$dir/quiz1"
+[ "$(grep -c "^Passed. In the game: 8/4 8/7, loses 0\.[0-9]*\.$" "$dir/quiz1")" -eq 2 ]
+[ "$(grep -c "^        Now:         6/2 24/23, the best.$" "$dir/quiz1")" -eq 2 ]
+grep -q "^The quiz is over: 1 of 1 passed, 1 at the first try.$" "$dir/quiz1"
+grep -q "^The quiz is over: 1 of 1 passed, 0 at the first try.$" "$dir/quiz1"
+grep -q "^In the game: 8/4 8/7, loses 0\.[0-9]*\.$" "$dir/quiz1"
+grep -q "^Best:        6/2 24/23.$" "$dir/quiz1"
+grep -q "^The quiz is over: 0 of 1 passed, 0 at the first try.$" "$dir/quiz1"
+# A script sees no offer, and its next game starts at once; nor does a game
+# with no error wait. A quiz without a net says what it lacks.
+printf "${g}new game\n${s}8/4 8/7\n${w}" | $fern > "$dir/quiz2"
+not grep -q "quiz" "$dir/quiz2"
+[ "$(grep -c "^[a-z]* rolls [1-6], [a-z]* rolls [1-6].$" "$dir/quiz2")" -ge 2 ]
+printf "${g}set quiz 0.001\nnew game\n${s}6/2 24/23\n${w}" | $fern > "$dir/quiz3"
+not grep -q "Type \`quiz'" "$dir/quiz3"
+[ "$(grep -c "^[a-z]* rolls [1-6], [a-z]* rolls [1-6].$" "$dir/quiz3")" -ge 2 ]
+printf "set quiz doubtful\nshow quiz\nnew game\n${w}quiz\nset quiz ply 1\nset quiz off\nset quiz x\nset quiz 0\nset quiz 4\nset quiz 1 2\nset quiz\nset quiz ply\nset quiz ply 5\nset quiz ply 01\nset quiz ply x\n" | $fern > "$dir/quiz4"
+grep -q "^The quiz after a game goes over every choice of yours that loses 0.020 or more (doubtful), judged at 0-ply.$" "$dir/quiz4"
+[ "$(grep -c "^The quiz needs a net to judge by (see \`load weights').$" "$dir/quiz4")" -ge 2 ]
+grep -q "^The quiz after a game .*, judged at 1-ply.$" "$dir/quiz4"
+grep -q "^The quiz is off. It judges at 1-ply.$" "$dir/quiz4"
+[ "$(grep -c "^usage: set quiz off|blunder|bad|doubtful|<loss>, a loss from 0.001 to 3, or set quiz ply <n>$" "$dir/quiz4")" -eq 5 ]
+[ "$(grep -c "^usage: set quiz ply <n>, 0 to 4$" "$dir/quiz4")" -eq 4 ]
 grep -q "loaded .*: cubeless, net 32 relu tesauro, 2 games" "$dir/game2"
 grep -q "^fern moves " "$dir/game2"
 grep -q "^    1. Cubeless 0-ply  *.*Eq.: [-+]" "$dir/game2"
@@ -659,7 +704,7 @@ printf 'take\ndrop\nplay\nend\nend game\nset dice 3 1\nset cube value 2\nshow di
     $fern > "$dir/game5"
 grep -q "^The cube must have been offered before you can take it.$" "$dir/game5"
 grep -q "^The cube must have been offered before you can drop it.$" "$dir/game5"
-grep -q "^usage: end game$" "$dir/game5"
+grep -q "^usage: end game|quiz$" "$dir/game5"
 [ "$(grep -c "^No game in progress (type \`new game' to start one).$" "$dir/game5")" -eq 2 ]
 grep -q "^There must be a game in progress to set the dice.$" "$dir/game5"
 grep -q "^There must be a game in progress to set the cube.$" "$dir/game5"
@@ -832,6 +877,30 @@ grep -q "^you declines the single game.$" "$dir/resign5"
 grep -q "^fern moves 6/3 6/3 6/3 6/3.$" "$dir/resign5"
 grep -q "^you accepts and wins a single game.$" "$dir/resign5"
 grep -q "^you wins a single game and 1 point.$" "$dir/resign5"
+# The quiz on the cube: you double in a lost race and bob drops, then bob
+# holds in a race to double in, doubles, and you take. Two humans, so
+# each is named, and a database, so the losses are exact at any depth.
+printf 'load weights %s/9.net\nload bearoff %s/lost.db\nset seed 4\nset cube use on\nset jacoby on\nset player both human\nset player 0 name bob\nset player 1 name you\nset quiz blunder\nset quiz ply 2\nnew game\nset turn 1\nset board AQAAgA8AAAAAAA\ndouble\ndrop\nquiz\n6/5\ndouble\nroll\ntake\nnew game\nset turn 0\nset board GAAAMAAAAAAAAA\nroll\nset turn 0\nset board GAAAMAAAAAAAAA\ndouble\ntake\nset dice 6 5\nmove\nquiz\ndrop\ndouble\nroll\ntake\npass\nset quiz ply 1\nquiz\n' "$run" "$dir" |
+    $fern > "$dir/quiz5"
+grep -q "^You made 1 error of 0.080 or more, losing [0-9.]*\. bob made 1 error of 0.080 or more, losing [0-9.]*\. Type \`quiz' to go over them, or \`new game' to play on.$" "$dir/quiz5"
+grep -q "^Error 1 of 2: you doubled, which loses [0-9.]*\.$" "$dir/quiz5"
+grep -q "^The question is whether to \`double', or to \`roll' without doubling.$" "$dir/quiz5"
+grep -q "^double loses [0-9.]*\. Try again, or \`give up'.$" "$dir/quiz5"
+grep -q "^Passed. In the game: double, loses [0-9.]*\.$" "$dir/quiz5"
+grep -q "^        Now:         no double, the best.$" "$dir/quiz5"
+grep -q "^Error 2 of 2: bob dropped the cube, which loses 3.000.$" "$dir/quiz5"
+grep -q "^The quiz is over: 2 of 2 passed, 1 at the first try.$" "$dir/quiz5"
+grep -q "^Error 1 of 2: bob rolled without doubling, which loses [0-9.]*\.$" "$dir/quiz5"
+grep -q "^Error 2 of 2: you took the cube, which loses 0.660.$" "$dir/quiz5"
+[ "$(grep -c " Cube offered at 2$" "$dir/quiz5")" -ge 4 ]
+grep -q "^The question is whether to \`take' or \`drop'.$" "$dir/quiz5"
+grep -q "^take loses 0.660. Try again, or \`give up'.$" "$dir/quiz5"
+grep -q "^        Now:         drop, the best.$" "$dir/quiz5"
+# fern's own choices are not asked: after end game it plays your side.
+printf 'load weights %s/9.net\nload bearoff %s/lost.db\nset seed 4\nset cube use on\nset jacoby on\nset player 1 name you\nset quiz blunder\nnew game\nset turn 1\nset board AQAAgA8AAAAAAA\nend game\n' "$run" "$dir" |
+    $fern > "$dir/quiz6"
+grep -q "wins a " "$dir/quiz6"
+not grep -q "Type \`quiz'" "$dir/quiz6"
 # Refusals of move, set board, set turn, hint and the cube without it.
 printf 'set board x\nset turn 1\nset seed 4\nset player 1 name you\nnew game\nmove\nmove 24/1\nset board\nset board x\nset board AAAAAAAAAAAAAA\nset turn\nset turn nobody\nshow turn\nhint 0\nhint 1 2\ndouble\nset cube value 2\nshow cube\n' |
     $fern > "$dir/game8"

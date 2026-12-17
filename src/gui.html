@@ -8,7 +8,7 @@
   body { display: flex; flex-direction: column; }
   #top { flex: 0 0 62%; min-height: 0; display: flex; flex-direction: column;
          align-items: center; padding: 8px 8px 0; box-sizing: border-box; }
-  #status { font: 15px sans-serif; height: 22px; white-space: pre; }
+  #status { font: 15px sans-serif; min-height: 22px; white-space: pre; }
   svg { flex: 1; min-height: 0; width: 100%; }
   #term { flex: 1; min-height: 0; display: flex; flex-direction: column;
           margin: 8px; background: #111; border-radius: 6px;
@@ -256,8 +256,9 @@ function statusLine(board) {
     what = "no game";
   }
   const status = document.getElementById("status");
-  status.className = told ? "tutor" : "";
-  status.textContent = told ||
+  const over = told.concat(board.quiz ? [board.quiz.question] : []);
+  status.className = over.length ? "tutor" : "";
+  status.textContent = over.join("\n") ||
       parts.join("      ") + (what ? "      — " + what : "");
 }
 
@@ -324,6 +325,9 @@ async function moveTo(b) {
   const a = shown;
   shown = b;
   if (!a) return render(b);
+  // Two questions of the quiz have nothing to do with each other, nor with
+  // the end of the game.
+  if (a.quiz || b.quiz) return render(b);
   const ms = movers(a, b);
   const flyCube = cubeMoved(a, b);
   if (ms.length === 0 && !flyCube) return render(b);
@@ -374,20 +378,29 @@ const promptEl = document.getElementById("prompt");
 const typed = [];
 let place = 0;
 
-// The tutor's last word, shown over the board until the next command.
-let told = "";
+// The tutor's last word, or the quiz's offer or verdict, a line each, shown
+// over the board until the next command. The quiz's question stays there
+// until it is answered: it comes with the board.
+let told = [];
+const QUIZ = new RegExp("^(Passed\\.|In the game:|The quiz is over:| *(Now|Best): )" +
+                        "|Try again, or `give up'\\.$|Type `quiz' to ");
+const QUESTION = /^Error \d+ of \d+: /;
 
 function print(text, cls) {
   if (!text) return;
   // The terminal's colours mean nothing here.
   text = text.replace(/\x1b\[[0-9;]*m/g, "");
-  // The tutor's lines stand out, and the last one goes over the board.
+  // The tutor's lines stand out, and the last one goes over the board; so
+  // do the quiz's, all of them.
   const lines = text.split(/(?<=\n)/);
   for (const line of lines) {
     const tutor = !cls && line.startsWith("Tutor");
-    if (tutor) told = line.trim();
+    const quiz = !cls && QUIZ.test(line.trimEnd());
+    if (tutor) told = [line.trim()];
+    if (quiz) told.push(line.trim());
     const span = document.createElement("span");
-    if (cls || tutor) span.className = cls || "tutor";
+    if (cls) span.className = cls;
+    else if (tutor || quiz || QUESTION.test(line)) span.className = "tutor";
     span.textContent = line;
     out.appendChild(span);
   }
@@ -399,7 +412,7 @@ function print(text, cls) {
 let queue = Promise.resolve();
 
 async function run(line) {
-  told = "";
+  told = [];
   print(promptEl.textContent + line + "\n", "cmd");
   let r;
   try {
@@ -452,10 +465,11 @@ document.getElementById("term").addEventListener("click", () => {
 // The game's Position ID and Match ID live in the URL, as ?pos=..&match=..,
 // so that a reload after fern restarts finds the game again, and a position
 // can be bookmarked or shared. Nothing else comes back: not the game record,
-// the rules, the net, the names or the settings.
+// the rules, the net, the names or the settings. A question of the quiz is
+// no game in play, so it is left out.
 function keep(board) {
   const url = new URL(location.href);
-  if (board.game) {
+  if (board.game && !board.quiz) {
     url.searchParams.set("pos", board.id);
     url.searchParams.set("match", board.matchid);
   } else {
@@ -488,7 +502,7 @@ async function restore(r) {
   }
   let ok = true;
   try {
-    if (!r.board.game) await quietly("new game");
+    if (!r.board.game || r.board.quiz) await quietly("new game");
     for (const line of ["set board " + pos, "set matchid " + match]) {
       const refused = await quietly(line);
       if (refused) print(line + "\n" + refused);

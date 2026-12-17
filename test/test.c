@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -19,6 +20,7 @@
 #include "lockstep.h"
 #include "lookahead.h"
 #include "gpu.h"
+#include "judge.h"
 #include "game.h"
 #include "match.h"
 #include "pubeval.h"
@@ -4055,6 +4057,155 @@ static void test_search_rank(void) {
     net_free(n);
 }
 
+/* The judge finds what its sums say of each choice, at 0-ply as hint and
+ * the tutor do, with choices added while it works, and again when what it
+ * judges by changes. */
+static void test_judge(void) {
+    enum { CHOICES = 24 };
+    NetShape shape = {1, {32}, {ACT_RELU}, ENC_TESAURO};
+    Net *n[2] = {net_new(23, JACOBY, &shape), net_new(24, JACOBY, &shape)};
+    Choice made[CHOICES];
+    Game g;
+    Rng r = rng_seed(5);
+    game_new(&g, &r, JACOBY);
+    memset(made, 0, sizeof made);
+    for (int i = 0; i < CHOICES; i++) {
+        Choice *c = &made[i];
+        int roll = roll_index(g.dice[0], g.dice[1]);
+        expand_roll(&g.state, roll, single);
+        c->kind = i % 3 == 0 || !g.state.can_double ? CHOICE_PLAY
+                  : i % 3 == 1                      ? CHOICE_DOUBLE
+                                                    : CHOICE_TAKE;
+        c->yes = i % 2;
+        c->g = g;
+        c->play = *roll_state(single, roll,
+                              (int)rng_below(&r, (uint32_t)roll_plays(
+                                                     single, roll)));
+        if (game_play(&g, &c->play) > 0)
+            game_new(&g, &r, JACOBY);
+        g.dice[0] = rng_die(&r);
+        g.dice[1] = rng_die(&r);
+    }
+
+    Judge *j = judge_new();
+    GameState plays[ROLL_PLAYS_MAX];
+    float values[ROLL_PLAYS_MAX];
+    for (int pass = 0; pass < 3; pass++) {
+        const Net *net = n[pass > 0];
+        int ply = pass == 2 ? 0 : 1;
+        Search *s = search_new(net);
+        judge_use(j, net, NULL, ply);
+        if (pass == 0)
+            for (int i = 0; i < CHOICES; i++)
+                judge_add(j, &made[i]);
+        CHECK(judge_count(j) == CHOICES);
+        CHECK(judge_wait(j, -1, NULL) == JUDGE_DONE);
+        for (int i = 0; i < CHOICES; i++) {
+            const Choice *c = judge_choice(j, i);
+            float nd, dt;
+            CHECK(c->loss >= 0);
+            if (c->kind != CHOICE_PLAY) {
+                search_cube(s, &c->g.state, ply, &nd, &dt);
+                double loss = c->kind == CHOICE_DOUBLE
+                                  ? double_loss(nd, dt, c->yes)
+                                  : take_loss(dt, c->yes);
+                CHECK(c->nd == nd && c->dt == dt);
+                CHECK(c->loss == (loss > 0 ? loss : 0));
+                continue;
+            }
+            int count = search_rank(s, &c->g.state,
+                                    roll_index(c->g.dice[0], c->g.dice[1]),
+                                    plays, values);
+            CHECK(c->count == count);
+            int kept = ply > 0 ? search_filter(values, count, 8, 0.16) : count;
+            float top;
+            int best = search_best(s, plays, kept, ply, &top);
+            float mine = -search_value(s, &c->play, ply);
+            CHECK(c->loss == (top > mine ? (double)top - mine : 0));
+            CHECK(mine > top || c->best == best);
+            /* A play that was not searched is, once asked for. */
+            judge_ask(j, i, count - 1);
+            CHECK(judge_wait(j, -1, NULL) == JUDGE_DONE);
+            CHECK(c->values[count - 1] ==
+                  -search_value(s, &plays[count - 1], ply));
+        }
+        search_free(s);
+    }
+    CHECK(double_loss(0.5f, 1.4f, true) == -0.5);
+    CHECK(double_loss(0.5f, 0.75f, false) == 0.25);
+    CHECK(take_loss(1.5f, true) == 0.5 && take_loss(0.5f, false) == 0.5);
+
+    /* A wait ends at a stop or its time, and a deep search is dropped. */
+    StopFlag halt = 1;
+    judge_use(j, n[0], NULL, SEARCH_MAX_PLY);
+    CHECK(judge_wait(j, -1, &halt) == JUDGE_STOPPED);
+    CHECK(judge_wait(j, 0, NULL) == JUDGE_LATE);
+    time_t before = time(NULL);
+    judge_clear(j);
+    CHECK(time(NULL) - before < 10);
+    CHECK(judge_count(j) == 0 && judge_wait(j, -1, NULL) == JUDGE_DONE);
+    judge_free(j);
+    net_free(n[0]);
+    net_free(n[1]);
+}
+
+/* Runs a command of the table's, which must not be refused. */
+static void tell(Table *t, const char *line) {
+    char copy[128], *words[8], *save = NULL;
+    int n = 0;
+    snprintf(copy, sizeof copy, "%s", line);
+    for (char *w = strtok_r(copy, " ", &save); w != NULL;
+         w = strtok_r(NULL, " ", &save))
+        words[n++] = w;
+    CHECK(table_command(t, words, n) == NULL);
+}
+
+/* A question of the quiz is the table's board, marked as one for the
+ * browser, and is gone when the net it was judged by goes. */
+static void test_quiz_board(void) {
+    NetShape shape = {1, {32}, {ACT_RELU}, ENC_TESAURO};
+    Net *n = net_new(25, CUBELESS, &shape);
+    FILE *f = tmpfile();
+    Table *t = table_new(f, false, NULL, "you");
+    Rules rules;
+    char json[2048], prompt[64];
+    tell(t, "set player both human");
+    tell(t, "set quiz 0.001");
+    table_use_net(t, n);
+    table_new_game(t, CUBELESS, true);
+    /* Two plays of one roll: at most one is the best. */
+    static const char *const PLAYS[] = {"6/5 6/2", "24/20 6/5"};
+    for (int i = 0; i < 2; i++) {
+        tell(t, "set turn 1");
+        tell(t, "set board 4HPwATDgc/ABMA");
+        tell(t, "set dice 4 1");
+        tell(t, PLAYS[i]);
+    }
+    tell(t, "resign");
+    tell(t, "accept");
+    /* The next game waits. */
+    CHECK(!table_game_rules(t, &rules));
+    table_json(t, NULL, false, json, sizeof json);
+    CHECK(strstr(json, "\"game\":false") != NULL);
+    CHECK(strstr(json, "\"quiz\"") == NULL);
+    tell(t, "quiz");
+    CHECK(!table_game_rules(t, &rules));
+    table_prompt(t, prompt, sizeof prompt);
+    CHECK(strncmp(prompt, "(quiz 1/", 8) == 0);
+    table_json(t, NULL, false, json, sizeof json);
+    CHECK(strstr(json, "\"id\":\"4HPwATDgc/ABMA\"") != NULL);
+    CHECK(strstr(json, "\"dice\":[4,1]") != NULL);
+    CHECK(strstr(json, "\"quiz\":{\"question\":\"Error 1 of ") != NULL);
+    table_use_net(t, NULL);
+    table_prompt(t, prompt, sizeof prompt);
+    CHECK(strcmp(prompt, "(No game) ") == 0);
+    table_json(t, NULL, false, json, sizeof json);
+    CHECK(strstr(json, "\"quiz\"") == NULL);
+    table_free(t);
+    net_free(n);
+    fclose(f);
+}
+
 /* ---- the sampler ---- */
 
 typedef struct {
@@ -5785,6 +5936,8 @@ int main(void) {
     test_search_plain();
     test_search_one_ply();
     test_search_rank();
+    test_judge();
+    test_quiz_board();
     test_sample();
     test_rollout_exact();
     test_rollout_truncated_search();

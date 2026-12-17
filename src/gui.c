@@ -48,7 +48,7 @@ enum {
     HEAD_MAX = 8192,
     COMMAND_MAX = 4096,      /* the longest command, as at the terminal */
     OUTPUT_MAX = 1 << 20,  /* output beyond this is cut */
-    BOARD_MAX = 1024,
+    BOARD_MAX = 2048,
     TIMEOUT_S = 2
 };
 

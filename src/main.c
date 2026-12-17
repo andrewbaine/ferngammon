@@ -69,7 +69,7 @@ static const char HELP[] =
     "end game                       the computer plays out the game\n"
     "hint [count]                   the net's best plays, or its cube action\n"
     "show board [<position ID>]     draw the game, or a position\n"
-    "show pipcount|cube|dice|turn|score|player|tutor\n"
+    "show pipcount|cube|dice|turn|score|player|tutor|quiz\n"
     "set board <position ID>        the checkers, from the side on roll\n"
     "set turn <player>              who is on roll: 0, 1 or a name\n"
     "set matchid <match ID>         gnubg's: cube, roller, dice, score\n"
@@ -80,6 +80,14 @@ static const char HELP[] =
     "set tutor off|blunder|bad|doubtful|<loss>\n"
     "                               tell of your choices that lose this much\n"
     "                               or more: 0.08, 0.04, 0.02, or a loss\n"
+    "quiz                           after a game, your errors asked again: play,\n"
+    "                               double, roll, take or drop to answer\n"
+    "give up | end quiz             see the answer; leave the quiz\n"
+    "set quiz off|blunder|bad|doubtful|<loss>\n"
+    "                               what is an error, as set tutor (default\n"
+    "                               doubtful, or off in a script)\n"
+    "set quiz ply <n>               the depth errors are judged at, 0..4\n"
+    "                               (default 0)\n"
     "gui [port]                     the prompt and board in a browser, at\n"
     "                               http://127.0.0.1:<port>/ (default 8086;\n"
     "                               0 picks a free port), until Ctrl-C\n"
@@ -1538,6 +1546,7 @@ static const char *cmd_train(Session *s) {
                  errno == EEXIST ? "; use resume to continue a run" : "");
         return msg;
     }
+    table_use_net(s->table, NULL); /* its quiz must not read a changing net */
     if (s->net == NULL) {
         s->net = net_new_init(s->seed, rules, &shape, &s->init);
         s->net_hashed = false;
@@ -1790,6 +1799,7 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
     char alpha[352], optimizer[160];
     format_alpha(s, ",", alpha, sizeof alpha);
     format_optimizer(&training, optimizer, sizeof optimizer);
+    table_use_net(s->table, NULL); /* its quiz must not read a changing net */
     Trainer *t = trainer_new(s->net, s->threads, &training);
     t->backup = s->backup;
     t->clamp = s->clamp;
@@ -2917,6 +2927,7 @@ static void gui_prompt(void *ctx, char *buf, size_t size) {
 static const char *cmd_gui(Session *s, int port) {
     GuiHost host = {.run = gui_run, .prompt = gui_prompt,
                     .table = s->table, .ctx = s};
+    table_quiz_default(s->table);
     return gui_serve(port, &stopping, &host);
 }
 
@@ -3341,8 +3352,10 @@ int main(int argc, char **argv) {
     }
 
     bool interactive = in == stdin && isatty(STDIN_FILENO);
-    if (interactive)
+    if (interactive) {
         prompt_open(argv[0]);
+        table_quiz_default(s.table);
+    }
     for (int lineno = 1;; lineno++) {
         if (stopping) {
             if (!interactive || stopping != SIGINT)

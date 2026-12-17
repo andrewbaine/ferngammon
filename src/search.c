@@ -27,6 +27,7 @@ typedef struct {
 struct Search {
     const Net *net;
     const Bearoff *bearoff; /* NULL, or of the net's rules */
+    const atomic_bool *cancel; /* NULL for none */
     Level level[SEARCH_MAX_PLY];
     /* search_rank's. */
     Expansion *root;
@@ -57,6 +58,10 @@ Search *search_new(const Net *n) {
 
 void search_use_bearoff(Search *s, const Bearoff *b) {
     s->bearoff = b != NULL && b->rules == s->net->rules ? b : NULL;
+}
+
+void search_use_cancel(Search *s, const atomic_bool *cancel) {
+    s->cancel = cancel;
 }
 
 void search_free(Search *s) {
@@ -169,6 +174,9 @@ static float hold_and_double(Search *s, const GameState *t, int n, int depth,
 }
 
 static float value_at(Search *s, const GameState *t, int n, int depth) {
+    if (s->cancel != NULL &&
+        atomic_load_explicit(s->cancel, memory_order_relaxed))
+        return 0;
     int points = rules_points(s->net->rules, t);
     if (points > 0)
         return (float)-points; /* the player on turn has lost */

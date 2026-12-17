@@ -1,6 +1,6 @@
 # The quiz after a game: a design
 
-Status: agreed with the user on 2026-12-17, not built.
+Status: agreed with the user on 2026-12-17, and built the same day.
 
 When a game ends, fern offers to take you back through the decisions that
 cost you equity. Each comes up again as it stood, and you stay on it until
@@ -108,9 +108,17 @@ make it and the quiz asks about it later.
 or the browser. In a script the quiz is off until `set quiz`, since an
 offer would hold back the next game and break scripts that play several.
 
+**A change during the quiz.** A new threshold, depth, net or database leaves
+the quiz, as the losses it asks about no longer stand; `quiz` starts it
+again. Commands that would change the position are refused during a question.
+
+**A long wait** at the end of a game says so after a second, and Ctrl-C ends
+it. The next game still waits, and `quiz` waits for the rest.
+
 ## Building it
 
-- `src/table.c` gains the list of decisions, the judging and the quiz.
+- `src/table.c` gains the quiz, and `src/judge.c` the list of decisions and
+  the judging.
   The tutor's sums (`tutor_move`, `tutor_double`, `tutor_take`) are split
   from its messages, so that both use one definition of a loss.
 - The list grows as needed and is cleared by each new game. Each entry

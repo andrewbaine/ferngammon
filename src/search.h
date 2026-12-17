@@ -21,6 +21,9 @@
 #ifndef FERN_SEARCH_H
 #define FERN_SEARCH_H
 
+#include <stdatomic.h>
+#include <stdbool.h>
+
 #include "expand.h"
 #include "net.h"
 #include "state.h"
@@ -39,6 +42,11 @@ struct Bearoff;
  * cube decision is the database's, and plays are ranked by the exact
  * values of the positions they reach. b must outlive its use. */
 void search_use_bearoff(Search *s, const struct Bearoff *b);
+
+/* Once *cancel is set, from any thread, a search under way returns soon,
+ * with a value that means nothing. NULL, the default, for none. cancel
+ * must outlive its use. */
+void search_use_cancel(Search *s, const atomic_bool *cancel);
 
 /* En(t), for 0 <= n <= SEARCH_MAX_PLY. */
 float search_value(Search *s, const GameState *t, int n);

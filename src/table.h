@@ -5,7 +5,9 @@
  * mover that never doubles and always takes. gnubg's player 0 is O, at the
  * top, and player 1 is X; by default the computer is O and X is at the
  * keyboard. With set tutor, a human's choice that loses as much as a
- * threshold by the net is told as soon as it is made. */
+ * threshold by the net is told as soon as it is made. With set quiz, those
+ * that lost as much as a threshold are offered as a quiz when the game ends
+ * (docs/quiz.md): a thread of the table's judges them as the game goes. */
 #ifndef FERN_TABLE_H
 #define FERN_TABLE_H
 
@@ -34,7 +36,8 @@ void table_free(Table *t);
 void table_seed(Table *t, uint64_t seed);
 
 /* The net the computer plays and hint uses, or NULL for the random mover.
- * The net must stay alive until the next call. */
+ * The net must stay alive and unchanged until the next call: the quiz's
+ * thread may be reading it. */
 void table_use_net(Table *t, const Net *net);
 
 struct Bearoff;
@@ -52,10 +55,16 @@ bool table_game_rules(const Table *t, Rules *rules);
  * game in progress is abandoned. */
 void table_new_game(Table *t, Rules rules, bool session);
 
+/* Turns the quiz on at its default threshold, 0.02, unless set quiz has
+ * chosen one or turned it off: for a person, not a script, whose next game
+ * an offer would hold back. */
+void table_quiz_default(Table *t);
+
 /* Runs a command of the game, given as words: roll, move or a bare play,
- * double, take, drop and their synonyms, play, hint, end game, and the
- * table's set and show subcommands, set tutor and show tutor among them. Returns NULL, a message for a command
- * refused, or TABLE_UNKNOWN for anything else. */
+ * double, take, drop and their synonyms, play, hint, end game, the quiz's
+ * quiz, give up and end quiz, and the table's set and show subcommands,
+ * those of the tutor and the quiz among them. Returns NULL, a message for a
+ * command refused, or TABLE_UNKNOWN for anything else. */
 const char *table_command(Table *t, char **words, int n);
 
 /* Called with each board the table would draw, in place of the text: s is
@@ -71,8 +80,9 @@ void table_on_board(Table *t, TableBoard board, void *ctx);
  * TableBoard, or with s NULL the game in progress, or the last one, or the
  * start position before any. Players are gnubg's numbers, 0 for O and 1 for
  * X, and the checkers are from X's side, as state.h has them for the player
- * on turn. A game's board has its gnubg Match ID, as drawn. Returns the
- * length, as snprintf. */
+ * on turn. A game's board has its gnubg Match ID, as drawn. A question of
+ * the quiz is a game's board with "quiz" added, which holds its words.
+ * Returns the length, as snprintf. */
 int table_json(const Table *t, const GameState *s, bool game, char *out,
                size_t size);
 

@@ -254,6 +254,57 @@ says nothing. gnubg's tutor warns before a play and asks to confirm it;
 fern's tells after, and does not stop the game. In the browser (`gui`)
 the tutor's line also goes over the board until the next command.
 
+When a game ends, fern offers to go back over your errors, and the next
+game waits for `new game`. `quiz` asks them one by one, in the order you
+made them: the board comes up as it stood, with what you chose and what it
+lost, and you answer as in a game, with a play, `double`, `roll` (without
+doubling), `take` or `drop`. A choice that still loses the threshold is
+told what it loses, and you try again; one that does not passes, and then
+the quiz shows your choice in the game, the new one and the best. `give up`
+shows the answer, `end quiz` leaves, and `quiz` starts again from the top
+until the next game starts. `hint` is refused during a question. Both sides'
+errors are asked, by name, when both were human; resignations, plays with
+only one legal choice and what fern plays for you after `end game` are not.
+With no errors nothing is said and the next game starts at once.
+
+`set quiz <threshold>` says what an error is, with the tutor's losses and
+levels, and `set quiz off` stops the quiz; the default is `doubtful` at an
+interactive terminal or in the browser, and off in a script, whose next
+game an offer would hold back. `set quiz ply <n>` is the depth choices are
+judged at, 0 to 4 (default 0): at 0-ply by the numbers the tutor and `hint`
+give, and deeper by the search, over the plays `score`'s default filter
+keeps and the one you chose. `show quiz` tells both, and what is missing if
+there can be no quiz, such as a net of the game's rules. Changing either
+setting, the net or the bearoff database leaves a quiz under way.
+
+A thread judges each choice as soon as it is made, while the game goes on,
+so the game's end waits only for what is left; Ctrl-C ends the wait, and
+`quiz` takes it up again. In the browser nothing tells of the wait, and
+Ctrl-C ends `gui` itself.
+
+How long judging takes, by `tools/quiz-time.py` with a 512,512,512 jacoby
+net on a 16-cpu Linux sandbox that was busy with other work (load 11 to
+28), so an idle machine should do better. Seconds a decision are the
+median over games, with the least and most; the wait at the game's end is
+for games played at once, with no time to think, the worst case:
+
+| ply | games | s a decision           | wait, median | wait, most |
+|-----|-------|------------------------|--------------|------------|
+| 0   | 20    | 0.0027 (0.0019-0.0037) | 0.001        | 0.004      |
+| 1   | 20    | 0.036 (0.017-0.066)    | 1.3          | 2.5        |
+| 2   | 5     | 2.0 (0.8-3.1)          | 94           | 120        |
+
+With 2 s of thought a choice, over 3 games, the wait was at most 0.012 s at
+1-ply, and at 2-ply 0.25 s in the median and 107 s at most. Deeper was
+timed on one decision only, the first play of a game, which is dearer than
+most: 0.0064 s at 0-ply, 0.14 at 1, 6.4 at 2, 286 at 3 and 8170 (2 h
+16 min) at 4. So 3 and 4-ply are for leaving to run, not for play.
+
+    tools/quiz-time.py <net> --ply 0,1 --games 20
+    tools/quiz-time.py <net> --ply 2 --games 5
+    tools/quiz-time.py <net> --ply 1,2 --games 3 --think 2
+    tools/quiz-time.py <net> --ply 0,1,2,3,4 --games 1 --decisions 1
+
 `gui [port]` moves the prompt to a browser, at `http://127.0.0.1:<port>/`
 (default 8086), over a board drawn from each board the game draws, until
 Ctrl-C or `quit` there. The page keeps the game's Position ID and Match ID
@@ -452,6 +503,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `src/net.*`        | Value net, thread pool, TD self-play ply, checkpoints |
 | `src/encode.*`     | Speedy's tesauro input encoding                       |
 | `src/table.*`      | The game at the prompt, gnubg's commands and board    |
+| `src/judge.*`      | What each choice of a game lost, on a thread of its own, for the quiz (`docs/quiz.md`) |
 | `src/gui.*`        | `gui`: the prompt in a browser over an SVG board; `gui.html` is the page |
 | `src/match.*`      | Two engines head to head on paired dice (`match`, `compare`) |
 | `src/gnubg.*`      | gnubg as a side of a match, over its external player socket |
@@ -492,6 +544,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/gcc.sh`     | `make gcc`: the tree built and tested under gcc 13 in docker |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |
 | `tools/gui-dev.sh` | The gui's dev loop: rebuild and restart fern on each change |
+| `tools/quiz-time.py` | How long the quiz takes to judge a decision, and the wait at a game's end, at each depth |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
 | [`docs/experiments/`](docs/experiments/README.md) | Experiment records, template and worked example |
 | `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |
