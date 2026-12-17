@@ -29,6 +29,15 @@ TODOs or TODO comments in the code.
   Claim it, and see the claim succeed, before you start. If the claim
   fails because someone else holds it, leave that bead alone: take
   another if you were free to choose, or else tell the user.
+- Before claiming a bead that reads from S3, such as collecting a cloud
+  run, check that your session can: `aws s3 ls s3://fern-runs/` must
+  list the bucket. Sandboxes of the aoe profile `ferngammon-s3` have
+  read access, for twelve hours from their start; those of `ferngammon`
+  have none (`$AOE_PROFILE` says which is yours). If the check fails,
+  do not claim the bead: take another if you are free to choose, or else
+  tell the user that it needs a new `ferngammon-s3` session. That access
+  is read-only, so it does not serve a bead that writes to S3. See
+  `tools/aoe/s3-read/README.md`.
 - Anyone may comment on any bead and add dependencies or relations
   between beads, whoever owns them.
 - Keep your bead current as you go: progress, decisions, findings and
@@ -357,6 +366,7 @@ ids.
   are running and their rows have landed.
 - **Collect:** at launch, create a collect bead blocked by launch and run
   `bd defer <collect> --until <expected-end>`. Never hold a claim to wait.
+  Collecting reads S3: check your access before claiming ("Beads", above).
   Put interim checks on the epic or collect bead. For each job, confirm
   `SUCCEEDED` and a `done` marker, or link its failure bead. Relaunches
   need new launch beads; tooling bugs need linked bug beads.
