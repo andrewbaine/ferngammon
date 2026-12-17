@@ -131,7 +131,10 @@ either value missing, no note is written; say so in the plan.
 One Dolt SQL server, configured in `ferngammon/.beads/` outside git,
 holds the one database, with the prefix `fg`. `bd` finds it from any
 worktree, so every agent and Bead Me Up Scotty see the same beads, as
-soon as they are written. It is shared infrastructure, not yours:
+soon as they are written. It needs a password, which `bd` is given on the
+Mac and in new sandboxes (`tools/beads/server.md`). If `bd` says `Access
+denied`, your session was made before the password was changed: tell the
+user. The server is shared infrastructure, not yours:
 
 - Never run `bd init` in a worktree.
 - Never start, stop, restart, migrate or reconfigure the Dolt server
