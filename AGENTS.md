@@ -377,7 +377,7 @@ ids.
     make clean
 
 `make test` runs `build/test`, the speedy goldens, and `test/smoke.sh`,
-`signals.sh`, `pbt-signals.sh`, `fingerprint.sh`, `names.sh`,
+`signals.sh`, `pbt-signals.sh`, `fingerprint.sh`, `names.sh`, `launch.sh`,
 `rollout-launch.sh` and `sky-api.sh`. It takes about 2.5 min on an idle
 i9-9880H laptop, most of it in `build/test` and `test/smoke.sh`, and
 several times that on a loaded machine. `make asan` takes about 15 min

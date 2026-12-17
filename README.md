@@ -479,6 +479,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
 | `test/rollout-launch.sh` | `rollout-launch.sh`'s refusal of a mixed build |
 | `test/sky-api.sh`  | `tools/sky/api.sh` against stand-ins for the server |
+| `test/launch.sh`   | `launch.sh` names the runs sky failed to launch, and fails |
 | `test/names.sh`    | Run names and `launch.sh`'s checks against `jobs/runs.tsv` |
 | `test/fingerprint.sh` | Dirty source or new flags change a build's identity |
 | `test/signals.sh`  | `fern`'s signal handling, signalling only its own children |
@@ -1198,10 +1199,11 @@ counts, and its sparse form against its dense one on random boards.
 
 `make test` runs `build/test`, the speedy goldens (`build/test-successors`)
 and the scripts in `test/`: `smoke.sh`, `signals.sh`, `pbt-signals.sh`,
-`fingerprint.sh`, `names.sh`, `rollout-launch.sh` and `sky-api.sh`. It
-takes about two and a half minutes on an idle 8-core laptop (i9-9880H),
-most of it in `build/test` and `smoke.sh`, and much longer on a loaded
-machine. `make asan` takes about 15 minutes and `make tsan` about 37.
+`fingerprint.sh`, `names.sh`, `launch.sh`, `rollout-launch.sh` and
+`sky-api.sh`. It takes about two and a half minutes on an idle 8-core
+laptop (i9-9880H), most of it in `build/test` and `smoke.sh`, and much
+longer on a loaded machine. `make asan` takes about 15 minutes and
+`make tsan` about 37.
 
 The Mac builds with clang, and some faults and warnings show only under
 gcc on Linux. gcc 13 warns of a `snprintf` that may truncate where clang

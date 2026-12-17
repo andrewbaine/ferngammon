@@ -53,6 +53,12 @@
 # agree with the name, the rules and the shape, and its parent's too, or
 # nothing is launched.
 #
+# A run whose sky jobs launch fails does not stop the others: the failed
+# runs are named at the end, with the command that launches them again,
+# and launch.sh exits 1. It does not retry them itself: sky can lose its
+# connection after the server has taken the job, and a second job beside a
+# live one would train the same run. Look in sky jobs queue first.
+#
 # Runs from the worktree's top level, with the worktree clean and its
 # commit recorded in each run, so that what trained can be found again.
 # SkyPilot uploads the worktree through fern-runs/sky-tmp rather than
@@ -92,6 +98,7 @@ if [ -z "${DRY:-}" ]; then
     sky_api_home
 fi
 
+failed= again=
 echo "$RUNS" | { while read -r name seed phases; do
     [ -n "$name" ] || continue
     if [ $# -gt 0 ]; then
@@ -189,5 +196,19 @@ echo "$RUNS" | { while read -r name seed phases; do
         --env TRAINING="$training" --env EPISODES="$episodes" \
         --env BEAROFF="$([ "$how" = off ] || echo "$BEAROFF")" \
         --env BEAROFF_TRAINING="$how" \
-        --env COMMIT="$COMMIT" < /dev/null
-done } || exit 1
+        --env COMMIT="$COMMIT" < /dev/null || {
+        # set -e is off in this loop, for the || after it.
+        echo "$EXP/$run: sky jobs launch failed" >&2
+        failed="$failed $EXP/$run"
+        again="$again $name"
+    }
+done
+[ -z "$failed" ] || {
+    {
+        echo "sky jobs launch failed for:"
+        printf '    %s\n' $failed
+        echo "launch again those that sky jobs queue does not show:"
+        echo "    tools/sky/launch.sh $exp_file$again"
+    } >&2
+    exit 1
+}; } || exit 1

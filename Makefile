@@ -177,6 +177,7 @@ test: build/test build/test-successors build/fern build/test-session
 	sh test/pbt-signals.sh
 	sh test/fingerprint.sh
 	sh test/names.sh
+	sh test/launch.sh
 	sh test/rollout-launch.sh
 	sh test/sky-api.sh
 
