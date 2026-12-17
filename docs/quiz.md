@@ -1,6 +1,6 @@
 # The quiz after a game: a design
 
-Status: proposed, not built.
+Status: agreed with the user on 2026-12-17, not built.
 
 When a game ends, fern offers to take you back through the decisions that
 cost you equity. Each comes up again as it stood, and you stay on it until
@@ -10,7 +10,7 @@ play every time.
 
 ## What was asked for
 
-Settled with the user on 2026-12-16:
+Settled with the user:
 
 - It works at the terminal and in the browser, through prompt commands that
   both share.
