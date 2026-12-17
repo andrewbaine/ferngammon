@@ -314,7 +314,15 @@ is not that one, the page starts a game if there is none and sends `set
 board` and `set matchid`. A refusal, such as a cube in a session without
 one, is printed and leaves the URL as it was. The URL holds only the
 position, the cube, the dice, a resignation and the score: not the game
-record, the rules, the net, the players' names or any setting.
+record, the rules, the net, the players' names or any setting. Each
+command that moves the game on adds a page to the browser's history, so
+Back and Forward step through the game, a command at a time: the page
+sets the entry's game in fern as a reload does. fern keeps no game
+record to step through; the two IDs are all of a game it needs, the
+session's score included, but for the count of games played, which a
+step back past a game's end does not undo. A roll after stepping back
+throws new dice. Stepping back from a game's end, or from its quiz, gives
+up the quiz, as it starts a new game to put the position in.
 
 Only the page itself may drive fern: a request whose `Host` is not
 `127.0.0.1:<port>` or `localhost:<port>`, or whose `Origin`, if it has

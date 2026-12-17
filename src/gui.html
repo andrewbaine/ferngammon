@@ -435,7 +435,7 @@ async function run(line) {
   // A bare position stays until the next command; otherwise the game, which
   // may have moved on since its last board, as when it ends.
   if (!last || last.game) await moveTo(r.board);
-  keep(r.board);
+  keep(r.board, true);
   promptEl.textContent = r.prompt;
   if (r.quit) {
     print("fern has quit.\n");
@@ -466,8 +466,10 @@ document.getElementById("term").addEventListener("click", () => {
 // so that a reload after fern restarts finds the game again, and a position
 // can be bookmarked or shared. Nothing else comes back: not the game record,
 // the rules, the net, the names or the settings. A question of the quiz is
-// no game in play, so it is left out.
-function keep(board) {
+// no game in play, so it is left out. A command that moves the game on adds
+// a history entry (push), so that Back and Forward step through the game;
+// loading the page only puts fern's game in its own.
+function keep(board, push) {
   const url = new URL(location.href);
   if (board.game && !board.quiz) {
     url.searchParams.set("pos", board.id);
@@ -476,7 +478,9 @@ function keep(board) {
     url.searchParams.delete("pos");
     url.searchParams.delete("match");
   }
-  if (url.href !== location.href) history.replaceState(null, "", url);
+  if (url.href === location.href) return;
+  if (push) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
 }
 
 // Sends one line as the page would, quietly. Returns what it printed if it
@@ -491,8 +495,11 @@ async function quietly(line) {
 // The URL's game, set up in fern unless fern is already there: a game is
 // started if there is none, then the board and the Match ID are set. A
 // refusal, as of a cube in a session without one, is printed. Then the
-// URL follows fern's game, unless fern refused it.
+// URL follows fern's game, unless fern refused it, or Back or Forward has
+// gone to another entry meanwhile: that one is restored next, and must not
+// be overwritten with this one's game.
 async function restore(r) {
+  const href = location.href;
   const q = new URLSearchParams(location.search);
   const pos = q.get("pos"), match = q.get("match");
   if (!pos || !match ||
@@ -514,7 +521,7 @@ async function restore(r) {
     ok = false;
   }
   // A URL that did not take is left for a reload once fern can take it.
-  if (ok) keep(r.board);
+  if (ok && location.href === href) keep(r.board);
   return r;
 }
 
@@ -535,6 +542,19 @@ async function watch(server) {
     }
   }
 }
+
+// Back and Forward put the entry's game back in fern, as a reload would,
+// after any command still running. The set board and set matchid this
+// sends restore all fern keeps of a game but the count of games played; a
+// roll after stepping back throws new dice.
+addEventListener("popstate", () => {
+  queue = queue.then(async () => {
+    told = [];
+    const r = await restore(await (await fetch("/state")).json());
+    promptEl.textContent = r.prompt;
+    await moveTo(r.board);
+  }).catch(e => print("fern is not answering: " + e.message + "\n"));
+});
 
 async function main() {
   const first = await (await fetch("/state")).json();
