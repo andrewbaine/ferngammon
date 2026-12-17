@@ -748,6 +748,34 @@ stay stable for the 4 hours and end 0.0000 to 0.0001 (+/- 0.0001)
 behind the control on both benchmarks (the experiment doc,
 "Damped-target stability check: DMP"). Neither is a new best.
 
+### The backup at batch 1024
+
+The money 512,512,256 net trained on 3 more hours on an L4 at a constant
+5e-6 (`jobs/sky/backup1024.sh`, `docs/experiments/backup1024.md`): by
+sampled (`s`), sextet (`x`, the control), Bellman (`b`), and sextet for 2 h
+then Bellman (`xb`), three seeds each. Loss at 0-ply, all decisions:
+
+| money, the last net | bench-mgadam | bench-money | bench-mc0 | puretd-jacoby |
+| --- | --- | --- | --- | --- |
+| `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, the parent | 0.0032 | 0.0084 | 0.0048 | 0.0029 |
+| `backup1024/jac-fmcyro-zijkois2-c998-s-s1/run/145756086.net` | 0.0033 | 0.0086 | 0.0050 | 0.0029 |
+| `backup1024/jac-hntpka-zijkois2-c998-x-s1/run/86353930.net` | 0.0034 | 0.0083 | 0.0051 | 0.0028 |
+| `backup1024/jac-rvqueb-zijkois2-c998-b-s1/run/74038911.net` | 0.0032 | 0.0080 | 0.0049 | 0.0029 |
+| `backup1024/jac-klvmsg-zijkois2-c998-xb-s1/run/82330918.net` | 0.0032 | 0.0080 | 0.0047 | 0.0028 |
+| `backup1024/jac-fmcyro-zijkois2-c998-s-s2/run/145711029.net` | 0.0035 | 0.0082 | 0.0049 | 0.0031 |
+| `backup1024/jac-hntpka-zijkois2-c998-x-s2/run/86362478.net` | 0.0032 | 0.0080 | 0.0046 | 0.0028 |
+| `backup1024/jac-rvqueb-zijkois2-c998-b-s2/run/74062390.net` | 0.0032 | 0.0078 | 0.0047 | 0.0029 |
+| `backup1024/jac-klvmsg-zijkois2-c998-xb-s2/run/82275814.net` | 0.0033 | 0.0080 | 0.0046 | 0.0029 |
+| `backup1024/jac-fmcyro-zijkois2-c998-s-s3/run/147088392.net` | 0.0033 | 0.0079 | 0.0049 | 0.0028 |
+| `backup1024/jac-hntpka-zijkois2-c998-x-s3/run/86471592.net` | 0.0032 | 0.0080 | 0.0048 | 0.0029 |
+| `backup1024/jac-rvqueb-zijkois2-c998-b-s3/run/74071704.net` | 0.0032 | 0.0082 | 0.0047 | 0.0028 |
+| `backup1024/jac-klvmsg-zijkois2-c998-xb-s3/run/82204489.net` | 0.0034 | 0.0079 | 0.0045 | 0.0028 |
+
+Paired by seed over the last hour's checkpoints, sampled is 0.0002 +/-
+0.0001 behind sextet on `bench-mgadam` (95% over seeds) and 0.0001 to 0.0002
+behind on the others; Bellman and the Bellman finish are within 0.0001 of
+sextet on all four. None is a new best.
+
 ## Against gnubg and PureTD
 
 Every benchmark has gnubg 1.08.003 at 0, 1

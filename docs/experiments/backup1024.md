@@ -72,18 +72,18 @@ losses over all decisions. The errors are standard errors over games.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| sampled-s1 | `jac-fmcyro-zijkois2-c998-s-s1` | 1944 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:12 | ~$3 | 2026-12-16 21:16 | SUCCEEDED | 77,356,086 | 3.00 | ~$2.8 |  |
-| sextet-s1 | `jac-hntpka-zijkois2-c998-x-s1` | 1945 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:13 | ~$3 | 2026-12-16 23:11 | SUCCEEDED | 17,953,930 | 3.00 | ~$3.0 |  |
-| bellman-s1 | `jac-rvqueb-zijkois2-c998-b-s1` | 1946 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:14 | ~$3 | 2026-12-17 06:33 | SUCCEEDED | 5,638,911 | 3.00 | ~$2.9 |  |
-| finish-s1 | `jac-klvmsg-zijkois2-c998-xb-s1` | 1947 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 | 2026-12-17 15:57 | SUCCEEDED | 13,930,918 | 3.00 | ~$2.8 |  |
-| sampled-s2 | `jac-fmcyro-zijkois2-c998-s-s2` | 1948 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 | 2026-12-17 15:58 | SUCCEEDED | 77,311,029 | 3.00 | ~$2.8 |  |
-| sextet-s2 | `jac-hntpka-zijkois2-c998-x-s2` | 1949 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:16 | ~$3 | 2026-12-16 21:19 | SUCCEEDED | 17,962,478 | 3.00 | ~$2.8 |  |
-| bellman-s2 | `jac-rvqueb-zijkois2-c998-b-s2` | 1950 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 | 2026-12-16 22:05 | SUCCEEDED | 5,662,390 | 3.00 | ~$2.9 |  |
-| finish-s2 | `jac-klvmsg-zijkois2-c998-xb-s2` | 1951 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 | 2026-12-17 15:42 | SUCCEEDED | 13,875,814 | 3.00 | ~$2.9 |  |
-| sampled-s3 | `jac-fmcyro-zijkois2-c998-s-s3` | 1952 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:18 | ~$3 | 2026-12-16 21:26 | SUCCEEDED | 78,688,392 | 3.00 | ~$2.8 |  |
-| sextet-s3 | `jac-hntpka-zijkois2-c998-x-s3` | 1953 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 | 2026-12-16 21:23 | SUCCEEDED | 18,071,592 | 3.00 | ~$2.8 |  |
-| bellman-s3 | `jac-rvqueb-zijkois2-c998-b-s3` | 1954 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 | 2026-12-17 05:04 | SUCCEEDED | 5,671,704 | 3.00 | ~$2.8 |  |
-| finish-s3 | `jac-klvmsg-zijkois2-c998-xb-s3` | 1955 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:20 | ~$3 | 2026-12-17 04:41 | SUCCEEDED | 13,804,489 | 3.00 | ~$2.8 |  |
+| sampled-s1 | `jac-fmcyro-zijkois2-c998-s-s1` | 1944 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:12 | ~$3 | 2026-12-16 21:16 | SUCCEEDED | 77,356,086 | 3.00 | ~$2.8 | 0.0033 (bench-mgadam, 145756086) |
+| sextet-s1 | `jac-hntpka-zijkois2-c998-x-s1` | 1945 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:13 | ~$3 | 2026-12-16 23:11 | SUCCEEDED | 17,953,930 | 3.00 | ~$3.0 | 0.0034 (bench-mgadam, 86353930) |
+| bellman-s1 | `jac-rvqueb-zijkois2-c998-b-s1` | 1946 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:14 | ~$3 | 2026-12-17 06:33 | SUCCEEDED | 5,638,911 | 3.00 | ~$2.9 | 0.0032 (bench-mgadam, 74038911) |
+| finish-s1 | `jac-klvmsg-zijkois2-c998-xb-s1` | 1947 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 | 2026-12-17 15:57 | SUCCEEDED | 13,930,918 | 3.00 | ~$2.8 | 0.0032 (bench-mgadam, 82330918) |
+| sampled-s2 | `jac-fmcyro-zijkois2-c998-s-s2` | 1948 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:15 | ~$3 | 2026-12-17 15:58 | SUCCEEDED | 77,311,029 | 3.00 | ~$2.8 | 0.0035 (bench-mgadam, 145711029) |
+| sextet-s2 | `jac-hntpka-zijkois2-c998-x-s2` | 1949 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:16 | ~$3 | 2026-12-16 21:19 | SUCCEEDED | 17,962,478 | 3.00 | ~$2.8 | 0.0032 (bench-mgadam, 86362478) |
+| bellman-s2 | `jac-rvqueb-zijkois2-c998-b-s2` | 1950 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 | 2026-12-16 22:05 | SUCCEEDED | 5,662,390 | 3.00 | ~$2.9 | 0.0032 (bench-mgadam, 74062390) |
+| finish-s2 | `jac-klvmsg-zijkois2-c998-xb-s2` | 1951 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:17 | ~$3 | 2026-12-17 15:42 | SUCCEEDED | 13,875,814 | 3.00 | ~$2.9 | 0.0033 (bench-mgadam, 82275814) |
+| sampled-s3 | `jac-fmcyro-zijkois2-c998-s-s3` | 1952 | `s3://fern-runs/backup1024/jac-fmcyro-zijkois2-c998-s-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:18 | ~$3 | 2026-12-16 21:26 | SUCCEEDED | 78,688,392 | 3.00 | ~$2.8 | 0.0033 (bench-mgadam, 147088392) |
+| sextet-s3 | `jac-hntpka-zijkois2-c998-x-s3` | 1953 | `s3://fern-runs/backup1024/jac-hntpka-zijkois2-c998-x-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 | 2026-12-16 21:23 | SUCCEEDED | 18,071,592 | 3.00 | ~$2.8 | 0.0032 (bench-mgadam, 86471592) |
+| bellman-s3 | `jac-rvqueb-zijkois2-c998-b-s3` | 1954 | `s3://fern-runs/backup1024/jac-rvqueb-zijkois2-c998-b-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:19 | ~$3 | 2026-12-17 05:04 | SUCCEEDED | 5,671,704 | 3.00 | ~$2.8 | 0.0032 (bench-mgadam, 74071704) |
+| finish-s3 | `jac-klvmsg-zijkois2-c998-xb-s3` | 1955 | `s3://fern-runs/backup1024/jac-klvmsg-zijkois2-c998-xb-s3/` | L4 (g6.4xlarge, spot) | 2026-12-16 18:20 | ~$3 | 2026-12-17 04:41 | SUCCEEDED | 13,804,489 | 3.00 | ~$2.8 | 0.0034 (bench-mgadam, 82204489) |
 
 **Launch, 2026-12-16.** Jobs 1944-1955 were submitted from 18:12 to
 18:20 UTC from main d66b459, on spot g6.4xlarge in us-east-1 or
@@ -114,3 +114,89 @@ $34.
 The rates were steady. Over three hours sampled played 77.3 to 78.7
 million games, sextet 18.0 to 18.1 and Bellman 5.6 to 5.7, at a median of
 270,000 to 275,000, 63,000 and 20,000 plies a second.
+
+## Results, 2026-12-17
+
+Everything is at `set score ply 0`, all decisions. Loss, the mean over
+three seeds of each run's three newest checkpoints at 3.00 training hours:
+
+| benchmark | parent | sampled | sextet | Bellman | finish |
+|---|---:|---:|---:|---:|---:|
+| `bench-mgadam` | 0.0032 | 0.0035 | 0.0032 | 0.0032 | 0.0033 |
+| `bench-money` | 0.0084 | 0.0082 | 0.0080 | 0.0079 | 0.0079 |
+| `bench-mc0` | 0.0048 | 0.0049 | 0.0047 | 0.0048 | 0.0047 |
+| `puretd-jacoby` | 0.0029 | 0.0030 | 0.0028 | 0.0029 | 0.0029 |
+
+**Paired against sextet, as designed:** each seed's difference is the
+mean over the three newest checkpoints, newest with newest. Units are
+0.0001 of equity a decision; negative is better than sextet. The interval
+is Student's t over the three seeds (2 degrees of freedom). The benchmark
+error is that of the same mean over the benchmark's games, which the
+interval does not include, since the seeds share the benchmark.
+
+| benchmark | contrast | s1 / s2 / s3 | mean | 95% t | benchmark error |
+|---|---|---|---:|---:|---:|
+| `bench-mgadam` | sampled less sextet | +3.0 / +2.1 / +2.4 | +2.5 | ±1.2 | 1.3 |
+| `bench-money` | sampled less sextet | +4.2 / +1.0 / -0.6 | +1.5 | ±6.1 | 1.2 |
+| `bench-mc0` | sampled less sextet | +2.3 / +1.8 / -0.0 | +1.4 | ±3.1 | 1.8 |
+| `puretd-jacoby` | sampled less sextet | +1.2 / +2.0 / +0.8 | +1.3 | ±1.5 | 0.8 |
+| `bench-mgadam` | bellman less sextet | -0.1 / -1.2 / +0.3 | -0.3 | ±1.9 | 0.4 |
+| `bench-money` | bellman less sextet | -0.7 / -2.5 / +0.5 | -0.9 | ±3.7 | 0.8 |
+| `bench-mc0` | bellman less sextet | +2.1 / -0.1 / -1.2 | +0.3 | ±4.2 | 0.6 |
+| `puretd-jacoby` | bellman less sextet | +0.5 / +0.6 / -0.3 | +0.3 | ±1.2 | 0.4 |
+| `bench-mgadam` | finish less sextet | -0.5 / -0.7 / +2.1 | +0.3 | ±3.9 | 0.4 |
+| `bench-money` | finish less sextet | -1.5 / +0.7 / -1.4 | -0.7 | ±3.1 | 1.0 |
+| `bench-mc0` | finish less sextet | +0.5 / -0.3 / -0.8 | -0.2 | ±1.7 | 0.5 |
+| `puretd-jacoby` | finish less sextet | +0.2 / +0.6 / -0.1 | +0.2 | ±0.9 | 0.3 |
+
+**Paired over the last hour:** the same with every checkpoint after 2 h
+averaged, 47 to 54 a run and 24 for finish. A single checkpoint moves by
+0.5 to 2.2 units within that hour, so this is the steadier figure. It was
+planned before the contrasts were seen, as a second look.
+
+| benchmark | contrast | s1 / s2 / s3 | mean | 95% t | benchmark error |
+|---|---|---|---:|---:|---:|
+| `bench-mgadam` | sampled less sextet | +2.0 / +2.6 / +1.7 | +2.1 | ±1.1 | 0.9 |
+| `bench-money` | sampled less sextet | +0.8 / +0.9 / +1.1 | +0.9 | ±0.4 | 1.1 |
+| `bench-mc0` | sampled less sextet | +2.1 / +2.5 / +0.2 | +1.6 | ±3.1 | 1.2 |
+| `puretd-jacoby` | sampled less sextet | +0.8 / +1.8 / +1.0 | +1.2 | ±1.3 | 0.6 |
+| `bench-mgadam` | bellman less sextet | -0.2 / -0.6 / -0.3 | -0.4 | ±0.4 | 0.3 |
+| `bench-money` | bellman less sextet | -0.5 / -0.3 / -0.2 | -0.3 | ±0.5 | 0.4 |
+| `bench-mc0` | bellman less sextet | +1.2 / -0.9 / -0.5 | -0.0 | ±2.8 | 0.4 |
+| `puretd-jacoby` | bellman less sextet | -0.2 / +0.2 / -0.3 | -0.1 | ±0.6 | 0.2 |
+| `bench-mgadam` | finish less sextet | +0.2 / -0.3 / +0.7 | +0.2 | ±1.3 | 0.3 |
+| `bench-money` | finish less sextet | -1.5 / +0.2 / -1.3 | -0.9 | ±2.4 | 0.5 |
+| `bench-mc0` | finish less sextet | +0.3 / -0.6 / -1.0 | -0.4 | ±1.7 | 0.3 |
+| `puretd-jacoby` | finish less sextet | -0.7 / +0.0 / -0.5 | -0.4 | ±0.9 | 0.2 |
+
+- **Sampled is behind sextet.** On the primary benchmark it loses 0.0002
+  more, and the interval excludes 0 by either measure. The sign is the same
+  on all four benchmarks, but the others' gaps are smaller, 0.0001 to 0.0002,
+  and only `bench-money`'s last-hour interval excludes 0, at a gap inside
+  its benchmark error. On `bench-mgadam` the gap is about two benchmark
+  errors. Sampled ends level with the parent or behind it but for
+  `bench-money`, after 77 to 79 million games.
+- **Bellman and sextet are level.** The mean differences are all within
+  0.0001, of either sign, with a third of the games. The last-hour
+  intervals allow at most 0.0001 either way on three benchmarks and 0.0003
+  on `bench-mc0`.
+- **The Bellman finish is level with sextet** after its hour, and with the
+  Bellman arm: no difference of means exceeds 0.0001 and no interval over
+  the last hour excludes 0. A gain below 0.0001 to 0.0003 would not show here.
+- **Three hours at this rate gain little on the parent.** Over the last hour sextet, Bellman
+  and finish are 0.0004 to 0.0005 ahead of it on `bench-money` (benchmark
+  error 0.0002), within 0.0001 on the other three. None is a new best.
+
+**The seeds pair less than the design supposed.** A checkpoint steps the
+optimizer's partial batch early, and the arms save at different intervals,
+so from the first checkpoint on even finish and sextet, the same recipe
+until 2 h, are different nets. Their difference before the switch is
+therefore a null contrast that sizes the noise: from 1.5 to 2 h its means
+are -0.6 to +0.6 units, where those of Bellman and finish over the last
+hour are -0.9 to +0.2.
+
+Made by fern eaeec82 with `tools/sky/score-hours.sh -k 3 -b hntpka
+backup1024 <bench>` (`verdict-k3.txt`), and at full precision by `score.py`
+(673 nets on four benchmarks, its sums checked against `score`'s own) and
+`analyse.py` (`tables.txt`, with the contrasts against the parent, by kind
+of decision and over time), all in `../runs/backup1024-measure/`.
