@@ -57,21 +57,21 @@ environment`:
 
 ### A sandbox's ssh config
 
-A sandbox's `~/.ssh` is the Mac's `~/.aoe-keys/<profile>`, mounted
-read-only. After `sky launch -c <cluster>` provisions a cluster, and in
-`sky status`, `queue`, `start`, `stop` and `down`, the client writes the
+A sandbox's `~/.ssh` is the Mac's `~/.aoe-keys/ferngammon`, mounted
+read-only: the profiles `ferngammon` and `ferngammon-s3` share that one
+directory (`extra_volumes` in each profile's `config.toml`). After
+`sky launch -c <cluster>` provisions a cluster, and in `sky status`,
+`queue`, `start`, `stop` and `down`, the client writes the
 cluster's ssh entry to `~/.sky/generated/ssh/<cluster>`, which is
 writable, and makes sure `~/.ssh/config` begins with a line including
 those entries. It writes `~/.ssh/config` only to create it or to add
 that line. With no config there, it stops with `OSError: [Errno 30]
 Read-only file system: '/root/.ssh/config'` and exits 1, though the
-cluster is up and its job submitted. Give each profile's keys the line
-it wants, once per Mac:
+cluster is up and its job submitted. Give the keys the line it wants, once
+per Mac:
 
-    for p in ferngammon ferngammon-s3; do
-        printf 'Include ~/.sky/generated/ssh/*\n' \
-            > ~/.aoe-keys/$p/config
-    done
+    printf 'Include ~/.sky/generated/ssh/*\n' \
+        > ~/.aoe-keys/ferngammon/config
 
 Then those commands and `ssh <cluster>` work in a sandbox, and the
 client never writes the file. Managed jobs (`sky jobs launch`, which the
