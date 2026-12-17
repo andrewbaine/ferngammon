@@ -81,18 +81,25 @@ leaves them out. What fern plays for you after `end game` is not yours.
 With two humans, both sides' errors are asked, by name. Abandoning a game
 forgets its decisions.
 
-**What is an error.** The decisions are judged together when the game
-ends, by the net loaded then. A choice is an error if its loss, rounded to
-the thousandth, is at least the threshold, which is the tutor's rule. A
+**What is an error.** A choice is an error if its loss, rounded to the
+thousandth, is at least the threshold, which is the tutor's rule. A
 retry passes if it is not an error. Losses are for the cube at 1, as in
 `hint`. With no net, or one of other rules, there is no quiz.
+
+**When they are judged.** In the background, as the game goes: each
+decision is handed to a thread of its own as soon as it is made, and the
+game goes on without waiting. At the end of the game fern waits only for
+what is not yet judged, often just the last decision or two. One judge
+covers the whole quiz, so a new net, bearoff database or `set quiz ply`
+during a game has its earlier decisions judged again. A new threshold does
+not, since the losses are kept. The results do not depend on timing.
 
 **Depth.** At 0-ply the losses are those the tutor and `hint` give. At
 n-ply a play is worth `-En` of the position it leads to, and the cube is
 decided by `search_cube` (`src/search.h`). Only the plays a filter keeps
 are searched, as `score` does it, and always the one you chose, then or
-in the quiz. The wait this adds at the end of a game has to be measured,
-and the README should give it.
+in the quiz. The time a decision takes at each depth, and the wait left at
+the end of a game, have to be measured, and the README should give them.
 
 **The tutor** is unchanged. With both on, it tells you of an error as you
 make it and the quiz asks about it later.
@@ -108,6 +115,12 @@ offer would hold back the next game and break scripts that play several.
   from its messages, so that both use one definition of a loss.
 - The list grows as needed and is cleared by each new game. Each entry
   holds the `GameState` before the choice, the dice and the choice.
+- One worker thread takes decisions from the list in order. It has its own
+  `Search`, and works on copies, never on the table's game. Before the net
+  or the database is changed, trained or freed, and at exit or a new game,
+  the worker is stopped and waited for. `make tsan` covers it.
+- The values of the plays searched are kept with the decision, so that most
+  answers in the quiz are judged at once.
 - A question is drawn as a game's board, with its dice and cube. Its JSON
   says it is a quiz, so that the page does not put it in the URL: a
   reload would otherwise start a game from it.
