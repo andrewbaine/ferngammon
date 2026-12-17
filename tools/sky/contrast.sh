@@ -9,10 +9,13 @@
 # against b's, newest with newest, averaged; then the mean over the seeds
 # and its 95% interval by Student's t on seeds less one degrees of freedom. Negative is
 # a better. The runs must be in ../runs/<exp> (tools/sky/score-hours.sh
-# syncs them). Run from a worktree with build/fern built.
+# syncs them). Run from a worktree with build/fern built, or name
+# another fern in FERN, such as the build a run was first scored with.
 set -eu
 [ $# -eq 4 ] || { echo "usage: tools/sky/contrast.sh <exp> <bench> <a> <b>" >&2; exit 2; }
 bench=$2 a=$3 b=$4 L=../runs/$1
+FERN=${FERN:-./build/fern}
+[ -x "$FERN" ] || { echo "$FERN: not built" >&2; exit 1; }
 # An arm with an id (tools/sky/names.sh) may be named by its id alone.
 stem() {
     for r in "$L"/*-"$1"-*-s1; do
@@ -45,7 +48,7 @@ for k in ${SEEDS:-1 2 3}; do
     sum=0; n=0
     for x in $ga; do
         y=$1; shift
-        d=$(printf 'set threads 8\nscore %s %s %s\n' $bench $L/$a-s$k/run/$x.net $L/$b-s$k/run/$y.net | ./build/fern 2>&1 |
+        d=$(printf 'set threads 8\nscore %s %s %s\n' $bench $L/$a-s$k/run/$x.net $L/$b-s$k/run/$y.net | "$FERN" 2>&1 |
             grep 'ply 0: all' | sed -n 's/.*a-b \([-+0-9.]*\) .*/\1/p')
         [ -n "$d" ] || { echo "$a-s$k: no paired score of $x.net against $b-s$k's $y.net" >&2; exit 1; }
         sum=$(calc "$sum + $d"); n=$((n+1))
