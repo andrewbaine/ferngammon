@@ -142,7 +142,7 @@ A session takes one bead from start to finish, then stops:
     bd search / bd create             # find or make the bead
     bd update fg-xxx --claim --actor <worktree>
     git switch -c fg-xxx main         # git switch fg-xxx to resume one
-    ...                               # implement, make test, commit
+    ...                               # implement, test, commit
     ...                               # land the plane (below)
 
 Then stop and wait. Do not take another bead unasked, and do not end
@@ -164,17 +164,19 @@ changed.
 Every bead gets a branch of its own, named after its id, made from main
 inside your worktree. Switch only from a clean tree whose branch has
 landed or is left for later. Commit on the bead's branch, each commit
-passing `make test`, and put the bead's id in the commit messages.
+passing `make test`, and put the bead's id in the commit messages. A
+docs-only change is the exception, here and wherever this file asks for
+tests: it runs none ("Build and test").
 
 You land your own work. Merges to main are fast-forward only, so main's
-history is a straight line of commits that each passed `make test`. Land
-when the work is done, or when a piece of it stands on its own and is
-worth having on main; passing tests alone is not a reason to land.
-Rebase onto main, check `make test` still passes there, and fast-forward
-main:
+history is a straight line of commits that each passed `make test` or
+changed only docs. Land when the work is done, or when a piece of it
+stands on its own and is worth having on main; passing tests alone is not
+a reason to land. Rebase onto main, check `make test` still passes there,
+and fast-forward main:
 
     git -c core.checkStat=minimal rebase main
-    make test
+    make test                         # not for a docs-only branch
     git -C ../main merge --ff-only <branch>
 
 The `-c` is for the sandboxes. On their mount of the Mac's disk a file's
@@ -225,7 +227,8 @@ steps 1 and 9 still apply: file what is left, report and hand off.
    Nothing is left only in your head, a code comment or the report.
 2. **Run the gates.** `make test`, and `make asan` or `make tsan` where
    "Build and test" asks, with no new warnings. Never land a failure:
-   fix it, or stop early (below) and say why.
+   fix it, or stop early (below) and say why. A docs-only branch skips
+   this step and the `make test` in step 4.
 3. **Commit.** Everything on the bead's branch, the bead's id in each
    message, a note in the bead of what each commit does. `git status`
    is clean.
@@ -381,9 +384,17 @@ several times that on a loaded machine. `make asan` takes about 15 min
 and `make tsan` about 37 min: give the shell timeouts to match.
 README.md ("Building") explains the build: objects, flags, ccache.
 
-- Run `make test` after every change. Also run `make asan` after changes to
-  `expand.c`, `state.c` or `net.c`, and `make tsan` after changes to the thread
-  pool, `net_pool_eval`, `lockstep.c`, `lookahead.c` or `match_play`.
+- **Docs-only changes run no tests**, neither before a commit nor when
+  landing, even if main has moved. A branch is docs-only when every file
+  it changes is Markdown: `git diff --name-only main...HEAD` lists only
+  `*.md`. `HELP` text, comments in source, scripts, the Makefile and data
+  such as `jobs/runs.tsv` are not docs, and a branch that changes any of
+  them is tested whole. Say in the bead's notes and the report that tests
+  were not run because the change is docs only, never that they passed.
+- Run `make test` after every other change. Also run `make asan` after
+  changes to `expand.c`, `state.c` or `net.c`, and `make tsan` after changes
+  to the thread pool, `net_pool_eval`, `lockstep.c`, `lookahead.c` or
+  `match_play`.
 - Run `make gcc` (about 5 min, needs docker) before landing a change to C
   sources or the Makefile: clang on the Mac misses gcc's warnings and
   glibc's alignment. After changing a heap allocation, run

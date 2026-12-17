@@ -18,14 +18,15 @@ it. With no bead claimed, only steps 1 and 9 apply.
    linked with `bd dep add` if it bears on yours.
 2. **Run the gates.** `make test`, plus `make asan` or `make tsan` where
    AGENTS.md's "Build and test" asks for them, with no new warnings. Never
-   land a failure: fix it, or stop early and say why.
+   land a failure: fix it, or stop early and say why. A docs-only branch,
+   as AGENTS.md defines it, runs no tests here or in step 4.
 3. **Commit.** Everything goes on the bead's branch, with the bead's id in
    each message and a note on the bead for each commit. `git status` is
    clean.
-4. **Land** (done work only). `git rebase main`, `make test`, then
-   `git -C ../main merge --ff-only fg-xxx`, rebasing again if main has
-   moved. Check that `git -C ../main status -sb` shows main level with
-   origin/main. If not, `git -C ../main push origin main`.
+4. **Land** (done work only). `git -c core.checkStat=minimal rebase main`,
+   `make test`, then `git -C ../main merge --ff-only fg-xxx`, rebasing
+   again if main has moved. Check that `git -C ../main status -sb` shows
+   main level with origin/main. If not, `git -C ../main push origin main`.
 5. **Record what git does not hold.** Runs in `../runs`, S3 files and
    cloud jobs go in the bead's notes. A job still running needs a collect
    bead.

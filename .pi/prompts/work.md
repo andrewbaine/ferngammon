@@ -54,7 +54,8 @@ bead): $ARGUMENTS
 5. Keep the notes current at the points AGENTS.md names: each measurement
    or finding, a change of approach, before each commit, and every change
    made outside git (`../runs`, S3, cloud jobs) when you make it.
-6. Implement, `make test`, commit with the bead's id in the message.
+6. Implement, `make test` (not for a docs-only change, as AGENTS.md
+   defines it), commit with the bead's id in the message.
 7. Before closing, add a summary note: what was done, the results, and
    where they live. Then land on main, close the bead, and delete its
    branch, as AGENTS.md says.
