@@ -38,19 +38,16 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # gnubg, for `match` against it, tools/gnubg and checking the prompt against
-# the real thing. The version is checked because it decides the play: 1.08's
-# nets are not 1.07's, with which gnubg's kept benchmark scores were made
-# (docs/rollouts.md, "Scoring gnubg"). A base image whose Ubuntu has another
-# version fails here rather than change it unseen. The package puts gnubg in
-# /usr/games, which is not on the PATH, so it is linked. Only its recommended
-# packages, themes and sounds for its window, are left out.
+# the real thing. The last step checks its version, because that decides the
+# play: 1.08's nets are not 1.07's, with which gnubg's kept benchmark scores
+# were made (docs/rollouts.md, "Scoring gnubg"). A base image whose Ubuntu
+# has another version fails there rather than change it unseen. The package
+# puts gnubg in /usr/games, which is not on the PATH, so it is linked. Only
+# its recommended packages, themes and sounds for its window, are left out.
 ARG GNUBG_VERSION=1.08.003
-RUN /bin/bash -euo pipefail -c ' \
-      apt-get update; \
-      apt-get install -y --no-install-recommends gnubg; \
-      rm -rf /var/lib/apt/lists/*; \
-      ln -s /usr/games/gnubg /usr/local/bin/gnubg; \
-      gnubg --version < /dev/null | grep -F "GNU Backgammon ${GNUBG_VERSION} "'
+RUN apt-get update && apt-get install -y --no-install-recommends gnubg \
+    && ln -s /usr/games/gnubg /usr/local/bin/gnubg \
+    && rm -rf /var/lib/apt/lists/*
 
 # GitHub's host keys, so that an agent can push main when it lands. They are
 # system-wide because ~/.ssh is mounted from the host and may hold only a
@@ -177,5 +174,6 @@ RUN /bin/bash -euo pipefail -c ' \
       test "$(claude --version)" = "${CLAUDE_VERSION} (Claude Code)"; \
       test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"; \
       bd --version | grep -qF "${BD_VERSION}"; \
+      gnubg --version < /dev/null | grep -F "GNU Backgammon ${GNUBG_VERSION} " > /dev/null; \
       aws --version | grep -qF "aws-cli/${AWS_CLI_VERSION} "; \
       sky --version | grep -qxF "skypilot, version ${SKY_VERSION}"'
