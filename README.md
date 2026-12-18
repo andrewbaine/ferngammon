@@ -29,8 +29,7 @@ on Linux it is libedit-dev; `make LIBEDIT=` builds without). Commands typed ther
 them in later sessions too. `fern <file>` reads commands from a file, and
 `fern --exec <command>` runs one. A training job is a script:
 
-    set cube use on
-    set jacoby on
+    set cube use off
     set hidden 128,64
     set activation relu
     set episodes 2000000
@@ -665,6 +664,19 @@ otherwise the turn goes on from the position the action left, which is
 trained like any other, by the run's backup. So the net learns `hold` and
 `owned` from the turns that reach them, and every backup stays as cheap
 under the cube as without it.
+
+To train under cubeful or Jacoby rules, start from a trained cubeless or
+dmp net that already plays the checkers. Load its weights before starting
+the new run. From random weights, self-play under the cube can collapse
+into a drop attractor in which every game ends at the first double, leaving
+the net no checker play to learn from. In the
+[December 18 pilot](docs/experiments/early1024.md#design-2026-12-18),
+a 512,512 Jacoby net (adam 1e-4, batch 1024, 256 slots, sampled, seed 2101)
+dropped 95% of doubles at 1,000 games, 99% at 20,000 and 100% from
+40,000 on. Its TD error reached zero from 160,000 games, and its probe
+against random stayed at 72.5% wins from 100,000. Cubeful gave the same
+figures through 100,000 games. Under cubeless rules, the same settings
+won every probe game by 20,000 games.
 
 The cube was once decided at 1-ply, from backups over all 21 rolls,
 while the moves were chosen at 0-ply. That split each turn between two
