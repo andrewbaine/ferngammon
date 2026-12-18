@@ -22,8 +22,8 @@
 # two move together, and the tag follows the host's aoe (aoe --version). For
 # a new tag's digest:
 #   docker buildx imagetools inspect ghcr.io/agent-of-empires/aoe-dev-sandbox:<ver>
-ARG AOE_VERSION=1.28.0
-ARG AOE_DIGEST=sha256:2ca4ac60a13c4ca92283d808008516bf6f1386b57cbc7cd4469eb05afa28b4cd
+ARG AOE_VERSION=1.29.0
+ARG AOE_DIGEST=sha256:9b3559d84879703b4d4b68d8a1d33a7c4c3fa9282284c4c0dbf65410c346ab2e
 FROM ghcr.io/agent-of-empires/aoe-dev-sandbox:${AOE_VERSION}@${AOE_DIGEST}
 
 RUN apt-get update && apt-get install -y \
