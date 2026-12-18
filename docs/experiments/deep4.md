@@ -127,22 +127,22 @@ runs on launch.sh's command line.
 | cbl3-s1 | `cbl-ofnpoe-rqqydws1-c998-x-s1` | 1935 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:13 | SUCCEEDED | 32,900,000 | 7.17 | ~$4.1 | 0.0019 (bench-cl512, 96090937) |
 | jac3-s2 | `jac-yfumjc-zijkois2-c998-x-s2` | 1936 | `s3://fern-runs/deep4/jac-yfumjc-zijkois2-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-14 05:23 | SUCCEEDED | 43,990,000 | 7.29 | ~$4.2 | 0.0031 (bench-mgadam, 112390000) |
 | cbl3-s2 | `cbl-ofnpoe-rqqydws1-c998-x-s2` | 1937 | `s3://fern-runs/deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-13 14:19 | ~$4.6 | 2026-12-13 21:49 | SUCCEEDED | 32,900,000 | 7.23 | ~$4.1 | 0.0020 (bench-cl512, 96090937) |
-| cbfb-s1 | `cbf-uocguf-lzxbaus1-c9988-b-s1` | 1956 | `s3://fern-runs/deep4/cbf-uocguf-lzxbaus1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 06:55 | SUCCEEDED | 5,500,000 | 3.57 | ~$2.0 |  |
-| cbfx-s1 | `cbf-wceuoo-lzxbaus1-c9988-x-s1` | 1957 | `s3://fern-runs/deep4/cbf-wceuoo-lzxbaus1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 01:28 | SUCCEEDED | 17,700,000 | 3.60 | ~$2.1 |  |
-| jacb-s1 | `jac-tayczg-wgntlxs1-c9988-b-s1` | 1958 | `s3://fern-runs/deep4/jac-tayczg-wgntlxs1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 14:50 | SUCCEEDED | 5,800,000 | 3.65 | ~$2.1 |  |
-| jacx-s1 | `jac-gkebuk-wgntlxs1-c9988-x-s1` | 1959 | `s3://fern-runs/deep4/jac-gkebuk-wgntlxs1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 22:19 | SUCCEEDED | 18,500,000 | 3.61 | ~$2.1 |  |
-| cblb-s1 | `cbl-ivckup-whmppis1-c9988-b-s1` | 1960 | `s3://fern-runs/deep4/cbl-ivckup-whmppis1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 02:10 | SUCCEEDED | 4,300,000 | 3.62 | ~$2.1 |  |
-| cblx-s1 | `cbl-mlfoun-whmppis1-c9988-x-s1` | 1961 | `s3://fern-runs/deep4/cbl-mlfoun-whmppis1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 01:52 | SUCCEEDED | 14,700,000 | 3.78 | ~$2.2 |  |
-| dmpb-s1 | `dmp-uisqis-pzppkos1-c9988-b-s1` | 1962 | `s3://fern-runs/deep4/dmp-uisqis-pzppkos1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 10:58 | SUCCEEDED | 3,900,000 | 3.85 | ~$2.2 |  |
-| dmpx-s1 | `dmp-yhteqz-pzppkos1-c9988-x-s1` | 1963 | `s3://fern-runs/deep4/dmp-yhteqz-pzppkos1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 05:50 | SUCCEEDED | 13,100,000 | 3.77 | ~$2.2 |  |
-| cbfb-s2 | `cbf-uocguf-lzxbaus1-c9988-b-s2` | 1964 | `s3://fern-runs/deep4/cbf-uocguf-lzxbaus1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 08:28 | SUCCEEDED | 5,500,000 | 3.58 | ~$2.0 |  |
-| cbfx-s2 | `cbf-wceuoo-lzxbaus1-c9988-x-s2` | 1971 | `s3://fern-runs/deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 22:07 | ~$2.4 | 2026-12-17 14:14 | SUCCEEDED | 17,700,000 | 3.58 | ~$2.0 |  |
-| jacb-s2 | `jac-tayczg-wgntlxs1-c9988-b-s2` | 1965 | `s3://fern-runs/deep4/jac-tayczg-wgntlxs1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 18:06 | SUCCEEDED | 5,800,000 | 3.64 | ~$2.1 |  |
-| jacx-s2 | `jac-gkebuk-wgntlxs1-c9988-x-s2` | 1966 | `s3://fern-runs/deep4/jac-gkebuk-wgntlxs1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 12:42 | SUCCEEDED | 18,500,000 | 3.70 | ~$2.1 |  |
-| cblb-s2 | `cbl-ivckup-whmppis1-c9988-b-s2` | 1967 | `s3://fern-runs/deep4/cbl-ivckup-whmppis1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 19:52 | SUCCEEDED | 4,300,000 | 3.65 | ~$2.1 |  |
-| cblx-s2 | `cbl-mlfoun-whmppis1-c9988-x-s2` | 1968 | `s3://fern-runs/deep4/cbl-mlfoun-whmppis1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 08:48 | SUCCEEDED | 14,700,000 | 3.92 | ~$2.2 |  |
-| dmpb-s2 | `dmp-uisqis-pzppkos1-c9988-b-s2` | 1969 | `s3://fern-runs/deep4/dmp-uisqis-pzppkos1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 03:09 | SUCCEEDED | 3,900,000 | 3.66 | ~$2.1 |  |
-| dmpx-s2 | `dmp-yhteqz-pzppkos1-c9988-x-s2` | 1970 | `s3://fern-runs/deep4/dmp-yhteqz-pzppkos1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 10:29 | SUCCEEDED | 13,100,000 | 3.73 | ~$2.1 |  |
+| cbfb-s1 | `cbf-uocguf-lzxbaus1-c9988-b-s1` | 1956 | `s3://fern-runs/deep4/cbf-uocguf-lzxbaus1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 06:55 | SUCCEEDED | 5,500,000 | 3.57 | ~$2.0 | 0.0030 (bench-gadam, 118639906) |
+| cbfx-s1 | `cbf-wceuoo-lzxbaus1-c9988-x-s1` | 1957 | `s3://fern-runs/deep4/cbf-wceuoo-lzxbaus1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 01:28 | SUCCEEDED | 17,700,000 | 3.60 | ~$2.1 | 0.0030 (bench-gadam, 130839906) |
+| jacb-s1 | `jac-tayczg-wgntlxs1-c9988-b-s1` | 1958 | `s3://fern-runs/deep4/jac-tayczg-wgntlxs1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 14:50 | SUCCEEDED | 5,800,000 | 3.65 | ~$2.1 | 0.0029 (bench-mgadam, 111140000) |
+| jacx-s1 | `jac-gkebuk-wgntlxs1-c9988-x-s1` | 1959 | `s3://fern-runs/deep4/jac-gkebuk-wgntlxs1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 22:19 | SUCCEEDED | 18,500,000 | 3.61 | ~$2.1 | 0.0030 (bench-mgadam, 123840000) |
+| cblb-s1 | `cbl-ivckup-whmppis1-c9988-b-s1` | 1960 | `s3://fern-runs/deep4/cbl-ivckup-whmppis1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 02:10 | SUCCEEDED | 4,300,000 | 3.62 | ~$2.1 | 0.0019 (bench-cl512, 96790937) |
+| cblx-s1 | `cbl-mlfoun-whmppis1-c9988-x-s1` | 1961 | `s3://fern-runs/deep4/cbl-mlfoun-whmppis1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 01:52 | SUCCEEDED | 14,700,000 | 3.78 | ~$2.2 | 0.0019 (bench-cl512, 107190937) |
+| dmpb-s1 | `dmp-uisqis-pzppkos1-c9988-b-s1` | 1962 | `s3://fern-runs/deep4/dmp-uisqis-pzppkos1-c9988-b-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 10:58 | SUCCEEDED | 3,900,000 | 3.85 | ~$2.2 | 0.0015 (bench-dmp512, 88210609) |
+| dmpx-s1 | `dmp-yhteqz-pzppkos1-c9988-x-s1` | 1963 | `s3://fern-runs/deep4/dmp-yhteqz-pzppkos1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 05:50 | SUCCEEDED | 13,100,000 | 3.77 | ~$2.2 | 0.0015 (bench-dmp512, 97410609) |
+| cbfb-s2 | `cbf-uocguf-lzxbaus1-c9988-b-s2` | 1964 | `s3://fern-runs/deep4/cbf-uocguf-lzxbaus1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 08:28 | SUCCEEDED | 5,500,000 | 3.58 | ~$2.0 | 0.0030 (bench-gadam, 118639906) |
+| cbfx-s2 | `cbf-wceuoo-lzxbaus1-c9988-x-s2` | 1971 | `s3://fern-runs/deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 22:07 | ~$2.4 | 2026-12-17 14:14 | SUCCEEDED | 17,700,000 | 3.58 | ~$2.0 | 0.0029 (bench-gadam, 130839906) |
+| jacb-s2 | `jac-tayczg-wgntlxs1-c9988-b-s2` | 1965 | `s3://fern-runs/deep4/jac-tayczg-wgntlxs1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 18:06 | SUCCEEDED | 5,800,000 | 3.64 | ~$2.1 | 0.0030 (bench-mgadam, 111140000) |
+| jacx-s2 | `jac-gkebuk-wgntlxs1-c9988-x-s2` | 1966 | `s3://fern-runs/deep4/jac-gkebuk-wgntlxs1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 12:42 | SUCCEEDED | 18,500,000 | 3.70 | ~$2.1 | 0.0029 (bench-mgadam, 123840000) |
+| cblb-s2 | `cbl-ivckup-whmppis1-c9988-b-s2` | 1967 | `s3://fern-runs/deep4/cbl-ivckup-whmppis1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 19:52 | SUCCEEDED | 4,300,000 | 3.65 | ~$2.1 | 0.0019 (bench-cl512, 96790937) |
+| cblx-s2 | `cbl-mlfoun-whmppis1-c9988-x-s2` | 1968 | `s3://fern-runs/deep4/cbl-mlfoun-whmppis1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 08:48 | SUCCEEDED | 14,700,000 | 3.92 | ~$2.2 | 0.0019 (bench-cl512, 107190937) |
+| dmpb-s2 | `dmp-uisqis-pzppkos1-c9988-b-s2` | 1969 | `s3://fern-runs/deep4/dmp-uisqis-pzppkos1-c9988-b-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 03:09 | SUCCEEDED | 3,900,000 | 3.66 | ~$2.1 | 0.0015 (bench-dmp512, 88210609) |
+| dmpx-s2 | `dmp-yhteqz-pzppkos1-c9988-x-s2` | 1970 | `s3://fern-runs/deep4/dmp-yhteqz-pzppkos1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-16 21:48 | ~$2.4 | 2026-12-17 10:29 | SUCCEEDED | 13,100,000 | 3.73 | ~$2.1 | 0.0015 (bench-dmp512, 97410609) |
 
 **Launch, stage 1: 2026-12-13.** Jobs 1926-1937 were submitted from
 14:19 to 14:29 UTC from main a0ccf12, on spot g6.4xlarge in us-east-1
@@ -282,3 +282,68 @@ On the benchmarks, against PureTD 4L, fern's 4L is ahead at dmp on every benchma
 cubeful on fern's four and behind on `puretd-cubeful`, and behind under
 jacoby and cubeless by up to 0.0011. The table and the matches are in the
 [catalogue](../results.md) ("Against gnubg and PureTD").
+
+**Results, stage 2 — 2026-12-17.** Every leg's final at 0-ply, paired, by
+`../runs/deep4-stage2/score.py` (fern 8d4c98a; 498 scores; its `finals.tsv`,
+`hours.tsv` and `tables.txt` hold every split). Negative is better for the
+first net named; figures are `s1` / `s2`, the stage 2 seeds, with the
+larger error. Both legs of a rules start from the same stage 1 `s1` final,
+the parent here, and end within 0.3 training hours of each other, so their
+finals are at equal hours. Bellman less sextet pairs the same seed;
+"behind" is the moves, where neither missed, of the mover 11 or more pips
+behind with two or more checkers back.
+
+| rules | benchmark | Bellman less sextet | behind, 2+ back | Bellman less parent | sextet less parent |
+|---|---|---|---|---|---|
+| cubeful | `bench-gadam` | -0.0001 / +0.0001 (0.0001) | -0.0000 / +0.0000 (0.0002) | -0.0002 / -0.0002 (0.0001) | -0.0001 / -0.0003 (0.0001) |
+| cubeful | `bench-ref` | -0.0000 / -0.0001 (0.0001) | +0.0001 / -0.0003 (0.0004) | -0.0000 / -0.0001 (0.0001) | -0.0000 / +0.0000 (0.0001) |
+| cubeful | `bench-cube0` | +0.0000 / -0.0001 (0.0001) | +0.0001 / -0.0001 (0.0002) | -0.0002 / -0.0001 (0.0001) | -0.0002 / -0.0000 (0.0002) |
+| cubeful | `bench-c3m` | -0.0000 / -0.0001 (0.0001) | -0.0001 / -0.0002 (0.0002) | -0.0001 / -0.0002 (0.0002) | -0.0001 / -0.0001 (0.0002) |
+| cubeful | `puretd-cubeful` | +0.0000 / +0.0001 (0.0001) | -0.0000 / -0.0000 (0.0002) | +0.0000 / +0.0001 (0.0001) | +0.0000 / -0.0000 (0.0001) |
+| jacoby | `bench-mgadam` | -0.0001 / +0.0001 (0.0001) | -0.0001 / +0.0002 (0.0002) | -0.0001 / -0.0000 (0.0001) | -0.0000 / -0.0001 (0.0001) |
+| jacoby | `bench-money` | -0.0001 / +0.0000 (0.0002) | -0.0002 / +0.0000 (0.0002) | +0.0001 / +0.0002 (0.0002) | +0.0002 / +0.0002 (0.0002) |
+| jacoby | `bench-mc0` | +0.0001 / +0.0001 (0.0001) | -0.0000 / -0.0001 (0.0002) | -0.0001 / -0.0001 (0.0001) | -0.0001 / -0.0002 (0.0002) |
+| jacoby | `puretd-jacoby` | +0.0000 / -0.0002 (0.0001) | -0.0000 / -0.0004 (0.0002) | +0.0001 / +0.0000 (0.0001) | +0.0000 / +0.0002 (0.0001) |
+| cubeless | `bench-cl512` | +0.0000 / -0.0000 (0.0000) | +0.0001 / -0.0000 (0.0000) | -0.0000 / -0.0000 (0.0000) | -0.0000 / +0.0000 (0.0000) |
+| cubeless | `bench-cl256` | +0.0000 / -0.0000 (0.0000) | -0.0000 / -0.0000 (0.0001) | -0.0001 / -0.0000 (0.0001) | -0.0001 / -0.0000 (0.0001) |
+| cubeless | `puretd-cubeless` | +0.0000 / +0.0000 (0.0000) | +0.0000 / +0.0000 (0.0001) | -0.0001 / -0.0001 (0.0001) | -0.0001 / -0.0001 (0.0001) |
+| dmp | `bench-dmp512` | +0.0000 / +0.0000 (0.0001) | -0.0001 / -0.0001 (0.0001) | -0.0000 / -0.0000 (0.0001) | -0.0000 / -0.0000 (0.0001) |
+| dmp | `bench-dmp256` | +0.0001 / -0.0000 (0.0000) | +0.0000 / +0.0000 (0.0001) | +0.0000 / -0.0000 (0.0001) | -0.0000 / -0.0000 (0.0001) |
+| dmp | `puretd-dmp` | +0.0001 / +0.0000 (0.0001) | +0.0000 / +0.0000 (0.0002) | +0.0000 / -0.0000 (0.0001) | -0.0001 / -0.0001 (0.0001) |
+
+- **The Bellman finish is level with the sextet finish of the same
+  hours,** on every benchmark of every rules: -0.0002 to +0.0001 over all
+  decisions, each within two errors and most within one, with no sign
+  that holds across both seeds. It played 3.9M to 5.8M games to the
+  sextet's 13.1M to 18.5M. On the behind-with-back-checkers moves, where
+  the money-noise measurement had it learning about twice as fast an
+  hour, it is -0.0004 to +0.0002 (+/- 0.0002), the -0.0004 on one seed of
+  `puretd-jacoby` alone, and level on the three money benchmarks of fern's.
+  By the hour (`hours.tsv`, the mean over benchmarks and both seeds at
+  training hours 1, 2 and 3), Bellman less sextet is -0.00015 to +0.00007,
+  with no trend.
+- **Neither leg gains much on its parent.** Cubeful, both are ahead by
+  0.0000 to 0.0003 on `bench-gadam`, `bench-cube0` and `bench-c3m`, and
+  level on `bench-ref` and `puretd-cubeful`. Cubeless and dmp they are
+  level, -0.0001 to +0.0000. Under jacoby they are level on `bench-mgadam` and
+  `bench-mc0`, and lose 0.0001 to 0.0002 on `bench-money`, the benchmark
+  where stage 1 had gained most, and up to 0.0002 on `puretd-jacoby`.
+- **Against the bests listed before stage 2,** the jacoby legs do not pass
+  their parent, and the cubeless legs with the 3L control
+  (`deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/run/96090937.net`) on fern's two
+  benchmarks and 0.0002 behind it on `puretd-cubeless` (+/- 0.0001); dmp's
+  are level. Cubeful, every leg is level with deep3's 512,512,512 on
+  `bench-gadam` (-0.0001 to +0.0000, +/- 0.0002), the benchmark that
+  judges the rules, and ahead of it on `bench-ref` (-0.0004 / -0.0005, +/-
+  0.0002), `puretd-cubeful` (-0.0003 / -0.0004, +/- 0.0001) and
+  `bench-cube0` (-0.0002 to -0.0004, +/- 0.0003), level on `bench-c3m`.
+  Its doubles lose 0.0008 to 0.0010 more a double on `bench-gadam` (+/-
+  0.0005),
+  where deep3's are its strength, and 0.0007 to 0.0012 less on
+  `bench-cube0`.
+- **PureTD 4L less the legs** is as it was for stage 1: cubeful level on
+  fern's four benchmarks and -0.0009 / -0.0010 on `puretd-cubeful`; jacoby
+  -0.0002 to -0.0011; cubeless -0.0003 to -0.0009; dmp +0.0002 to +0.0006,
+  fern ahead.
+
+MATCHES
