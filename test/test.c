@@ -6058,89 +6058,124 @@ static void test_bearoff_sample(void) {
     }
 }
 
-int main(void) {
+/* Every test, in the order a run of them all takes. Each stands alone, so
+ * that make -j can run them as processes of their own (test/units.sh). */
+static const struct {
+    const char *name;
+    void (*run)(void);
+} tests[] = {
+    {"state", test_state},
+    {"position_id", test_position_id},
+    {"table_alignment", test_table_alignment},
+    {"config", test_config},
+    {"count_limits", test_count_limits},
+    {"basic_plays", test_basic_plays},
+    {"must_use_dice", test_must_use_dice},
+    {"bar", test_bar},
+    {"bearing_off", test_bearing_off},
+    {"win_value", test_win_value},
+    {"game_rules", test_game_rules},
+    {"game_state", test_game_state},
+    {"opening_counts", test_opening_counts},
+    {"random_games", test_random_games},
+    {"odd_boards", test_odd_boards},
+    {"play_parse", test_play_parse},
+    {"golden", test_golden},
+    {"net_gradient", test_net_gradient},
+    {"net_update", test_net_update},
+    {"net_rates", test_net_rates},
+    {"net_optimizers", test_net_optimizers},
+    {"net_values", test_net_values},
+    {"net_grow", test_net_grow},
+    {"sextet", test_sextet},
+    {"noise", test_noise},
+    {"backups", test_backups},
+    {"trainer_opening", test_trainer_opening},
+    {"backup_cube_0ply", test_backup_cube_0ply},
+    {"clamp_target", test_clamp_target},
+    {"net_backup", test_net_backup},
+    {"net_pool", test_net_pool},
+    {"net_threads", test_net_threads},
+    {"schedule", test_schedule},
+    {"lockstep", test_lockstep},
+    {"lockstep_ply", test_lockstep_ply},
+    {"lockstep_ply_resume", test_lockstep_ply_resume},
+    {"lockstep_resume", test_lockstep_resume},
+    {"lockstep_interval", test_lockstep_interval},
+    {"gpu", test_gpu},
+    {"cube", test_cube},
+    {"trainer_cube", test_trainer_cube},
+    {"trainer_cube_0ply", test_trainer_cube_0ply},
+    {"net_file", test_net_file},
+    {"net_player", test_net_player},
+    {"match", test_match},
+    {"puretd", test_puretd},
+    {"pubeval", test_pubeval},
+    {"net_set_rules", test_net_set_rules},
+    {"encode", test_encode},
+    {"net_encode", test_net_encode},
+    {"bench_hashes", test_bench_hashes},
+    {"bench_round_trip", test_bench_round_trip},
+    {"bench_refusals", test_bench_refusals},
+    {"search_exact", test_search_exact},
+    {"lookahead", test_lookahead},
+    {"search_plain", test_search_plain},
+    {"search_one_ply", test_search_one_ply},
+    {"search_rank", test_search_rank},
+    {"judge", test_judge},
+    {"quiz_board", test_quiz_board},
+    {"sample", test_sample},
+    {"rollout_exact", test_rollout_exact},
+    {"rollout_truncated_search", test_rollout_truncated_search},
+    {"rollout_invariants", test_rollout_invariants},
+    {"rollout_file", test_rollout_file},
+    {"score", test_score},
+    {"bearoff_rank", test_bearoff_rank},
+    {"bearoff_cover", test_bearoff_cover},
+    {"bearoff_bellman", test_bearoff_bellman},
+    {"bearoff_known", test_bearoff_known},
+    {"bearoff_prefix", test_bearoff_prefix},
+    {"bearoff_file", test_bearoff_file},
+    {"bearoff_play", test_bearoff_play},
+    {"bearoff_rollout", test_bearoff_rollout},
+    {"bearoff_requirement", test_bearoff_requirement},
+    {"bearoff_search", test_bearoff_search},
+    {"bearoff_match", test_bearoff_match},
+    {"bearoff_training", test_bearoff_training},
+    {"bearoff_sample", test_bearoff_sample},
+};
+enum { TEST_COUNT = sizeof tests / sizeof tests[0] };
+
+/* With no arguments runs every test; with names, only those, in the order
+ * given; with --list, prints the names and runs none. */
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--list") == 0) {
+        for (int i = 0; i < TEST_COUNT; i++)
+            printf("%s\n", tests[i].name);
+        return 0;
+    }
+    for (int a = 1; a < argc; a++) {
+        int found = 0;
+        for (int i = 0; i < TEST_COUNT; i++)
+            found |= strcmp(argv[a], tests[i].name) == 0;
+        if (!found) {
+            fprintf(stderr, "test: no test named %s\n", argv[a]);
+            return 2;
+        }
+    }
     e = expansion_new();
     single = expansion_new();
 
-    test_state();
-    test_position_id();
-    test_table_alignment();
-    test_config();
-    test_count_limits();
-    test_basic_plays();
-    test_must_use_dice();
-    test_bar();
-    test_bearing_off();
-    test_win_value();
-    test_game_rules();
-    test_game_state();
-    test_opening_counts();
-    test_random_games();
-    test_odd_boards();
-    test_play_parse();
-    test_golden();
-    test_net_gradient();
-    test_net_update();
-    test_net_rates();
-    test_net_optimizers();
-    test_net_values();
-    test_net_grow();
-    test_sextet();
-    test_noise();
-    test_backups();
-    test_trainer_opening();
-    test_backup_cube_0ply();
-    test_clamp_target();
-    test_net_backup();
-    test_net_pool();
-    test_net_threads();
-    test_schedule();
-    test_lockstep();
-    test_lockstep_ply();
-    test_lockstep_ply_resume();
-    test_lockstep_resume();
-    test_lockstep_interval();
-    test_gpu();
-    test_cube();
-    test_trainer_cube();
-    test_trainer_cube_0ply();
-    test_net_file();
-    test_net_player();
-    test_match();
-    test_puretd();
-    test_pubeval();
-    test_net_set_rules();
-    test_encode();
-    test_net_encode();
-    test_bench_hashes();
-    test_bench_round_trip();
-    test_bench_refusals();
-    test_search_exact();
-    test_lookahead();
-    test_search_plain();
-    test_search_one_ply();
-    test_search_rank();
-    test_judge();
-    test_quiz_board();
-    test_sample();
-    test_rollout_exact();
-    test_rollout_truncated_search();
-    test_rollout_invariants();
-    test_rollout_file();
-    test_score();
-    test_bearoff_rank();
-    test_bearoff_cover();
-    test_bearoff_bellman();
-    test_bearoff_known();
-    test_bearoff_prefix();
-    test_bearoff_file();
-    test_bearoff_play();
-    test_bearoff_rollout();
-    test_bearoff_requirement();
-    test_bearoff_search();
-    test_bearoff_match();
-    test_bearoff_training();
-    test_bearoff_sample();
+    if (argc == 1) {
+        for (int i = 0; i < TEST_COUNT; i++)
+            tests[i].run();
+    }
+    for (int a = 1; a < argc; a++) {
+        for (int i = 0; i < TEST_COUNT; i++) {
+            if (strcmp(argv[a], tests[i].name) == 0)
+                tests[i].run();
+        }
+    }
 
     expansion_free(e);
     expansion_free(single);

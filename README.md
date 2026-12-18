@@ -20,6 +20,7 @@ says how each is taken and when a difference is real.
     make asan       # tests under ASan and UBSan
     make tsan       # tests under TSan
     make gcc        # build and unit tests under gcc 13 in docker, or local gcc
+    sh tools/sky/check.sh asan tsan gcc   # any of those three on a VM
 
 `fern` reads commands, one per line, from stdin. At a terminal it gives a
 prompt with line editing, if libedit was found at build time (macOS has it;
@@ -550,7 +551,8 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `src/hash.h`       | FNV-1a for checkpoint, benchmark and build identities |
 | `src/stop.h`       | Cancellation flag shared by signal handlers and threads |
 | `src/main.c`       | Command reader: scripts, training jobs, the prompt    |
-| `test/test.c`      | Unit tests, invariants, golden digest                 |
+| `test/test.c`      | Unit tests, invariants, golden digest; runs them by name |
+| `test/unit.sh`     | One unit test of a sanitizer build, as `make -j asan` runs them |
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)         |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
@@ -579,6 +581,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/sky/score-hours.sh` | An experiment's runs scored at equal training hours |
 | `tools/sky/compare*` | Two arms paired by seed at equal hours, with matches; `compare-job*` on a VM |
 | `tools/sky/bench*` | `bench` on a VM, by backup, cube and threads         |
+| `tools/sky/check*` | `make asan`, `tsan` and `gcc` on a VM, by `make -j`, with the tree as it stands |
 | `tools/sky/gpu-*`  | GPU VMs: `gpu-check` the VM, `gpu-test` `make CUDA=1 test` and bench, `gpu-learn-rate` the learner's speed |
 | `tools/sky/ply-rate.yaml` | `train`'s speed on a GPU VM at each `train ply`, from the best nets |
 | `tools/sky/api.sh` | Brings up the SkyPilot API server's container before a launch |
@@ -1313,6 +1316,30 @@ line saying so, off Linux or without gnubg), `signals.sh`,
 and a half minutes on an idle 8-core laptop (i9-9880H), most of it in
 `build/test` and `smoke.sh`, and much longer on a loaded machine. `make asan` takes
 about 15 minutes and `make tsan` about 37.
+
+`build/test` runs every test in one process, or only those named on its
+command line (`build/test rollout_file lookahead`); `build/test --list`
+names them all, from the table at the foot of `test/test.c`. `make asan`
+and `make tsan` run each test as a process of its own (`test/unit.sh`,
+one line each), beside `smoke.sh` and `signals.sh`, so that `make -j`
+runs them all at once. The longest go first: `rollout_file` alone is
+about half of `build/test`'s time, and under `-j` it sets the end.
+
+On a machine shared with other work they still take several times as
+long. `tools/sky/check.sh asan tsan gcc`, any of the three, runs them on
+an on-demand 32-core VM of SkyPilot's (`tools/sky/check.yaml`), with
+the tree as it stands, uncommitted changes and all, by `make -k -j32 -O`.
+The log streams back as it is written, it exits with make's status, and
+it takes the cluster `fern-check-<worktree>` down at the end, or when
+stopped; `KEEP=1` leaves it up for a quick second check, and it goes
+down after 10 idle minutes. It needs `sky` logged in to the server, not
+S3. The VM builds with Ubuntu 22.04's gcc 11. On a c6i.8xlarge in
+December 2026, `make asan` took 277 seconds there, and 459 from launch
+to the end, provisioning included, for about $0.20; `make tsan` and
+`make gcc` together took 1449 seconds, 1560 in all, for about $0.60.
+On the 16-core machine the agents share, at a load of 30, `make -j16
+asan` took 1848 seconds. Both ends are `rollout_file`'s: the other tests
+are done in minutes.
 
 `make asan` needs gcc or clang 18 or newer. Under the sanitizers, clang 14
 and 15 leave some of the net's multiply-adds unfused, in some kernels and

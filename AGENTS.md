@@ -525,6 +525,15 @@ README.md ("Building") explains the build: objects, flags, ccache.
   changes to `expand.c`, `state.c` or `net.c`, and `make tsan` after changes
   to the thread pool, `net_pool_eval`, `lockstep.c`, `lookahead.c` or
   `match_play`.
+- `sh tools/sky/check.sh asan tsan gcc` runs any of those three on a
+  32-core VM, by `make -j`, with the tree as it stands; it passes or
+  fails as they would here, and counts as running them. Use it when the
+  machine is loaded, as it usually is with other agents on it: `make
+  asan` there took under 8 min, provisioning included, for about $0.20,
+  and `make tsan gcc` 26 min for $0.60.
+  Any session can launch it ("Beads", above): put the cost in the bead's
+  notes like any launch. Locally, `make -j8 asan` runs their parts at once
+  too. `make test` stays local.
 - Run `make gcc` (about 5 min) before landing a change to C sources or
   the Makefile: clang on the Mac misses gcc's warnings and glibc's
   alignment. It uses docker's gcc 13 where there is docker, and in the

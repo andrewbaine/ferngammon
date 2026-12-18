@@ -183,15 +183,28 @@ test: build/test build/test-successors build/fern build/test-session
 	sh test/sky-api.sh
 	sh test/analysis.sh
 
-asan: build/test-asan build/fern-asan
-	./build/test-asan
-	FERN=./build/fern-asan sh test/smoke.sh
-	FERN=./build/fern-asan sh test/signals.sh
+# The sanitizers run each unit test in a process of its own, beside
+# smoke.sh and signals.sh, so that make -j runs them all at once: under
+# ASan and TSan they take many minutes, and one at a time most cores sit
+# idle. The names come from the table at the foot of test/test.c. The
+# longest go first, since under -j the last to start sets the end:
+# rollout_file alone is about half of build/test's time.
+UNITS      := $(shell sed -n 's/^    {"\([a-z0-9_]*\)", test_.*/\1/p' test/test.c)
+SLOW_UNITS := rollout_file lockstep_ply_resume random_games match \
+              bearoff_bellman lookahead
+UNITS_RUN  := $(SLOW_UNITS) $(filter-out $(SLOW_UNITS),$(UNITS))
 
-tsan: build/test-tsan build/fern-tsan
-	./build/test-tsan
-	FERN=./build/fern-tsan sh test/smoke.sh
-	FERN=./build/fern-tsan sh test/signals.sh
+define sanitizer
+$(1): $(1)-smoke $(1)-signals $(UNITS_RUN:%=$(1)-unit-%)
+$(1)-smoke: build/fern-$(1)
+	FERN=./build/fern-$(1) sh test/smoke.sh
+$(1)-signals: build/fern-$(1)
+	FERN=./build/fern-$(1) sh test/signals.sh
+$(1)-unit-%: build/test-$(1)
+	@sh test/unit.sh ./build/test-$(1) $$*
+endef
+$(eval $(call sanitizer,asan))
+$(eval $(call sanitizer,tsan))
 
 # The tree under gcc 13 on Linux, in docker, or else the local GNU gcc,
 # warnings as errors (tools/gcc.sh): what clang on the Mac does not see.
@@ -202,7 +215,8 @@ clean:
 	rm -rf build
 
 FORCE:
-.PHONY: all test asan tsan gcc clean FORCE
+.PHONY: all test asan tsan asan-smoke asan-signals tsan-smoke tsan-signals \
+        gcc clean FORCE
 
 # The header dependencies that -MMD wrote.
 -include $(shell find build -name '*.d' 2>/dev/null)

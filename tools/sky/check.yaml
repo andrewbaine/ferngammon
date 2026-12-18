@@ -1,0 +1,47 @@
+# make's slow checks, asan, tsan and gcc, on a VM of their own, with the
+# tree as it stands: launch it with tools/sky/check.sh.
+# The machine an agent works on is shared with the other agents, and
+# there make asan and make tsan take several times their idle 15 and 37
+# minutes; here they have every core, and make -j runs their parts at
+# once (the sanitizers' rules in the Makefile).
+#
+# It takes the cheapest of these with capacity, on demand: a spot VM
+# taken back would fail the check, and a check costs well under a dollar.
+# It builds with Ubuntu 22.04's gcc 11, which passes the sanitizers: its
+# clang 14 does not (README, "Testing").
+name: fern-check
+
+resources:
+  any_of:
+    - {infra: aws/us-east-1, instance_type: c7i.8xlarge}
+    - {infra: aws/us-east-2, instance_type: c7i.8xlarge}
+    - {infra: aws/us-east-1, instance_type: c6i.8xlarge}
+    - {infra: aws/us-east-2, instance_type: c6i.8xlarge}
+    - {infra: aws/us-east-1, instance_type: c7a.8xlarge}
+    - {infra: aws/us-east-2, instance_type: c7a.8xlarge}
+
+envs:
+  TARGETS: "asan"
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential curl git > /dev/null
+  # gcc 11's TSan maps its shadow memory where it expects none of the
+  # program's, which the kernel's 32 bits of mmap randomness break: every
+  # test stops with "unexpected memory mapping". 28 bits is what it knows.
+  sudo sysctl -q -w vm.mmap_rnd_bits=28
+
+run: |
+  set -e
+  cpus=$(nproc --all)
+  echo "== check $TARGETS: $cpus cpus,$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2), $(cc --version | head -1)"
+  # tools/gcc.sh copies the files git would track: the workdir is not a
+  # repository, but every file in it is one git would.
+  [ -e .git ] || git init -q
+  start=$(date +%s)
+  status=0
+  # -k: a check that has cost a VM reports every failure, not the first.
+  make -k -j"$cpus" -O CCACHE= $TARGETS || status=$?
+  echo "== check $TARGETS: status $status in $(( $(date +%s) - start )) s"
+  exit $status
