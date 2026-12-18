@@ -214,71 +214,41 @@ will do it, from what is ready at that moment: never at the end of one,
 for someone else. Several agents start at once and see the same list,
 so a choice is only a choice once its claim succeeds.
 
-Two labels match a bead to a session that can do it:
+Choose a bead your session is suited to. Two things about the session
+matter most:
 
-- `s3`: the work reads `s3://fern-runs` from the session itself, as
-  collecting a cloud run does. Launching jobs does not count: any
-  session can launch ("Beads", above).
-- `effort:low`, `effort:medium` or `effort:high`: the thinking the
-  work needs. Low is mechanical and fully specified, with done plain
-  from the description: a small fix whose cause is known, a doc
-  change, a collect that follows its checklist. Medium is ordinary
-  work on a settled design: a feature or a bug across a few files.
-  High is where the design is still open or a mistake is costly: a new
-  system or tool, an experiment's design or verdict, a bug whose cause
-  is unknown, a change to an invariant (`expand`, determinism, the
-  checkpoint format).
+- **Its thinking effort.** Claude Code gives it in `$CLAUDE_EFFORT`.
+  Codex and Pi set no variable: there it is what the session was
+  started with (`model_reasoning_effort`, `--thinking`), if you can
+  tell. An effort the user names in their prompt wins.
+- **Whether it can read S3.** `aws s3 ls s3://fern-runs/` lists the
+  bucket or it does not. Such sessions are scarce and last twelve
+  hours, so they do well to take S3 work while there is some.
 
-Whoever files a bead gives it its `effort:` label, and `s3` if it
-needs it (`bd create --labels`, or `bd label add`). A chooser that
-meets a bead without an effort label judges it, labels it, and then
-treats it as labelled.
+Beads say what they need with labels, which whoever files a bead
+sets (`bd create --labels`, `bd label add`): `effort:low`,
+`effort:medium` or `effort:high` for the thinking the work needs, and
+`s3` if its work reads S3 from the session, as collecting a run does.
+A low bead is mechanical and fully specified, a high one has an open
+design or a costly mistake to avoid (a new system, an experiment's
+design or verdict, a bug of unknown cause, an invariant). Labels are a
+filer's guess: weigh them with the description and notes, and where
+you judge one wrong, or missing, fix it.
 
-Your session's own capabilities come first:
-
-- **S3.** `aws s3 ls s3://fern-runs/` lists the bucket or it does not.
-  Check once, at the start. A session that can read S3 is the scarce
-  kind and lives twelve hours, so if any `s3` bead is ready it takes
-  one, before anything else.
-- **Effort.** Yours is `$CLAUDE_EFFORT`, unless the user's prompt says
-  another; take `xhigh` and `max` as `high`. If neither says, take
-  `medium`. Choose a bead at your level. If none suits, go one level
-  down, never up: a bead labelled above your level is for another
-  session, even if it is the only one ready.
-
-Then:
-
-1. **Look.** `bd ready --unassigned`, filtered by what you found:
-   `--label s3` first if you can read S3, else `--exclude-label s3`;
-   `--label effort:<level>`, then the level below. A filter hides
-   beads with no effort label, so look at the whole list too
-   (`--json` shows each bead's labels) and label those. Pass over an epic
-   (its children are the work), a bead that needs what your session
-   lacks otherwise (a GPU, the user), and one whose question the user
-   has set aside (`bd memories`, such as a stated focus).
-2. **Rank.** Priority first. Among equals, prefer the bead that
-   unblocks the most others (`bd show` lists what it blocks), then
-   the next step of a chain already under way, such as an experiment
-   epic's, over starting something new, then the one whose
-   description says best what done looks like.
-3. **Read.** `bd show` the two or three best, notes included, before
-   deciding. A bead whose notes say it waits on something outside the
-   tracker, or that is already done, gets a comment saying so, not a
-   claim.
-4. **Claim.** `bd update fg-xxx --claim --actor <worktree>`. If it fails,
-   another agent chose it first: take your next choice, without
-   waiting and without asking.
-5. **Say why.** The note after the session link, in the plan, gives in
-   a line your session's S3 access and effort, and why you chose this
-   bead over the others ready, so the choices can be read back and the
-   rules here improved. If the work turns out to need more or less
-   thinking than its label says, correct the label and say so in a
-   note.
+Then judge. A low-effort session should not take on a design; a
+high-effort one can take simpler work when nothing harder suits.
+Priority counts, and so does work that unblocks others or continues a
+chain already under way. Pass over epics (their children are the work),
+beads that need what your session lacks, and work the user has set
+aside (`bd memories`). Read the likely ones with `bd show` before
+deciding. Claim with `bd update fg-xxx --claim --actor <worktree>`; if
+the claim fails, another agent chose it first, so take your next
+choice without waiting or asking. In your plan note, say in a line your
+effort and S3 access and why this bead.
 
 If nothing ready suits your session, claim nothing and say so under a
-🔴 **Needs you:**, with what would make something suit it, such as a
-session at another effort or with S3 access. Beads ready above your
-level are worth naming there.
+🔴 **Needs you:**, with what would suit it, such as a session at
+another effort or with S3 access.
 
 ## Your worktree
 
