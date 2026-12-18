@@ -602,6 +602,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `jobs/`            | Training jobs, run from a worktree into `../runs/`    |
 | `.pi/prompts/`     | The agents' `/work` (take up a bead) and `/ltp` (land the plane), for Pi |
 | `.claude/commands/` | The same two for Claude Code: symlinks to `.pi/prompts/`, so edit them there |
+| `.agents/skills/`  | The same two for Codex, as skills called `$work` and `$ltp`: each tells the agent to follow its `.pi/prompts/` file |
 | `docker/agent/`    | The aoe sandbox image for agents: Claude Code, Codex, Pi, bd, SkyPilot, AWS CLI, gnubg, GitHub's host keys, all pinned |
 | `docker/sky-server/compose.yaml` | The SkyPilot API server's container (`tools/sky/server.md`) |
 
