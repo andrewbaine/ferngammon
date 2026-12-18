@@ -194,7 +194,7 @@ if command -v curl > /dev/null; then
             grep -q '"judging":"Judging your choices at 4-ply","frames":\[' \
                 "$dir/judging.state"
     }
-    printf 'set hidden 256,256\nset activation relu\nset encoding tesauro\nset backup sampled\nset seed 1\nset threads 2\nset episodes 1\nset checkpoints %s/wide\ntrain\nset seed 3\nset quiz ply 4\ngui 0\n' \
+    printf 'set hidden 256,256\nset activation relu\nset encoding tesauro\nset backup sampled\nset seed 1\nset threads 2\nset episodes 1\nset checkpoints %s/wide\ntrain\nset seed 3\nset player 1 name you\nset quiz ply 4\ngui 0\n' \
         "$dir" > "$dir/wait.fern"
     "$fern" "$dir/wait.fern" > "$dir/wait.out" 2> "$dir/wait.err" & child=$!
     await grep -q 'gui at' "$dir/wait.out"
