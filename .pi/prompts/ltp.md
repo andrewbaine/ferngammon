@@ -15,7 +15,12 @@ work is done, land it on main. If not, stop early: do not rush to finish
 it. With no bead claimed, only steps 1 and 9 apply.
 
 1. **File what is left.** Every follow-up, bug or idea becomes a bead,
-   linked with `bd dep add` if it bears on yours.
+   linked with `bd dep add` if it bears on yours. Put what you know in
+   it: why it matters, what done looks like and where to start; a
+   priority you would defend; `effort:low`, `effort:medium` or
+   `effort:high`; and `s3` if its work reads S3 from the session. If
+   your work changes how much an existing bead matters, say so on it
+   and change its priority.
 2. **Run the gates.** `make test`, plus `make asan` or `make tsan` where
    AGENTS.md's "Build and test" asks for them, with no new warnings. Never
    land a failure: fix it, or stop early and say why. A docs-only branch,
@@ -42,10 +47,15 @@ it. With no bead claimed, only steps 1 and 9 apply.
    Leave no stash of yours, no stray files and no unrecorded processes.
    `bd list --status in_progress --assignee <worktree>` shows nothing, or
    only a bead you stopped early and kept.
-9. **Report and hand off.** Give the bead's id and title, what was done,
-   the test results, the commits landed, and any concerns and follow-up
-   beads, quoting the bead's notes. Say whether the bead is unfinished.
-   Recommend one bead to take next and say why. End with a ready-to-paste
-   prompt for the next session in a code block; if you stopped early, it
-   resumes with `git switch fg-xxx`. Then stop and wait. Do not take that
-   bead yourself.
+9. **Report.** Give the bead's id and title, what was done, the test
+   results, the commits landed, any concerns, and the beads you filed
+   and priorities you changed, quoting the bead's notes. Say whether the
+   bead is unfinished; if so, its notes say what is left, and whoever
+   takes it next resumes with `git switch fg-xxx`. Recommend no bead to
+   take next and write no prompt for one: each session chooses its own
+   when it starts. End with exactly one of these lines, nothing after:
+   - 🟢 **Done: safe to close.** Only if steps 1 to 8 are done and you
+     need nothing from the user.
+   - 🔴 **Needs you:** what you need, why, and what you will do with it.
+
+   Then stop and wait. Do not take another bead.
