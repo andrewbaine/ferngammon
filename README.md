@@ -16,7 +16,7 @@ measurement, and a claim without one is not a result. "Measuring" below
 says how each is taken and when a difference is real.
 
     make            # build/fern
-    make test       # tests, including a scripted training job
+    make -j8 test   # tests, including a scripted training job, 8 at once
     make asan       # tests under ASan and UBSan
     make tsan       # tests under TSan
     make gcc        # build and unit tests under gcc 13 in docker, or local gcc
@@ -551,7 +551,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `src/stop.h`       | Cancellation flag shared by signal handlers and threads |
 | `src/main.c`       | Command reader: scripts, training jobs, the prompt    |
 | `test/test.c`      | Unit tests, invariants, golden digest; runs them by name |
-| `test/unit.sh`     | One unit test of a sanitizer build, as `make -j asan` runs them |
+| `test/unit.sh`     | One unit test of a build, as `make -j test` and `asan` run them |
 | `test/reference.*` | Plain one-roll move generator, used only as an oracle |
 | `test/successors.c` | Successor goldens from speedy (`test/data/`)         |
 | `test/smoke.sh`    | End-to-end scripted training job against `build/fern` |
@@ -1325,18 +1325,32 @@ counts, and its sparse form against its dense one on random boards.
 and the scripts in `test/`: `smoke.sh`, `gnubg-ports.sh` (skipped, with a
 line saying so, off Linux or without gnubg), `signals.sh`,
 `pbt-signals.sh`, `fingerprint.sh`, `names.sh`, `launch.sh`,
-`rollout-launch.sh`, `sky-api.sh` and `analysis.sh`. It takes about two
-and a half minutes on an idle 8-core laptop (i9-9880H), most of it in
-`build/test` and `smoke.sh`, and much longer on a loaded machine. `make asan` takes
-about 15 minutes and `make tsan` about 37.
+`rollout-launch.sh`, `sky-api.sh` and `analysis.sh`. One after another
+they take about two and a half minutes on an idle 8-core laptop
+(i9-9880H), most of it in `build/test` and `smoke.sh`, and much longer
+on a loaded machine. `make asan` takes about 15 minutes and `make tsan`
+about 37.
 
 `build/test` runs every test in one process, or only those named on its
 command line (`build/test rollout_file lookahead`); `build/test --list`
-names them all, from the table at the foot of `test/test.c`. `make asan`
-and `make tsan` run each test as a process of its own (`test/unit.sh`,
-one line each), beside `smoke.sh` and `signals.sh`, so that `make -j`
-runs them all at once. The longest go first: `rollout_file` alone is
-about half of `build/test`'s time, and under `-j` it sets the end.
+names them all, from the table at the foot of `test/test.c`. `make
+test`, `make asan` and `make tsan` run each test as a process of its own
+(`test/unit.sh`, one line each), beside the scripts, each part a target
+of its own, so that `make -j` runs them all at once; plain `make` runs
+them one after another. Each script works in its own `mktemp`
+directory, so they run side by side. The longest go first:
+`rollout_file` alone is about half of `build/test`'s time, and under
+`-j` it sets the end. `test-units` (and `asan-units`, `tsan-units`)
+fails if `build/test --list` names a test the Makefile would not run.
+A part runs alone as its target: `make test-smoke`,
+`make test-unit-lookahead`. GNU make 4's `-O` keeps each part's output
+together.
+
+On the 16-core machine the agents share, at a load of 16 to 37 from
+other work, `make -j8 test` took 157, 288 and 339 seconds where `make
+test` from before the split took 342, 523 and 632, run in turn in one
+sitting (December 2026): about half. `rollout_file` alone took 230
+seconds there.
 
 On a machine shared with other work they still take several times as
 long. `tools/sky/check.sh asan tsan gcc`, any of the three, runs them on

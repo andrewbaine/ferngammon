@@ -498,7 +498,7 @@ ids.
 ## Build and test
 
     make            # build/fern
-    make test       # build/test, the speedy goldens, the test/*.sh scripts
+    make -j8 test   # build/test, the speedy goldens, the test/*.sh scripts
     make asan       # tests under ASan + UBSan
     make tsan       # tests under TSan
     make gcc        # build and unit tests under gcc 13 in docker, or local gcc
@@ -507,9 +507,11 @@ ids.
 `make test` runs `build/test`, the speedy goldens, and `test/smoke.sh`,
 `gnubg-ports.sh`, `signals.sh`, `pbt-signals.sh`, `fingerprint.sh`,
 `names.sh`, `launch.sh`, `rollout-launch.sh`, `sky-api.sh` and
-`analysis.sh`. It takes about 2.5 min on an idle i9-9880H laptop, most
-of it in `build/test` and `test/smoke.sh`, and several times that on a
-loaded machine. `make asan`
+`analysis.sh`, each unit test and each script a target of its own, so
+that `make -j8 test` runs them at once; plain `make test` runs them one
+after another. One after another they take about 2.5 min on an idle
+i9-9880H laptop, and several times that on a loaded machine; `-j8`
+about halves it, `rollout_file` setting the end. `make asan`
 takes about 15 min and `make tsan` about 37 min: give the shell timeouts
 to match.
 README.md ("Building") explains the build: objects, flags, ccache.

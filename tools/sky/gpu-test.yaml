@@ -37,7 +37,10 @@ run: |
   cpus=$(nproc --all)
   echo "== $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader), $cpus cpus, $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
   make CUDA=1 -j"$cpus" build/fern build/test 2>&1 | grep -E 'warning|error' || :
-  make CUDA=1 test 2>&1 | grep -E 'test_gpu|checks|passed|ok$'
+  # make test shows a passing test's last line only: test_gpu's device and
+  # its worst differences, or why it skipped, come from running it alone.
+  ./build/test gpu | grep -E 'test_gpu|checks'
+  make CUDA=1 -j"$cpus" test 2>&1 | grep -E 'checks|failed|passed|ok$'
   for backup in sampled sextet bellman; do
       printf 'set hidden %s\nset seed 1\nset backup %s\nset slots 64\nbench %s 4000\n' \
           "$HIDDEN" "$backup" "$cpus" | ./build/fern | tail -2

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Runs one unit test of a test binary, as make asan and make tsan do for
-# each test: one line when it passes, all it printed when it fails, so
-# that make -j's interleaved output stays readable.
+# Runs one unit test of a test binary, as make test, make asan and make
+# tsan do for each test: one line when it passes, all it printed when it
+# fails, so that make -j's interleaved output stays readable.
 #   sh test/unit.sh ./build/test-asan rollout_file
 set -u
 bin=$1
