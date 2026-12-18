@@ -56,5 +56,38 @@ echo "$out" | grep -q 'starting the server' || no "stopped: unsaid: $out"
 
 out=$(home "$ok" false "$tmp/nodocker") || no "sandbox: failed: $out"
 
+# check.sh must stream the launch log without dashboard credentials and
+# return launch's exit status, even when launch fails.
+cat > "$tmp/bin/sky" << 'EOF'
+#!/bin/sh
+case $1 in
+launch)
+    echo 'job output: make test'
+    echo 'dashboard: http://fern:dummy-secret@127.0.0.1:46580/dashboard/'
+    echo 'error: https://fern:another-secret@server/dashboard/' >&2
+    exit "$LAUNCH_STATUS"
+    ;;
+down) echo 'down' >> "$SKYLOG" ;;
+*) exit 99 ;;
+esac
+EOF
+chmod +x "$tmp/bin/sky"
+for expected in 0 7; do
+    : > "$tmp/sky.log"
+    status=0
+    out=$(HOME=$tmp/home PATH=$with DOCKERLOG=$tmp/docker.log RUNNING=true \
+        SKYPILOT_API_SERVER_ENDPOINT=$ok SKYLOG=$tmp/sky.log \
+        LAUNCH_STATUS=$expected KEEP= sh tools/sky/check.sh asan 2>&1) || status=$?
+    [ "$status" = "$expected" ] || no "check: exit $status, expected $expected"
+    echo "$out" | grep -q 'job output: make test' || no "check: missing job log"
+    echo "$out" | grep -q 'dashboard: http://127.0.0.1:46580/dashboard/' ||
+        no "check: missing sanitized dashboard"
+    echo "$out" | grep -q 'error: https://server/dashboard/' ||
+        no "check: missing sanitized stderr"
+    echo "$out" | grep -q 'secret' && no "check: exposed credentials"
+    echo "$out" | grep -q "status $expected in" || no "check: missing status log"
+    grep -qx down "$tmp/sky.log" || no "check: no cluster cleanup"
+done
+
 [ "$fail" = 0 ] && echo "sky-api ok"
 exit "$fail"

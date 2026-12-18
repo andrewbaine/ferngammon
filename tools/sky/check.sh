@@ -43,9 +43,16 @@ git ls-files -z --cached --others --exclude-standard |
 
 echo "check.sh: $* on $name"
 start=$(date +%s)
-status=0
-sky launch -y -c "$name" --down -i 10 --workdir "$dir" \
-    --env TARGETS="$*" tools/sky/check.yaml || status=$?
+# Filter both streams, flushing each line so the job log stays live.
+# Keep launch's status separately because POSIX sh returns the last
+# command's status in a pipeline.
+(
+    status=0
+    sky launch -y -c "$name" --down -i 10 --workdir "$dir" \
+        --env TARGETS="$*" tools/sky/check.yaml || status=$?
+    printf '%s\n' "$status" > "$dir/launch.status"
+) 2>&1 | awk '{gsub(/\/\/[^\/@[:space:]]+:[^\/@[:space:]]+@/, "//"); print; fflush()}'
+status=$(cat "$dir/launch.status")
 echo "check.sh: $*: status $status in $(( $(date +%s) - start )) s," \
     "provisioning included"
 exit $status
