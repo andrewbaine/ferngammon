@@ -17,9 +17,10 @@ bead that suits your session): $ARGUMENTS
 2. Your actor is `basename "$(git rev-parse --show-toplevel)"`. Check you
    hold no bead: `bd list --status in_progress --assignee <worktree>`.
 3. Know your session: its thinking effort (Claude Code's
-   `$CLAUDE_EFFORT`; in Codex or Pi, what it was started with, if you
-   can tell; an effort named in the guidance wins) and whether it can
-   read S3 (`aws s3 ls s3://fern-runs/`).
+   `$CLAUDE_EFFORT`; in Codex or Pi, what it was started with, as
+   AGENTS.md's "Choosing a bead" says how to tell; an effort named
+   in the guidance wins) and whether it can read S3
+   (`aws s3 ls s3://fern-runs/`).
 4. Choose one bead and claim it with
    `bd update fg-xxx --claim --actor <worktree>`. See the claim succeed;
    if it fails because another agent claimed it first, take your next

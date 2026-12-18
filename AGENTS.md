@@ -219,8 +219,20 @@ matter most:
 
 - **Its thinking effort.** Claude Code gives it in `$CLAUDE_EFFORT`.
   Codex and Pi set no variable: there it is what the session was
-  started with (`model_reasoning_effort`, `--thinking`), if you can
-  tell. An effort the user names in their prompt wins.
+  started with. aoe starts the agent itself, so its command line is
+  among your shell's ancestors:
+
+      p=$$; while [ "$p" -gt 1 ]; do ps -o args= -p "$p"
+          p=$(ps -o ppid= -p "$p" | tr -d ' '); done
+
+  Codex takes it from `-c model_reasoning_effort=...` there, else
+  from `model_reasoning_effort` in the config of `-p <profile>`, else
+  in `~/.codex/config.toml`, else the model's own default. Pi takes
+  it from `--thinking <level>` or `--model <model>:<level>`, else
+  from `defaultThinkingLevel` in `.pi/settings.json` or
+  `~/.pi/agent/settings.json`, else medium. A level changed during
+  the session does not show. An effort the user names in their
+  prompt wins.
 - **Whether it can read S3.** `aws s3 ls s3://fern-runs/` lists the
   bucket or it does not. Such sessions are scarce and last twelve
   hours, so they do well to take S3 work while there is some.
