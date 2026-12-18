@@ -17,8 +17,7 @@ fix to shared infrastructure (`bd` cannot reach the server, `Access
 denied`).
 
 - Put each such call to action after everything else in the message:
-  after the summary, the results and the hand-off prompt. Nothing
-  follows it.
+  after the summary and the results. Nothing follows it.
 - Head it so it cannot be missed, **Needs you:**, and say in one line
   each what you need, why, and what you will do once you have it. Make
   it stand on its own: the reader may not have read what came above.
@@ -43,7 +42,7 @@ TODOs or TODO comments in the code.
   this file differ, this file wins, and you land and close your own work.
 - Asked to make a change, `bd search` for its bead and create one if
   there is none. Asked to take up work with nothing named, choose a
-  suitable bead from `bd ready --unassigned`. Never ask the user's leave
+  bead yourself ("Choosing a bead", below). Never ask the user's leave
   to create or claim a bead.
 - Questions, explanations and discussion need no bead unless they are a
   tracked piece of research. When one turns into a change, make and
@@ -190,7 +189,8 @@ Priorities are 0 to 4 (0 critical, 4 backlog). Types are `bug`,
 
 A session takes one bead from start to finish, then stops:
 
-    bd search / bd create             # find or make the bead
+    bd search / bd create             # find or make the bead, or
+                                      # choose one (below)
     bd update fg-xxx --claim --actor <worktree>
     git switch -c fg-xxx main         # git switch fg-xxx to resume one
     ...                               # implement, test, commit
@@ -198,6 +198,36 @@ A session takes one bead from start to finish, then stops:
 
 Then stop and wait. Do not take another bead unasked, and do not end
 the pi session.
+
+### Choosing a bead
+
+What to work on is chosen at the start of a session, by the agent that
+will do it, from what is ready at that moment: never at the end of one,
+for someone else. Several agents start at once and see the same list,
+so a choice is only a choice once its claim succeeds.
+
+1. **Look.** `bd ready --unassigned`. Pass over an epic (its children
+   are the work), a bead that needs what your session lacks (S3 read
+   access, a GPU, the user), and one whose question the user has set
+   aside (`bd memories`, such as a stated focus).
+2. **Rank.** Priority first. Among equals, prefer the bead that
+   unblocks the most others (`bd show` lists what it blocks), then
+   the next step of a chain already under way, such as an experiment
+   epic's, over starting something new, then the one whose
+   description says best what done looks like.
+3. **Read.** `bd show` the two or three best, notes included, before
+   deciding. A bead whose notes say it waits on something outside the
+   tracker, or that is already done, gets a comment saying so, not a
+   claim.
+4. **Claim.** `bd update fg-xxx --claim --actor <worktree>`. If it fails,
+   another agent chose it first: take your next choice, without
+   waiting and without asking.
+5. **Say why.** The note after the session link, in the plan, gives in
+   a line why you chose this bead over the others ready, so the
+   choices can be read back and the rules here improved.
+
+If nothing ready suits your session, claim nothing and say so under
+**Needs you:**, with what would make something suit it.
 
 ## Your worktree
 
@@ -265,8 +295,7 @@ own worktree.
 ## Land the plane
 
 A session ends by landing the plane: the bead closed or handed over,
-main pushed, the tree clean, and the user told what was done and what
-to do next. Work down this list in order. A step that does not apply
+main pushed, the tree clean, and the user told what was done. Work down this list in order. A step that does not apply
 is passed over on purpose, not forgotten. Where `bd prime`'s close
 protocol differs, this list wins.
 
@@ -274,11 +303,19 @@ When the user says "land the plane", "ltp" or "LTP", in any case and
 as the whole message, work down this list now, whatever you were
 doing. If the bead's work is done, land it; if not, stop early as
 below, and do not rush the work to finish it. With no bead claimed,
-steps 1 and 9 still apply: file what is left, report and hand off.
+steps 1 and 9 still apply: file what is left and report.
 
 1. **File what is left.** Every loose end you found, follow-up, bug or
    idea, becomes a bead, linked with `bd dep add` if it bears on yours.
    Nothing is left only in your head, a code comment or the report.
+   You know more about this work now than whoever takes it next, so
+   put it in the beads, where every agent choosing work will see it:
+   each new bead's description says why it matters, what done looks
+   like and where to start (the files, functions, runs), and its
+   priority is what you would defend. If your work changes how much an
+   existing bead matters, or shows it done or moot, say so on that
+   bead and change its priority. Do not name a bead for the next
+   session: that is chosen when it starts ("Choosing a bead").
 2. **Run the gates.** `make test`, and `make asan` or `make tsan` where
    "Build and test" asks, with no new warnings. Never land a failure:
    fix it, or stop early (below) and say why. A docs-only branch skips
@@ -303,24 +340,22 @@ steps 1 and 9 still apply: file what is left, report and hand off.
    of yours in `git stash list`, no stray files in the worktree, and no
    process of yours running that a bead does not record.
    `bd list --status in_progress --assignee <worktree>` shows nothing.
-9. **Report and hand off.** Tell the user the bead's id and title, what
-   was done, the test results, the commits landed on main, and any
-   concerns and follow-up beads, quoting the bead's notes. Recommend
-   one bead to take up next, from those you filed or from
-   `bd ready --unassigned`, and say why that one. End with a prompt for
-   the next session in a code block, ready to paste: the bead's id and
-   title, what it is for, and anything the next agent needs that its
-   notes do not say. If you need anything from the user, it comes
-   after that prompt, under **Needs you:** ("Ending a message", above),
-   so it is the last thing they see. Then stop and wait. Do not take
-   that bead yourself.
+9. **Report.** Tell the user the bead's id and title, what was done,
+   the test results, the commits landed on main, any concerns, and the
+   beads you filed and priorities you changed, quoting the bead's
+   notes. Recommend no bead to take up next and
+   write no prompt for one: what to work on is chosen at the start of
+   a session ("Choosing a bead"). If you need anything from the user,
+   it comes last, under **Needs you:** ("Ending a message", above).
+   Then stop and wait. Do not take another bead.
 
 Stopping before the bead is done is landing too, on the branch rather
 than on main. Do steps 1, 2, 3 and 5, then what "Your worktree" says
 for stopping early: the branch kept, a note of what is done and what is
 left in place of the closing note, the bead unclaimed if you are giving
-it up, and never closed. The report says the bead is unfinished, and
-the hand-off prompt resumes it with `git switch fg-xxx`.
+it up, and never closed. The report says the bead is unfinished; its
+notes say what is left, so that whoever chooses it next resumes with
+`git switch fg-xxx`.
 
 ### An example landing
 
@@ -328,7 +363,10 @@ The ids and hashes are made up. The bead was fg-q7d, "hint shows the
 cube decision's equities", and the work is committed.
 
     $ bd create --title "hint --json has no cube equities" --type bug \
-        --priority 3 --description "..."
+        --priority 3 --description "Plain hint prints the no-double,
+        double/take and double/pass equities (cube_line in
+        src/main.c); hint --json should carry the same three numbers.
+        Done: they are in the JSON, with a check in test/smoke.sh."
     ✓ Created issue: fg-r2k — hint --json has no cube equities
     $ bd dep add fg-r2k fg-q7d
     $ make test
@@ -372,16 +410,9 @@ And the report:
 > prints no-double, double/take and double/pass equities under the play
 > list. make test passes. Landed in 4be19c0. Follow-up fg-r2k."
 >
-> I filed fg-r2k (P3): `hint --json` has no cube equities yet.
->
-> **Next:** fg-r2k. It is small, it finishes this feature, and the
-> notes on fg-q7d say where the equities come from. A prompt for the
-> next session:
->
->     Take up fg-r2k, "hint --json has no cube equities". fg-q7d made
->     plain `hint` print the cube equities (commit 4be19c0, see
->     cube_line in src/main.c); --json should carry the same three
->     numbers. Add a check to test/smoke.sh.
+> I filed fg-r2k (P3): `hint --json` has no cube equities yet. Its
+> description says where the equities come from and what done looks
+> like.
 
 ## Runs
 
