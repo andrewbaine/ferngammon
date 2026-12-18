@@ -5,27 +5,35 @@ move generation, the cube, a TD-trained value net, and a command reader
 (`fern`). Read `README.md` first. It is the design document and explains the
 state layout, the cube maths, the net and the checkpoint format.
 
-## Ending a message: what you need comes last
+## Ending a message: a light, last
 
-One person watches many agent sessions and reads each from the bottom.
-A session whose last lines ask for nothing looks finished, and may be
-cleared or deleted unread. So every message you send the user, not
-only the final report, ends with what you need from them, if anything:
-a decision, an answer, an approval (a cost over budget, say), a command
-only they can run, a new session (a `ferngammon-s3` one, say), or a
-fix to shared infrastructure (`bd` cannot reach the server, `Access
-denied`).
+One person watches many agent sessions and reads each from the bottom,
+to decide whether it can be closed. So every message you send the
+user, not only the final report, ends with exactly one of these lines,
+and nothing after it:
 
-- Put each such call to action after everything else in the message:
-  after the summary and the results. Nothing follows it.
-- Head it so it cannot be missed, **Needs you:**, and say in one line
-  each what you need, why, and what you will do once you have it. Make
-  it stand on its own: the reader may not have read what came above.
-- If you need nothing, say nothing of the kind: no heading, no "let me
-  know if...". A message without **Needs you:** means the session can
-  be left as it is.
-- If you are blocked, say so there, and stop: do not carry on with
-  other work below it, which would bury it.
+- 🔴 **Needs you:** followed by what you need. Use it whenever you
+  are waiting on the user: a decision, an answer, an approval (a cost
+  over budget, or a draft to land), a command only they can run, a new
+  session (a `ferngammon-s3` one, say), or a fix to shared
+  infrastructure (`bd` cannot reach the server, `Access denied`). Say
+  in one line each what you need, why, and what you will do once you
+  have it, standing on its own: the reader may not have read what came
+  above. If you are blocked, say so here, and stop: do not carry on
+  with other work below it, which would bury it.
+- 🟡 **Working:** followed by what you are waiting for and when you
+  will be back, such as a background build or a job you will collect.
+  The session needs nothing from the user but must not be closed.
+- 🟢 **Done: safe to close.** Use it only when closing the session
+  now loses nothing: your bead is closed, or unclaimed with notes that
+  say what is left; its work is on main and pushed, or committed on
+  its branch; `git status` is clean, `git stash list` has nothing of
+  yours, and no process of yours is running that a bead does not
+  record; and you need nothing from the user. A session that only
+  answered a question, with no bead, ends 🟢 too.
+
+When in doubt between two lights, use the redder one. Never end a
+message with "let me know if..." or anything else after the light.
 
 ## Beads: every change has one
 
@@ -226,8 +234,8 @@ so a choice is only a choice once its claim succeeds.
    a line why you chose this bead over the others ready, so the
    choices can be read back and the rules here improved.
 
-If nothing ready suits your session, claim nothing and say so under
-**Needs you:**, with what would make something suit it.
+If nothing ready suits your session, claim nothing and say so under a
+🔴 **Needs you:**, with what would make something suit it.
 
 ## Your worktree
 
@@ -345,9 +353,10 @@ steps 1 and 9 still apply: file what is left and report.
    beads you filed and priorities you changed, quoting the bead's
    notes. Recommend no bead to take up next and
    write no prompt for one: what to work on is chosen at the start of
-   a session ("Choosing a bead"). If you need anything from the user,
-   it comes last, under **Needs you:** ("Ending a message", above).
-   Then stop and wait. Do not take another bead.
+   a session ("Choosing a bead"). End with the light ("Ending a
+   message", above): 🟢 if steps 1 to 8 are all done and you need
+   nothing, else 🔴 with what you need. Then stop and wait. Do not
+   take another bead.
 
 Stopping before the bead is done is landing too, on the branch rather
 than on main. Do steps 1, 2, 3 and 5, then what "Your worktree" says
@@ -413,6 +422,8 @@ And the report:
 > I filed fg-r2k (P3): `hint --json` has no cube equities yet. Its
 > description says where the equities come from and what done looks
 > like.
+>
+> 🟢 **Done: safe to close.**
 
 ## Runs
 
