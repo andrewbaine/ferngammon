@@ -357,3 +357,56 @@ listed as cubeful's best, the only leg below 0.0030 on `bench-gadam`; the
 other three are within 0.0002 of it on every benchmark. No other rules has
 a new best: the jacoby, cubeless and dmp legs are level with or behind the
 nets listed before.
+
+**Verdict — 2026-12-18.** A fourth layer does not put fern level with
+PureTD's 4L on every rules, and neither does a Bellman finish. PureTD 4L
+less fern's best of each rules after deep4, at 0-ply, all decisions (fern
+ahead where positive), and in play, fern's side, luck-adjusted:
+
+| rules | fern's best | fern's benchmarks | PureTD's benchmark | in play |
+|---|---|---|---|---|
+| dmp | 4L `s1` | +0.0003, +0.0005 (0.0001) | +0.0002 (0.0002) | +0.0060 +/- 0.0009 |
+| cubeful | 4L, sextet finish `s2` | +0.0014 (0.0010), +0.0001 to +0.0004 (0.0005) | -0.0009 (0.0003) | +0.0051 +/- 0.0025 |
+| jacoby | 4L `s1` | -0.0008, -0.0001, -0.0010 (0.0002 to 0.0006) | -0.0009 (0.0002) | -0.0205 +/- 0.0018 |
+| cubeless | 3L control `s1` | -0.0004, -0.0003 (0.0002) | -0.0007 (0.0002) | -0.0106 +/- 0.0009 |
+
+- **Dmp: yes, but it was already.** fern was ahead of PureTD 4L at dmp
+  before deep4 (+0.0038 a game in play) and stays ahead, by a little more.
+- **Cubeful: half.** The sextet-finished 4L net is ahead of PureTD 4L in
+  play and level with it or ahead on fern's four benchmarks, but still
+  0.0009 behind on PureTD's own. It is fern's best cubeful net, ahead of deep3's
+  512,512,512 head to head (+0.0084 +/- 0.0030) and on three benchmarks
+  of five, level on the other two.
+- **Money and cubeless: no.** fern is behind on every benchmark but
+  `bench-money`, where it is level, and in play, by a fifth to a quarter
+  less than its parents were (-0.0261 and -0.0141 before).
+- **The layer bought little or nothing over the hours.** Paired with 3L controls
+  trained the same 7 hours by the same recipe and seed, the 4L nets are
+  level on every benchmark (jacoby -0.0005 to +0.0003, cubeless -0.0001
+  to +0.0002, +/- 0.0001 to 0.0003), with no trend over the hours, and
+  in play +0.0009 +/- 0.0023 (jacoby) and +0.0025 +/- 0.0011 (cubeless),
+  one seed, the one hint of a gain. What deep4 gained on its parents came from the restart and the
+  hours, which the controls got too: cubeless's best is the 3L control.
+  Cubeful and dmp had no control, so their gain is not shown to be the
+  layer's either.
+- **The Bellman finish is level with the sextet finish** at equal hours on
+  every benchmark of every rules (-0.0002 to +0.0001), on the
+  behind-with-back-checkers moves (-0.0004 to +0.0002, +/- 0.0002) and at
+  every hour, while playing about a third of the games. The predicted
+  gain there, about twice the progress an hour on that class, is not
+  seen under adam at batch 1024 with a decaying rate, as it was not at a
+  constant one ([backup1024](backup1024.md)). PureTD's Bellman finishing
+  legs do not explain its lead. Neither finish gained more than 0.0003
+  on its parent on any benchmark: at these rates the 4L nets are near
+  their limit after 7 hours.
+- **Cost:** about $85 of spot L4 time, 148 job hours, against $92
+  planned: $51 for stage 1 and $34 for stage 2.
+
+Acted on: the bests in the [catalogue](../results.md) are deep4's (money
+`jac-wgntlx` `s1`, cubeless the 3L control `cbl-ofnpoe` `s1`, dmp
+`dmp-pzppko` `s1`, cubeful the sextet leg `cbf-wceuoo` `s2`), with their
+gnubg, PureTD and pubeval rows. Left open: what part of PureTD's recipe,
+if not depth or its Bellman finish, makes its money and cubeless lead,
+which is largest where the mover is behind with checkers back; and new
+benchmarks rolled out by these bests, since the best of each rules is
+still one rolled out by a 512,512 net.
