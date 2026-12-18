@@ -5,8 +5,11 @@
  *                 that has just loaded, and polled after, so that the page
  *                 can tell from "server" that fern has restarted. While a
  *                 command waits for the quiz's judging, "judging" says so,
- *                 and "frames" and "text" are what the command has drawn
- *                 and printed so far, as in its answer to come
+ *                 "command" is the command's number, and "frames" and
+ *                 "text" are what it has drawn and printed so far, as in
+ *                 its answer to come. GET /state?command=N has the whole
+ *                 of them, and "command", for command N once its wait is
+ *                 over, if no command has waited since
  *   POST /command the body is one line; the answer is
  *                 {"frames": [{"text": ..., "board": ...}, ...],
  *                  "text": ..., "board": ..., "prompt": ..., "quit": ...}
@@ -25,7 +28,9 @@
  *
  * Connections are served one at a time and closed after each response. A
  * command that waits for the judging serves others from inside the wait
- * (on_wait), all but a second command, which gets a 503. The
+ * (on_wait), all but a second command, which gets a 503. Its answer goes
+ * to the page that sent it, which a reload may have ended, so the last such
+ * answer is kept for a page that loaded during the wait to ask for. The
  * listening socket is polled with a timeout, so that a stop is noticed even
  * with no requests coming in. */
 #define _POSIX_C_SOURCE 200809L
@@ -139,6 +144,10 @@ typedef struct {
     bool end_wait;       /* POST /stop has come during it */
     const Frames *frames; /* the running command's boards, */
     int out_fd;           /* and the file its output goes to */
+    long command;         /* the number of the last command run */
+    bool waited;          /* whether it has waited for the judging */
+    long kept_command;    /* the last command that waited, or 0, */
+    Buf kept;             /* and its answer's frames and text */
 } Server;
 
 /* This server's start id: another value means another fern, or another
@@ -232,6 +241,8 @@ static const char *run_command(Server *sv, char *line, Buf *out) {
         dup2(fileno(tmp), STDERR_FILENO);
         sv->frames = &f;
         sv->out_fd = fileno(tmp);
+        sv->command++;
+        sv->waited = false;
         table_on_board(h->table, on_board, &f);
         table_on_wait(h->table, on_wait, sv);
         err = h->run(h->ctx, line);
@@ -260,6 +271,11 @@ static const char *run_command(Server *sv, char *line, Buf *out) {
         fclose(tmp);
     if (cut)
         buf_str(out, ",\"cut\":true");
+    if (caught && sv->waited) {
+        sv->kept_command = sv->command;
+        sv->kept.n = 0;
+        buf_add(&sv->kept, out->p + 1, out->n - 1); /* past the brace */
+    }
     buf_str(out, ",\"quit\":");
     buf_str(out, err != NULL && strcmp(err, "quit") == 0 ? "true" : "false");
     free(f.boards.p);
@@ -463,8 +479,13 @@ static const char *serve(int fd, Server *sv) {
                "forbidden: requests from other sites are refused\n");
         return NULL;
     }
-    /* The page keeps its game in the query string, which is the page's. */
-    path[strcspn(path, "?")] = '\0';
+    /* The page keeps its game in the query string, which is the page's;
+     * /state's may ask for a command that waited. */
+    char *query = path + strcspn(path, "?");
+    long asked = 0;
+    if (strncmp(query, "?command=", 9) == 0)
+        asked = strtol(query + 9, NULL, 10);
+    *query = '\0';
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
     const char *err = NULL;
     if (get && strcmp(path, "/") == 0) {
@@ -473,13 +494,20 @@ static const char *serve(int fd, Server *sv) {
         Buf out = {0};
         buf_str(&out, "{\"ok\":true,\"server\":");
         buf_json(&out, server_id, strlen(server_id));
+        char number[48];
         if (sv->judging != NULL) {
+            snprintf(number, sizeof number, ",\"command\":%ld", sv->command);
+            buf_str(&out, number);
             buf_str(&out, ",\"judging\":");
             buf_json(&out, sv->judging, strlen(sv->judging));
             fflush(stdout);
             fflush(stderr);
             buf_str(&out, ",");
             add_output(&out, sv->frames, sv->out_fd, "");
+        } else if (asked != 0 && asked == sv->kept_command) {
+            snprintf(number, sizeof number, ",\"command\":%ld,", asked);
+            buf_str(&out, number);
+            buf_add(&out, sv->kept.p, sv->kept.n);
         }
         add_state(h, &out);
         respond(fd, "200 OK", "application/json", out.p, out.n);
@@ -541,6 +569,7 @@ static bool on_wait(void *ctx, const char *what) {
     Server *sv = ctx;
     const char *err; /* always NULL: no command runs from here */
     sv->judging = what;
+    sv->waited = true;
     sv->end_wait = false;
     while (!sv->end_wait && !stop_requested(sv->stop) &&
            serve_next(sv, 0, &err))
@@ -593,6 +622,7 @@ const char *gui_serve(int port, const StopFlag *stop, const GuiHost *host) {
             result = "quit";
     }
     serving = false;
+    free(sv.kept.p);
     close(sock);
     return result;
 }

@@ -333,13 +333,17 @@ send fern commands, which can read and write files.
 
 fern runs one command at a time, and answers nothing else meanwhile, but
 for a command that has waited over a second for the quiz's judging. Then
-`GET /state` has a `"judging"` that says so, with the `"frames"` and
+`GET /state` has a `"judging"` that says so, with the command's number as `"command"` and
+the `"frames"` and
 `"text"` of what the command has drawn and printed so far, so that the
 page shows a game's last moves and who won before the wait is over;
 `POST /stop` ends the wait, and another command, as from a second tab, is
 refused with 503. A page loaded during the wait, as by a reload, shows
-what the command has drawn and printed too, but not what it prints after
-the wait: that goes only to the page that sent it.
+what the command has drawn and printed too. The command's answer goes
+only to the page that sent it, so fern keeps the answer of the last
+command that waited, and `GET /state?command=<number>` has its `"frames"`
+and `"text"` once the wait is over: the page loaded during the wait asks
+for them, and shows what the command printed after it.
 
 fern serves the embedded page by default. To edit the page while
 playing, start `FERN_GUI_HTML=src/gui.html build/fern --exec gui` from the

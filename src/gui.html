@@ -623,9 +623,11 @@ async function main() {
   // waits too, and then takes fern's game: the URL's is the one that has
   // just ended, and to set it up again would lose the quiz. Meanwhile it
   // shows what the waiting command has drawn and printed: so far at once,
-  // and the rest as it comes, until a command is typed here. What the
-  // command prints after the wait goes only to the page that sent it.
+  // and the rest as it comes, until a command is typed here. The command's
+  // answer goes to the page that sent it, which a reload has ended, so what
+  // it prints after the wait is asked of fern, which keeps it.
   const waited = !!first.judging;
+  const command = first.command;
   if (waited) {
     for (const f of first.frames) print(f.text);
     print(first.text);
@@ -638,7 +640,15 @@ async function main() {
     tellJudging(first.judging);
     await sleep(1000);
     first = await (await fetch("/state")).json();
-    if (first.judging && sent === 0) await show(first);
+    if (first.judging && first.command === command && sent === 0)
+      await show(first);
+  }
+  if (waited && sent === 0) {
+    const rest = await (await fetch("/state?command=" + command)).json();
+    if (rest.command === command && sent === 0) {
+      await show(rest);
+      if (rest.cut) print("(output cut)\n");
+    }
   }
   tellJudging("");
   if (waited) keep(first.board);

@@ -209,8 +209,11 @@ if command -v curl > /dev/null; then
     # The resignation's board and the game's result are there before the
     # answer, which begins with the same.
     sofar='"frames":[{"text":"you offers to resign a backgammon.\n","board":{'
-    grep -Fq "\"judging\":\"Judging your choices at 4-ply\",$sofar" \
+    grep -Fq "\"command\":3,\"judging\":\"Judging your choices at 4-ply\",$sofar" \
         "$dir/judging.state"
+    # The answer is not kept for others before the wait is over.
+    curl -sf "${url}state?command=3" > "$dir/body"
+    grep -Fq '"command":3,"judging":' "$dir/body"
     grep -Fq '}}],"text":"fern accepts and wins a backgammon.\nfern wins a backgammon and 3 points.\nThe score (after 1 game) is: fern 3, you 0 (money session, without the cube).\nJudging your choices at 4-ply...\n","prompt":"(No game) "' \
         "$dir/judging.state"
     test "$(curl -s -o "$dir/body" -w '%{http_code}' -d 'new game' \
@@ -227,6 +230,24 @@ if command -v curl > /dev/null; then
     curl -sf "${url}state" > "$dir/body"
     if grep -q '"judging"' "$dir/body"; then
         echo "gui still tells of a wait that has ended" >&2
+        exit 1
+    fi
+    # A page loaded during the wait asks for the answer, which went to the
+    # page that sent the command: fern has kept it, for that command only,
+    # through commands that do not wait.
+    if grep -q '"frames"' "$dir/body"; then
+        echo "gui gives a command's answer to a page that did not ask" >&2
+        exit 1
+    fi
+    curl -sf -d 'show score' "${url}command" > /dev/null
+    curl -sf "${url}state?command=3" > "$dir/body"
+    grep -Fq "\"command\":3,$sofar" "$dir/body"
+    grep -Fq "Judging your choices at 4-ply...\\nYour choices are not all judged yet. Type \`quiz' to wait" \
+        "$dir/body"
+    grep -Fq '","prompt":"(No game) "' "$dir/body"
+    curl -sf "${url}state?command=2" > "$dir/body"
+    if grep -q '"frames"' "$dir/body"; then
+        echo "gui gives the kept answer for another command" >&2
         exit 1
     fi
     curl -s -d 'quiz' "${url}command" > /dev/null &
