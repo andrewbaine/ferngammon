@@ -15,12 +15,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Poll until the command succeeds. Its errors are dropped: a job started
+# Poll until the command succeeds, patience times 0.05 s apart: 20 s unless
+# a wait known to be slow sets more. Its errors are dropped: a job started
 # with "> file &" may not have made its file when the first poll runs.
+patience=400
 await() {
     tries=0
     until "$@" 2>/dev/null; do
-        if ! kill -0 "$child" 2>/dev/null || [ "$tries" -ge 400 ]; then
+        if ! kill -0 "$child" 2>/dev/null || [ "$tries" -ge "$patience" ]
+        then
             echo "child did not become ready: $*" >&2
             exit 1
         fi
@@ -199,7 +202,11 @@ if command -v curl > /dev/null; then
     printf 'set hidden 256,256\nset activation relu\nset encoding tesauro\nset backup sampled\nset seed 1\nset threads 2\nset episodes 1\nset checkpoints %s/wide\ntrain\nset seed 3\nset player 1 name you\nset quiz ply 4\ngui 0\n' \
         "$dir" > "$dir/wait.fern"
     "$fern" "$dir/wait.fern" > "$dir/wait.out" 2> "$dir/wait.err" & child=$!
+    # Training a game of this net checkpoints it, and the checkpoint's
+    # 200-game probe takes 45-50 s under ASan.
+    patience=2400
     await grep -q 'gui at' "$dir/wait.out"
+    patience=400
     url=$(sed -n 's|.*gui at \(http://[^ ]*\)$|\1|p' "$dir/wait.out")
     test "$(curl -sf -X POST "${url}stop")" = '{"stopped":false}'
     test "$(curl -s -o /dev/null -w '%{http_code}' "${url}stop")" = 405
