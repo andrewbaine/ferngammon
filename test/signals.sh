@@ -15,9 +15,11 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Poll until the command succeeds. Its errors are dropped: a job started
+# with "> file &" may not have made its file when the first poll runs.
 await() {
     tries=0
-    until "$@"; do
+    until "$@" 2>/dev/null; do
         if ! kill -0 "$child" 2>/dev/null || [ "$tries" -ge 400 ]; then
             echo "child did not become ready: $*" >&2
             exit 1
