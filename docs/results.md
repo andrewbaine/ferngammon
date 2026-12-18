@@ -899,6 +899,12 @@ checkpoints' md5s, as PureTD's README names them, and the exports':
 | `prob5-3l.bin` | `experimental/small_models/cubeless_prob5_512_512_256.pt` | `3da8e498` | `ce99a9f8` |
 | `dmp-3l.bin` | `dmp_512_512_256.pt` | `ead71c11` | `9fdab329` |
 | `cubeless-3l.bin` | `cubeless_money_512_512_256.pt` | `b65642b4` | `ad71b2c8` |
+| `cubeful-4l-6afda0f8.bin` | `history/cubeful_money_512_512_256_256_6afda0f8.pt` | `6afda0f8` | `c387be65` |
+| `cubeful-4l-run1-e9f7ddc8.bin` | `experimental/recipe_runs/cubeful_money_512_512_256_256_run1.pt` | `e9f7ddc8` | `4e0f70f8` |
+| `cubeful-4l-run2-60bd300a.bin` | `experimental/recipe_runs/cubeful_money_512_512_256_256_run2.pt` | `60bd300a` | `b35b8b4d` |
+| `prob5-4l-ac95a983.bin` | `history/cubeless_prob5_512_512_256_256_ac95a983.pt` | `ac95a983` | `dfdffffc` |
+| `prob5-4l-run1-64860333.bin` | `experimental/recipe_runs/cubeless_prob5_512_512_256_256_run1.pt` | `64860333` | `c9c45e7d` |
+| `prob5-4l-run2-5d130631.bin` | `experimental/recipe_runs/cubeless_prob5_512_512_256_256_run2.pt` | `5d130631` | `882208e1` |
 
 **PureTD's strongest nets, the wide 5-layer 768,768,256,256,256**
 (2026-12-12, fern fff4f10, `../runs/puretd-5lw/score.sh`), at 0-ply,
@@ -968,6 +974,129 @@ At the same shape fern is ahead at dmp, and level cubeful on its own
 benchmarks but behind on PureTD's. Under money and cubeless PureTD leads by
 0.0003 to 0.0011 in checker play. fern's cubeless best, 512,512,256, trails
 by 0.0004, 0.0003 and 0.0007 (+/- 0.0002) on the three.
+
+**What PureTD's 4-layer lead is made of (2026-12-18, fern 43927b9,
+`../runs/gap4l/`).** PureTD's paper (Strehl, arXiv 2608.15146,
+Appendices F and G) and its repo give the recipe behind its 4-layer
+nets. Its original money net, `history/cubeful_money_512_512_256_256`
+(6afda0f8), took about 250M self-play episodes: a 49M-episode base
+(a DMP ladder grown to 512,512,256,256, then cubeless equity), then the
+cubeful fork, 27M sampled and 171M exact-Bellman. A recipe that trains
+nets within 1 mEq a game of it is committed, with its finals. The
+current `cubeful_money_512_512_256_256` (3aad8855, `cubeful-4l.bin`)
+is 6afda0f8 trained on by five more cycles of 100M exact-Bellman
+episodes, each a fresh Adam and a linear anneal from 1.62e-5 to 2.7e-7,
+gaining +2.6, +1.6, +1.2, +0.6 and +0.5 mEq a game. The prob5 net
+(1cbd8a17) is likewise the ~120M-episode recipe net, ac95a983, and
+five cycles. So the money net fern is measured against had about 750M
+episodes, 690M of them exact, against about 141M games behind fern's
+best (36M cubeful, then 105M jacoby, nearly all sextet). PureTD's
+`dmp-4l` is the base's DMP net, about 18M episodes in the recipe, its
+least trained 4-layer net and the one fern beats. The rest of the recipe is
+much as fern's: one linear equity output trained to the squared error
+(five sigmoids, each by cross-entropy, for prob5), Adam with its usual
+betas, 0-ply greedy play in training, no exploration, clipping or decay.
+It differs in taking an Adam step for every 256 positions, not 1024,
+with targets computed on weights frozen for each round of 1,000 games.
+
+The older nets, exported from the same commit
+(`cubeful-4l-6afda0f8.bin`, `cubeful-4l-run1-e9f7ddc8.bin`,
+`prob5-4l-ac95a983.bin`, `prob5-4l-run1-64860333.bin`), place fern on
+PureTD's curve. At 0-ply, paired, all decisions, the first named less
+the second; `jac` is fern's money best,
+`deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net`, and `cbl` its
+cubeless best, `deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/run/96090937.net`:
+
+| rules | benchmark | 6afda0f8 less `jac` | recipe rerun 1 less `jac` | 3aad8855 less 6afda0f8 | the same, behind with 2+ back |
+| ----- | --------- | ------------------- | ------------------------- | ---------------------- | ----------------------------- |
+| money | `puretd-jacoby` | -0.0004 +/- 0.0002 | -0.0001 +/- 0.0002 | -0.0005 +/- 0.0002 | -0.0006 +/- 0.0003 |
+| money | `bench-mgadam` | -0.0004 +/- 0.0002 | -0.0002 +/- 0.0002 | -0.0004 +/- 0.0002 | -0.0008 +/- 0.0003 |
+| money | `bench-money` | -0.0000 +/- 0.0005 | +0.0000 +/- 0.0006 | -0.0001 +/- 0.0004 | -0.0016 +/- 0.0007 |
+| money | `bench-mc0` | -0.0006 +/- 0.0004 | -0.0011 +/- 0.0003 | -0.0004 +/- 0.0002 | -0.0005 +/- 0.0006 |
+
+| rules | benchmark | ac95a983 less `cbl` | recipe rerun 1 less `cbl` | 1cbd8a17 less ac95a983 | `cubeless-4l` less `cbl` |
+| ----- | --------- | ------------------- | ------------------------- | ---------------------- | ------------------------ |
+| cubeless | `puretd-cubeless` | -0.0006 +/- 0.0002 | -0.0005 +/- 0.0002 | -0.0001 +/- 0.0001 | -0.0003 +/- 0.0002 |
+| cubeless | `bench-cl512` | -0.0002 +/- 0.0001 | -0.0002 +/- 0.0002 | -0.0003 +/- 0.0001 | -0.0000 +/- 0.0001 |
+| cubeless | `bench-cl256` | -0.0000 +/- 0.0002 | -0.0000 +/- 0.0002 | -0.0003 +/- 0.0002 | +0.0001 +/- 0.0002 |
+
+In play (`match`, seed 21, 10,000 games, 0-ply, luck by PureTD's
+current 4-layer net of the rules), the first named's points a game,
+adjusted:
+
+| rules | match | adjusted | raw |
+| ----- | ----- | -------- | --- |
+| money | `jac` vs 6afda0f8 | -0.0099 +/- 0.0018 | +0.035 +/- 0.025 |
+| money | `jac` vs 3aad8855 (above) | -0.0205 +/- 0.0018 | -0.024 +/- 0.025 |
+| money | 3aad8855 vs 6afda0f8 | +0.0097 +/- 0.0017 | -0.004 +/- 0.024 |
+| cubeless | `cbl` vs ac95a983 | -0.0076 +/- 0.0009 | +0.005 +/- 0.011 |
+| cubeless | `cbl` vs 1cbd8a17 (above) | -0.0106 +/- 0.0009 | -0.001 +/- 0.011 |
+| cubeless | 1cbd8a17 vs ac95a983 | +0.0040 +/- 0.0008 | +0.001 +/- 0.011 |
+| cubeless | `cbl` vs `cubeless-4l` | -0.0065 +/- 0.0009 | -0.019 +/- 0.011 |
+
+fern's estimator gives PureTD's continued training what PureTD measured
+(+10.3 and +3.3 mEq over 200,000 games). Under money, half of fern's
+gap, in play and on the benchmarks, is that continued training, and it
+is largest where the gap lives, the mover behind with two or more
+checkers back. The other half is fern still behind the 250M-episode
+net. PureTD's own retraining curve (the paper's Figure 5b, the cubeful
+fork against 6afda0f8, with the base's 49M episodes added; read from its
+plotted points, +/- 3 to 6) was at -46 at 75M episodes, the end of its
+sampled legs, -19 at 90M, -9 at 114M, -3 at 154M and level from about
+190M. fern's money best, at -10, stands where PureTD's recipe stood at
+110M to 130M episodes, at about as many games. Neither recipe, then, is
+much ahead for its games: the money gap is mostly the games PureTD
+trained and fern has not. It is so at dmp too, the other way round.
+
+Cubeless is different. fern trails PureTD's one-output equity net,
+`cubeless-4l`, the cubeless base from which PureTD's prob5 and cubeful
+forks start, nearly as much as the prob5 recipe net, and its continued
+training explains only 3 to 4 of the 10.6 mEq. So the prob5 head is not
+most of it, nor, as far as the recipe tells, more games: in the recipe
+that base has about 49M episodes to fern's 96M, though the released
+net's own history is not published. The likeliest difference there is
+where its trunk came
+from: PureTD's is its DMP net, a start its README says speeds cubeless
+training and keeps it off plateaus, while fern's cubeless best descends
+from its 256,256 cubeless reference net (5.6M games), not from its dmp
+nets, which lead PureTD's.
+
+fern's own curve still rises where its benchmarks call it flat. deep4's
+4-hour finishing legs (stage 2), level with their parent on every money
+benchmark, beat it in play by +0.0021 +/- 0.0013 (sextet,
+`jac-gkebuk-wgntlxs1-c9988-x-s1/run/123840000.net`) and +0.0023 +/-
+0.0013 (Bellman, `jac-tayczg-wgntlxs1-c9988-b-s1/run/111140000.net`),
+the same seed and luck reference as above; cubeless, +0.0006 +/- 0.0005
+(`cbl-mlfoun-whmppis1-c9988-x-s1/run/107190937.net` against its parent).
+A gain of 0.0001 a decision, the benchmarks' resolution, is about 2 to
+2.5 mEq a game, one of PureTD's late cycles, so a leg's gain wants a
+luck-adjusted match of 10,000 games or more beside its benchmark loss.
+And a longer schedule pays: deep256's cubeful and cubeless arms run
+once for 16 hours rather than 8 (`jobs/sky/long256.sh`, trained
+2026-12-10, first scored here), paired with deep256's finals of the
+same seeds, `s1` / `s2`:
+
+| rules | benchmark | 16 h less 8 h |
+| ----- | --------- | ------------- |
+| cubeful | `puretd-cubeful` | -0.0002 / -0.0001 (+/- 0.0002) |
+| cubeful | `bench-gadam` | -0.0002 / -0.0004 (+/- 0.0002) |
+| cubeful | `bench-ref` | -0.0003 / -0.0005 (+/- 0.0002) |
+| cubeless | `puretd-cubeless` | -0.0002 / -0.0004 (+/- 0.0002) |
+| cubeless | `bench-cl512` | -0.0003 / -0.0003 (+/- 0.0001) |
+| cubeless | `bench-cl256` | -0.0001 / -0.0002 (+/- 0.0001) |
+
+In play, cubeless `s1` against deep256's `s1` (the settings above,
+luck by `prob5-4l`), the 16-hour net
+(`long256/cbl-zobrca-afulmis1-d998-x-s1/run/97030937.net`) is +0.0037
++/- 0.0008 a game. deep256's final continued 8 hours at a peak of 2e-5
+(`jobs/sky/cont256.sh`, `cont256/cbl-bjezmm-rqqydws1-c998-x-s1/run/95662937.net`)
+is +0.0022 +/- 0.0007, and -0.0000 to -0.0002 on the benchmarks:
+restarting an annealed net gains less than one schedule of the same
+hours. The 16-hour 512,512,256 is level on the benchmarks with deep4's
+cubeless best, which had as many games in two schedules (-0.0001,
+-0.0001 and +0.0000), and both are about +0.0035 a game on deep256's in
+play, so at these hours a cubeless net gains about 0.004 a game in 8
+more hours, a third of its gap to `prob5-4l`.
 
 **fern at PureTD's 3-layer shape (`jobs/sky/deep256.sh`).** Each rules'
 512,512 best deepened to 512,512,256 and trained on for about 7 hours
