@@ -1338,11 +1338,10 @@ test`, `make asan` and `make tsan` run each test as a process of its own
 (`test/unit.sh`, one line each), beside the scripts, each part a target
 of its own, so that `make -j` runs them all at once; plain `make` runs
 them one after another. Each script works in its own `mktemp`
-directory, so they run side by side. The longest go first:
-`rollout_file` alone is about half of `build/test`'s time, and under
-`-j` it sets the end. `test-units` (and `asan-units`, `tsan-units`)
-fails if `build/test --list` names a test the Makefile would not run.
-A part runs alone as its target: `make test-smoke`,
+directory, so they run side by side. The longest go first, since under
+`-j` the last to start sets the end. `test-units` (and `asan-units`,
+`tsan-units`) fails if `build/test --list` names a test the Makefile
+would not run. A part runs alone as its target: `make test-smoke`,
 `make test-unit-lookahead`. GNU make 4's `-O` keeps each part's output
 together.
 
@@ -1350,7 +1349,7 @@ On the 16-core machine the agents share, at a load of 16 to 37 from
 other work, `make -j8 test` took 157, 288 and 339 seconds where `make
 test` from before the split took 342, 523 and 632, run in turn in one
 sitting (December 2026): about half. `rollout_file` alone took 230
-seconds there.
+seconds there, before it was cut down (below).
 
 On a machine shared with other work they still take several times as
 long. `tools/sky/check.sh asan tsan gcc`, any of the three, runs them on
@@ -1365,8 +1364,11 @@ December 2026, `make asan` took 277 seconds there, and 459 from launch
 to the end, provisioning included, for about $0.20; `make tsan` and
 `make gcc` together took 1449 seconds, 1560 in all, for about $0.60.
 On the 16-core machine the agents share, at a load of 30, `make -j16
-asan` took 1848 seconds. Both ends are `rollout_file`'s: the other tests
-are done in minutes.
+asan` took 1848 seconds, nearly all of it `rollout_file`'s, which rolled
+out a sample of 112 records about three times over. It now rolls out 9:
+at a load of 35 there, it took 111 seconds under ASan (the median of
+three) in place of 1876 (one run), and 11.6 in a release build in place
+of 260 (medians of three), in December 2026.
 
 `make asan` needs gcc or clang 18 or newer. Under the sanitizers, clang 14
 and 15 leave some of the net's multiply-adds unfused, in some kernels and

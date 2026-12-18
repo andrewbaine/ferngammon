@@ -172,11 +172,10 @@ build/%/src/gpu.cu.o: src/gpu.cu src/gpu_dev.h src/state.h
 # all at once: one at a time most cores sit idle, and under ASan and TSan
 # the tests take many minutes. Plain make runs the same parts one after
 # another. The names come from the table at the foot of test/test.c. The
-# longest go first, since under -j the last to start sets the end:
-# rollout_file alone is about half of build/test's time.
+# longest go first, since under -j the last to start sets the end.
 UNITS      := $(shell sed -n 's/^    {"\([a-z0-9_]*\)", test_.*/\1/p' test/test.c)
-SLOW_UNITS := rollout_file lockstep_ply_resume random_games match \
-              bearoff_bellman lookahead
+SLOW_UNITS := lockstep_ply_resume random_games bearoff_bellman match \
+              lookahead net_threads rollout_file
 UNITS_RUN  := $(SLOW_UNITS) $(filter-out $(SLOW_UNITS),$(UNITS))
 
 # The parts that every flavour runs: $(1) names the flavour's targets,
@@ -204,9 +203,9 @@ $(eval $(call parts,tsan,build/fern-tsan,build/test-tsan))
 SCRIPTS := rollout-launch analysis launch names gnubg-ports pbt-signals \
            sky-api fingerprint
 
-test: test-unit-rollout_file test-smoke $(SCRIPTS:%=test-%) test-goldens \
-      test-signals test-units \
-      $(patsubst %,test-unit-%,$(filter-out rollout_file,$(UNITS_RUN)))
+test: test-unit-$(firstword $(UNITS_RUN)) test-smoke $(SCRIPTS:%=test-%) \
+      test-goldens test-signals test-units \
+      $(patsubst %,test-unit-%,$(wordlist 2,$(words $(UNITS_RUN)),$(UNITS_RUN)))
 asan: asan-smoke asan-signals asan-units $(UNITS_RUN:%=asan-unit-%)
 tsan: tsan-smoke tsan-signals tsan-units $(UNITS_RUN:%=tsan-unit-%)
 

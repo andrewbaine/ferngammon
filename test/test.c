@@ -4849,13 +4849,16 @@ static void test_rollout_file(void) {
     snprintf(s0, sizeof s0, "%s/b0.bm", dir);
     snprintf(s1, sizeof s1, "%s/b1.bm", dir);
 
-    /* Cubeless, for speed: the cube's records are tested above. */
+    /* Cubeless, for speed: the cube's records are tested above. Every
+     * record is rolled out about three times below, so the filter is
+     * tight: a game's 112 decisions within 0.08 of the best come down to
+     * 9 within 0.001, of two candidates each. */
     Net *n = rollout_net(CUBELESS, 59);
     CHECK(net_save(n, net_path, 7));
     uint64_t hash;
     CHECK(bench_file_hash(net_path, &hash));
     SampleSettings ss = {.net = n, .ply = 0, .play_candidates = 8,
-                         .play_delta = 0.16, .candidates = 3, .delta = 0.08,
+                         .play_delta = 0.16, .candidates = 2, .delta = 0.001,
                          .cube_delta = 0.1, .seed = 2, .games = 1,
                          .threads = 1};
     BenchHeader h = {0};
@@ -4869,6 +4872,8 @@ static void test_rollout_file(void) {
     CHECK(sample_run(&ss, &h, f, g, err, sizeof err));
     fclose(f);
     fclose(g);
+    /* Enough records to shard unevenly and to cut one off part way. */
+    CHECK(h.records >= 5);
 
     RolloutSettings set = {.net = n, .games = BENCH_BLOCK, .truncate = 3,
                            .vr = true, .seed = 4, .threads = 4,
