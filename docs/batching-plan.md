@@ -53,7 +53,8 @@ written; this section says what came of it.
 
 **Not yet tried:** rate against batch as a grid (Phase 3), PBT on the
 GPU (Phase 4), deeper nets such as 512,512,256,256 and a curriculum at
-that size (Phase 5), sampled early in a run under the recipe, and
+that size (Phase 5), sampled early in a run under the recipe
+([early1024](experiments/early1024.md), designed), and
 adam's own settings, which are its defaults.
 
 The goal is strong cubeful and money (Jacoby) nets, at PureTD's
