@@ -1308,6 +1308,16 @@ and a half minutes on an idle 8-core laptop (i9-9880H), most of it in
 `build/test` and `smoke.sh`, and much longer on a loaded machine. `make asan` takes
 about 15 minutes and `make tsan` about 37.
 
+`make asan` needs gcc or clang 18 or newer. Under the sanitizers, clang 14
+and 15 leave some of the net's multiply-adds unfused, in some kernels and
+not others, so `net_values` and `net_value` round differently. 60 of the
+exact float equalities between batched and one-at-a-time values then fail,
+with no sanitizer report (Ubuntu's clang 14 and 15 on a Xeon 8488C, at
+`-march=native` and at `x86-64-v3` alike, December 2026). The same clang
+passes without the sanitizers, or with `-ffp-contract=off`, and clang 18
+and gcc 12 pass with them. Release builds are not affected. Clang 16 and 17
+are untested.
+
 The Mac builds with clang, and some faults and warnings show only under
 gcc on Linux. gcc 13 warns of a `snprintf` that may truncate where clang
 does not. And macOS's allocator hands out better-aligned blocks than
