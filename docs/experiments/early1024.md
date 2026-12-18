@@ -157,3 +157,9 @@ end. A no would close the model's last open prediction on the backup.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
+| sampled-s1 | `cbl-obtlhw-root-n99-s-s1` | 2039 | `s3://fern-runs/early1024/cbl-obtlhw-root-n99-s-s1/` | L4 (g6.4xlarge, spot) | 2026-12-18 21:36 | ~$2 |  | running |  |  |  |  |
+| sextet-s1 | `cbl-efqbtf-root-n99-x-s1` | 2040 | `s3://fern-runs/early1024/cbl-efqbtf-root-n99-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-18 21:37 | ~$2 |  | running |  |  |  |  |
+| sampled-s2 | `cbl-obtlhw-root-n99-s-s2` | 2041 | `s3://fern-runs/early1024/cbl-obtlhw-root-n99-s-s2/` | L4 (g6.4xlarge, spot) | 2026-12-18 21:38 | ~$2 |  | running |  |  |  |  |
+| sextet-s2 | `cbl-efqbtf-root-n99-x-s2` | 2042 | `s3://fern-runs/early1024/cbl-efqbtf-root-n99-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-18 21:39 | ~$2 |  | running |  |  |  |  |
+| sampled-s3 | `cbl-obtlhw-root-n99-s-s3` | 2043 | `s3://fern-runs/early1024/cbl-obtlhw-root-n99-s-s3/` | L4 (g6.4xlarge, spot) | 2026-12-18 21:39 | ~$2 |  | running |  |  |  |  |
+| sextet-s3 | `cbl-efqbtf-root-n99-x-s3` | 2044 | `s3://fern-runs/early1024/cbl-efqbtf-root-n99-x-s3/` | L4 (g6.4xlarge, spot) | 2026-12-18 21:40 | ~$2 |  | running |  |  |  |  |
