@@ -346,4 +346,14 @@ behind with two or more checkers back.
   -0.0002 to -0.0011; cubeless -0.0003 to -0.0009; dmp +0.0002 to +0.0006,
   fern ahead.
 
-MATCHES
+In play (`../runs/deep4-stage2/match.sh` and `match2.sh`, 0-ply, cubeful
+rules, seed 21, luck-adjusted by PureTD 4L `cubeful_money`), the cubeful
+sextet leg `s2`, `cbf-wceuoo-lzxbaus1-c9988-x-s2/run/130839906.net`, beats
+deep3's 512,512,512 head to head by +0.0084 +/- 0.0030 a game over 4,000
+games, and PureTD 4L by +0.0051 +/- 0.0025 over 10,000, where deep3 trails
+PureTD 4L by -0.0071 +/- 0.0025. Against gnubg 0-ply it is +0.0840 +/-
+0.0042 (4,000 games) and against pubeval +1.3588 +/- 0.0226 (2,000). It is
+listed as cubeful's best, the only leg below 0.0030 on `bench-gadam`; the
+other three are within 0.0002 of it on every benchmark. No other rules has
+a new best: the jacoby, cubeless and dmp legs are level with or behind the
+nets listed before.

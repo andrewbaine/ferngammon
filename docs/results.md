@@ -30,12 +30,12 @@ Cloud runs are named as `README.md`'s "Run names" says, and
 
 ## The best nets
 
-**The best net of each rules on 2026-12-16**, each judged first on the
+**The best net of each rules on 2026-12-18**, each judged first on the
 best benchmark of its rules ("Benchmarks"):
 
 | rules | best net | hidden | its loss at 0-ply on its own benchmark | previous best on it |
 | ----- | -------- | ------ | -------------------------------------- | ------------------- |
-| cubeful | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | 512,512,512 | 0.0030 on `bench-gadam` | 0.0041, `optsplit2/gadam-s1/run/35879906.net` |
+| cubeful | `deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/run/130839906.net` | 512,512,256,256 | 0.0029 on `bench-gadam` | 0.0030, `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` |
 | money | `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net` | 512,512,256,256 | 0.0030 on `bench-mgadam` | 0.0032, `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net` |
 | cubeless | `deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/run/96090937.net` | 512,512,256 | 0.0019 on `bench-cl512` | 0.0021, `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net` |
 | dmp | `deep4/dmp-pzppko-wgrofls2-d9988-x-s1/run/84310609.net` | 512,512,256,256 | 0.0015 on `bench-dmp512` | 0.0016, `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net` |
@@ -53,7 +53,9 @@ three (`jobs/sky/deep256.sh`). Last, `jobs/sky/deep4.sh` trained the
 512,512,256 nets on by the same recipe for about 7 hours more, deepened to
 512,512,256,256 and, for money and cubeless, also as they were. There both
 gained about alike, so it was the training and not the fourth layer
-([deep4](experiments/deep4.md)). Each is judged first by a benchmark a
+([deep4](experiments/deep4.md)). The cubeful net was then finished for 4
+hours more from alpha 1e-5 (`jobs/sky/deep4f.sh`), sextet or Bellman
+alike. Each is judged first by a benchmark a
 512,512 ancestor rolled out, which favours that ancestor if anything.
 
 ## Benchmarks
@@ -291,11 +293,13 @@ games, 2,179 decisions: 1,806 moves, 273 doubles, 100 takes):
 | PureTD `cubeful-4l`, the sampler | 0.0019 | 0.0021 | 0.0010 | 0.0013 |
 | gnubg 2-ply | 0.0022 | 0.0020 | 0.0030 | 0.0029 |
 | PureTD `cubeful-3l-27a728cf` | 0.0027 | 0.0027 | 0.0026 | 0.0022 |
+| fern `deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/run/130839906.net` (512,512,256,256 finished), the best on fern's | 0.0028 | 0.0028 | 0.0027 | 0.0040 |
+| fern its twin, s1 | 0.0029 | 0.0028 | 0.0028 | 0.0048 |
 | fern `deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/run/113139906.net` (512,512,256,256) | 0.0029 | 0.0028 | 0.0030 | 0.0039 |
 | fern its twin, s2 | 0.0030 | 0.0029 | 0.0031 | 0.0047 |
 | fern `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net` (512,512,256) | 0.0031 | 0.0031 | 0.0030 | 0.0040 |
 | fern its twin, s2 | 0.0031 | 0.0030 | 0.0031 | 0.0042 |
-| fern `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` (512,512,512), the best on fern's | 0.0032 | 0.0030 | 0.0036 | 0.0047 |
+| fern `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` (512,512,512), the best on fern's before | 0.0032 | 0.0030 | 0.0036 | 0.0047 |
 | gnubg 1-ply | 0.0035 | 0.0033 | 0.0048 | 0.0024 |
 | fern `optsplit2/gadam-s1/run/35879906.net` (512,512), their start | 0.0038 | 0.0037 | 0.0037 | 0.0061 |
 | gnubg 0-ply | 0.0059 | 0.0058 | 0.0070 | 0.0048 |
@@ -437,9 +441,13 @@ by its key ("Names"):
 
 | cubeful | written (UTC) | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
 | ------- | ------------- | ----------- | --------- | ----------- | --------- |
-| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, the best | 2026-12-08 00:34 | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
+| `deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/run/130839906.net`, the best, 512,512,256,256 finished by sextet | 2026-12-17 14:14 | 0.0029 (0.0023) | 0.0060 (0.0030) | 0.0052 (0.0029) | 0.0051 (0.0033) |
+| `deep4/cbf-wceuoo-lzxbaus1-c9988-x-s1/run/130839906.net`, its twin of another seed | 2026-12-17 01:28 | 0.0030 (0.0025) | 0.0060 (0.0028) | 0.0050 (0.0029) | 0.0051 (0.0035) |
+| `deep4/cbf-uocguf-lzxbaus1-c9988-b-s1/run/118639906.net`, trained 4 h more by Bellman | 2026-12-17 06:55 | 0.0030 (0.0023) | 0.0060 (0.0033) | 0.0050 (0.0025) | 0.0051 (0.0033) |
+| `deep4/cbf-uocguf-lzxbaus1-c9988-b-s2/run/118639906.net`, its twin of another seed | 2026-12-17 08:28 | 0.0030 (0.0023) | 0.0059 (0.0031) | 0.0051 (0.0030) | 0.0051 (0.0033) |
+| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, the best before | 2026-12-08 00:34 | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
 | `deep3/cbf-gcfzth-qocrihs1-d999-x-s2/run/67559906.net`, its twin of another seed | 2026-12-08 | 0.0032 (0.0018) | 0.0064 (0.0030) | 0.0055 (0.0048) | 0.0052 (0.0042) |
-| `deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/run/113139906.net`, 512,512,256,256 | 2026-12-13 21:46 | 0.0032 (0.0027) | 0.0060 (0.0032) | 0.0052 (0.0028) | 0.0052 (0.0033) |
+| `deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/run/113139906.net`, 512,512,256,256, the finishes' start | 2026-12-13 21:46 | 0.0032 (0.0027) | 0.0060 (0.0032) | 0.0052 (0.0028) | 0.0052 (0.0033) |
 | `deep4/cbf-lzxbau-oscnlrs1-d9988-x-s2/run/113139906.net`, its twin of another seed | 2026-12-13 21:49 | 0.0032 (0.0027) | 0.0060 (0.0030) | 0.0054 (0.0032) | 0.0050 (0.0031) |
 | `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net`, 512,512,256, their start | 2026-12-09 19:38 | 0.0031 (0.0017) | 0.0065 (0.0028) | 0.0055 (0.0034) | 0.0050 (0.0031) |
 | `deep256/cbf-oscnlr-qocrihs1-d998-x-s2/run/77639906.net`, its twin of another seed | 2026-12-09 19:52 | 0.0033 (0.0026) | 0.0066 (0.0021) | 0.0058 (0.0031) | 0.0047 (0.0028) |
@@ -453,6 +461,10 @@ by its key ("Names"):
 | ----- | ------------- | ------------ | ----------- | --------- |
 | `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net`, the best, 512,512,256,256 | 2026-12-14 05:14 | 0.0030 (0.0014) | 0.0077 (0.0037) | 0.0048 (0.0014) |
 | `deep4/jac-wgntlx-zijkois2-d9988-x-s2/run/105340000.net`, its twin of another seed | 2026-12-13 22:05 | 0.0030 (0.0012) | 0.0078 (0.0037) | 0.0049 (0.0014) |
+| `deep4/jac-tayczg-wgntlxs1-c9988-b-s1/run/111140000.net`, the best above trained 4 h more by Bellman | 2026-12-17 14:50 | 0.0029 (0.0012) | 0.0078 (0.0044) | 0.0047 (0.0013) |
+| `deep4/jac-tayczg-wgntlxs1-c9988-b-s2/run/111140000.net`, its twin of another seed | 2026-12-17 18:06 | 0.0030 (0.0013) | 0.0079 (0.0044) | 0.0047 (0.0013) |
+| `deep4/jac-gkebuk-wgntlxs1-c9988-x-s1/run/123840000.net`, the best above trained 4 h more by sextet | 2026-12-17 22:19 | 0.0030 (0.0011) | 0.0079 (0.0042) | 0.0047 (0.0011) |
+| `deep4/jac-gkebuk-wgntlxs1-c9988-x-s2/run/123840000.net`, its twin of another seed | 2026-12-17 12:42 | 0.0029 (0.0006) | 0.0079 (0.0042) | 0.0046 (0.0014) |
 | `deep4/jac-yfumjc-zijkois2-c998-x-s1/run/112390000.net`, 512,512,256 trained as long | 2026-12-13 22:11 | 0.0030 (0.0021) | 0.0082 (0.0041) | 0.0045 (0.0013) |
 | `deep4/jac-yfumjc-zijkois2-c998-x-s2/run/112390000.net`, its twin of another seed | 2026-12-14 05:23 | 0.0031 (0.0011) | 0.0081 (0.0041) | 0.0049 (0.0015) |
 | `deep256/jac-zijkoi-tgxspds2-d998-x-s2/run/68400000.net`, the best before and their start | 2026-12-09 19:20 | 0.0032 (0.0009) | 0.0084 (0.0032) | 0.0048 (0.0013) |
@@ -470,6 +482,10 @@ by its key ("Names"):
 | `deep4/cbl-ofnpoe-rqqydws1-c998-x-s2/run/96090937.net`, its twin of another seed | 2026-12-13 21:49 | 0.0020 | 0.0028 |
 | `deep4/cbl-whmppi-rqqydws1-d9988-x-s1/run/92490937.net`, 512,512,256,256 | 2026-12-13 22:26 | 0.0019 | 0.0029 |
 | `deep4/cbl-whmppi-rqqydws1-d9988-x-s2/run/92490937.net`, its twin of another seed | 2026-12-14 05:38 | 0.0019 | 0.0029 |
+| `deep4/cbl-ivckup-whmppis1-c9988-b-s1/run/96790937.net`, 512,512,256,256 trained 4 h more by Bellman | 2026-12-17 02:10 | 0.0019 | 0.0028 |
+| `deep4/cbl-ivckup-whmppis1-c9988-b-s2/run/96790937.net`, its twin of another seed | 2026-12-17 19:52 | 0.0019 | 0.0029 |
+| `deep4/cbl-mlfoun-whmppis1-c9988-x-s1/run/107190937.net`, trained 4 h more by sextet | 2026-12-17 01:52 | 0.0019 | 0.0028 |
+| `deep4/cbl-mlfoun-whmppis1-c9988-x-s2/run/107190937.net`, its twin of another seed | 2026-12-17 08:48 | 0.0019 | 0.0029 |
 | `deep256/cbl-rqqydw-afulmis1-d998-x-s1/run/63190937.net`, the best before and their start | 2026-12-09 20:01 | 0.0021 | 0.0029 |
 | `deep256/cbl-rqqydw-afulmis1-d998-x-s2/run/63190937.net`, its twin of another seed | 2026-12-09 20:03 | 0.0022 | 0.0030 |
 | `deep3r/cbl-ivcsvj-afulmis1-d999-x-s2/run/55990937.net`, 512,512,512 | 2026-12-09 22:46 | 0.0021 | 0.0030 |
@@ -482,6 +498,10 @@ by its key ("Names"):
 | --- | ------------- | ------------ | ------------ |
 | `deep4/dmp-pzppko-wgrofls2-d9988-x-s1/run/84310609.net`, the best, 512,512,256,256 | 2026-12-13 21:54 | 0.0015 | 0.0025 |
 | `deep4/dmp-pzppko-wgrofls2-d9988-x-s2/run/84310609.net`, its twin of another seed | 2026-12-13 22:40 | 0.0015 | 0.0025 |
+| `deep4/dmp-uisqis-pzppkos1-c9988-b-s1/run/88210609.net`, the best above trained 4 h more by Bellman | 2026-12-17 10:58 | 0.0015 | 0.0025 |
+| `deep4/dmp-uisqis-pzppkos1-c9988-b-s2/run/88210609.net`, its twin of another seed | 2026-12-17 03:09 | 0.0015 | 0.0025 |
+| `deep4/dmp-yhteqz-pzppkos1-c9988-x-s1/run/97410609.net`, the best above trained 4 h more by sextet | 2026-12-17 05:50 | 0.0015 | 0.0025 |
+| `deep4/dmp-yhteqz-pzppkos1-c9988-x-s2/run/97410609.net`, its twin of another seed | 2026-12-17 10:29 | 0.0015 | 0.0025 |
 | `deep256/dmp-wgrofl-velcfxs1-d998-x-s2/run/58030609.net`, the best before and their start | 2026-12-09 20:07 | 0.0016 | 0.0029 |
 | `deep256/dmp-wgrofl-velcfxs1-d998-x-s1/run/58030609.net`, its twin of another seed | 2026-12-09 20:06 | 0.0017 | 0.0029 |
 | `deep3r/dmp-zowvcw-velcfxs1-d999-x-s1/run/51550609.net`, 512,512,512 | 2026-12-09 22:44 | 0.0016 | 0.0028 |
@@ -490,7 +510,23 @@ by its key ("Names"):
 | `gpurules/dmp-s2/run/27257794.net`, its twin of another seed | 2026-12-05 21:57 | 0.0021 | 0.0031 |
 | `reference/dmp256-5600000.net`, the best before `gpurules` and its start | 2026-11-15 16:44 | 0.0048 | 0.0055 |
 
-- **cubeful: `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`.**
+- **cubeful: `deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/run/130839906.net`.**
+  `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net` (512,512,256)
+  deepened to 512,512,256,256 by `deepen 3 256` and trained on for 7.2
+  hours (`jobs/sky/deep4.sh`, arm `cbf`), then finished by sextet for
+  3.6 hours more, 17.7M games, from alpha 1e-5 with a warmup over the first tenth and a
+  cosine to 1e-6 (`jobs/sky/deep4f.sh`, arm `cbfx`, seed 1902). Paired
+  with the net it replaces, it is level on `bench-gadam` (-0.0001 +/-
+  0.0002) and `bench-c3m` (+0.0000 +/- 0.0003), and ahead on `bench-ref`
+  (-0.0004 +/- 0.0002), `bench-cube0` (-0.0002 +/- 0.0003) and
+  `puretd-cubeful` (-0.0004 +/- 0.0001). Its doubles lose 0.0008 +/-
+  0.0005 more on `bench-gadam` and 0.0007 +/- 0.0005 less on
+  `bench-cube0`. The other seed and the two Bellman finishes of the same
+  hours are within 0.0002 of it on every benchmark, and it is listed for
+  its 0.0029 on `bench-gadam`, the only one of the four below 0.0030.
+  Head to head over 4,000 games it beats the net it replaces by +0.0084 +/- 0.0030 a game, luck-adjusted
+  ("In play").
+- **cubeful before it: `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`.**
   `optsplit2/gadam-s1/run/35879906.net` with a third hidden layer of 512
   added before the output (`deepen 2`, which leaves its values as they
   were), trained on by the recipe above at alpha 5e-5 over 31.7M more
@@ -517,7 +553,7 @@ by its key ("Names"):
   `bench-cube0`, level (0.0001 +/- 0.0003). The narrower third
   layer is as good as the wider one for cubeful, and 512,512,512 stays
   listed, the older.
-- **cubeful before it: `optsplit2/gadam-s1/run/35879906.net`, or
+- **cubeful before that: `optsplit2/gadam-s1/run/35879906.net`, or
   `optsplit2/gadam-s3`'s, alike.** `cube0c/cube0-s1/run/9279906.net` widened to
   512,512 and trained cubeful by the recipe above over 26.6M games in
   3.6 training hours (`jobs/sky/optsplit2.sh`). Paired with
@@ -790,7 +826,8 @@ its moves score the same within 0.0004, but it doubled worse at 0 and
 
 | cubeful | bench-gadam | bench-ref | bench-cube0 | bench-c3m |
 | ------- | ----------- | --------- | ----------- | --------- |
-| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, fern's best | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
+| `deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/run/130839906.net`, fern's best | 0.0029 (0.0023) | 0.0060 (0.0030) | 0.0052 (0.0029) | 0.0051 (0.0033) |
+| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, fern's best before | 0.0030 (0.0015) | 0.0064 (0.0028) | 0.0054 (0.0037) | 0.0051 (0.0036) |
 | `deep4/cbf-lzxbau-oscnlrs1-d9988-x-s1/run/113139906.net`, 512,512,256,256 | 0.0032 (0.0027) | 0.0060 (0.0032) | 0.0052 (0.0028) | 0.0052 (0.0033) |
 | `deep256/cbf-oscnlr-qocrihs1-d998-x-s1/run/77639906.net`, 512,512,256 | 0.0031 (0.0017) | 0.0065 (0.0028) | 0.0055 (0.0034) | 0.0050 (0.0031) |
 | `optsplit2/gadam-s1/run/35879906.net`, fern's best before | 0.0041 (0.0028) | 0.0069 (0.0037) | 0.0059 (0.0044) | 0.0062 (0.0042) |
@@ -1231,6 +1268,27 @@ under money and cubeless. Head to head over 4,000 games, deep4's
 parent and seed (`s1`) is +0.0009 +/- 0.0023 adjusted under money, level,
 and +0.0025 +/- 0.0011 cubeless, a little over two errors ahead, though on
 the cubeless benchmarks it is level or behind.
+
+The cubeful best since, deep4's finished net (2026-12-18, fern 8d4c98a,
+`../runs/deep4-stage2/match.sh`), cubeful rules, the same settings, luck
+by PureTD's 4-layer `cubeful_money`, played without the jacoby it was
+trained under:
+
+| fern's net | opponent | games | raw | adjusted |
+| ---------- | -------- | ----- | --- | -------- |
+| `deep4/cbf-wceuoo-lzxbaus1-c9988-x-s2/run/130839906.net` | PureTD 4-layer `cubeful_money` | 10,000 | -0.023 +/- 0.026 | +0.0051 +/- 0.0025 |
+| | `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net`, the best before | 4,000 | +0.114 +/- 0.037 | +0.0084 +/- 0.0030 |
+| | gnubg 0-ply | 4,000 | +0.124 +/- 0.041 | +0.0840 +/- 0.0042 |
+| | pubeval | 2,000 | +1.362 +/- 0.052 | +1.3588 +/- 0.0226 |
+| `deep3/cbf-gcfzth-qocrihs1-d999-x-s1/run/67559906.net` | PureTD 4-layer `cubeful_money` | 10,000 | -0.070 +/- 0.025 | -0.0071 +/- 0.0025 |
+
+Adjusted, the finished net is ahead of PureTD's 4-layer net by 0.0051 a
+game, two errors, where deep3's 512,512,512 trails it by 0.0071: 0.0122
+better against the same opponent, as the head-to-head 0.0084 +/- 0.0030
+says. The raw figures, with errors ten times larger, cannot tell them
+apart. The last three matches were played by
+`../runs/deep4-stage2/match2.sh`, the rest of `match.sh` after a restart
+of the machine stopped it.
 
 All earlier matches, at 40,000 games raw:
 
