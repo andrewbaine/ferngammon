@@ -195,14 +195,28 @@ printf 'set seed 1\nnew game\nset board d7cNAAAAwP8PQA\nset turn 1\nroll\n' | $f
 grep -q "^\`.*' is now on roll.$" "$dir/game4"
 grep -q " cannot move.$" "$dir/game4"
 grep -q "^fern moves " "$dir/game4"
-# In the bearoff a home point on its own bears off: 3 2 is 3/off 2/off.
-# A bare 7 is no play, and 3 3 is no play of 3-2.
-printf 'set seed 1\nset player 0 human\nnew game\nset board /38AAAD+vwEAAA\nset turn 1\nset dice 3 2\n3 3\n3 2\n' |
+# A source on its own plays one die from there: in the bearoff 3 2 is
+# 3/off 2/off, and 2 2 is no play of 3-2. A bare 7 is read as a play.
+printf 'set seed 1\nset player 0 human\nnew game\nset board /38AAAD+vwEAAA\nset turn 1\nset dice 3 2\n2 2\n3 2\n' |
     $fern > "$dir/bearoff-play"
 grep -q "^Illegal or unparsable move.$" "$dir/bearoff-play"
 grep -q "Position ID: /l8AAMD/HwAAAA$" "$dir/bearoff-play"
-if printf 'set seed 1\nnew game\n7\n' | $fern > /dev/null 2> "$dir/err-bare7"; then echo "expected 7 refused"; exit 1; fi
-grep -q "^${ts}line 3: unknown command; try help$" "$dir/err-bare7"
+printf 'set seed 1\nset player 0 human\nnew game\nset board /38AAAD+vwEAAA\nset turn 1\nset dice 3 2\n7\n' |
+    $fern > "$dir/bare7"
+grep -q "^Illegal or unparsable move.$" "$dir/bare7"
+# With doubles the sources say it all, and with two dice a source on its
+# own plays the die the other move leaves; 8 6 could be 3-1 either way round.
+for play in '8/5(2) 6/3(2)' '8(2) 6(2)' '8 8 6 6' '8(2) 6 6'; do
+    printf 'set seed 1\nset player 0 human\nnew game\nset turn 1\nset dice 3 3\n%s\n' "$play" |
+        $fern | grep "Position ID" | tail -1
+done > "$dir/bare33"
+[ "$(sort -u "$dir/bare33" | wc -l)" -eq 1 ]
+[ "$(sort -u "$dir/bare33")" != "$(printf 'new game\n' | $fern | grep "Position ID" | tail -1)" ]
+for play in '8/5 6/5' '8/5 6' '6 8/5' '8 6'; do
+    printf 'set seed 1\nset player 0 human\nnew game\nset turn 1\nset dice 3 1\n%s\n' "$play" |
+        $fern | grep -c "Illegal or unparsable move." || true
+done > "$dir/bare31"
+[ "$(tr -d '\n' < "$dir/bare31")" = 0001 ]
 # Against a loaded net, O plays the net's choice. A net of the run above's
 # rules: refused under other rules, and with its own, O's first play is the
 # net's best one.

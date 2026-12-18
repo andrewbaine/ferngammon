@@ -201,9 +201,12 @@ The cube with gammons off is not a game.
 
 The game is played at the prompt as in gnubg, under the session's rules, with
 gnubg's commands and gnubg's words: `new game` (or `new session`, which also
-clears the score), `roll`, `move 13/8 6/5` or just `13/8 6/5` (and in
-the bearoff `3 2` for `3/off 2/off`), `double`, `take`, `drop`, `play` to
-make the computer move, `end game` to let it play out the game,
+clears the score), `roll`, `move 13/8 6/5` or just `13/8 6/5` (a source
+on its own plays one die from there, whichever the other moves leave:
+`13(2) 6(2)` or `13 13 6 6` with 3-3, `24/18 13` with 6-5, `3 2` for
+`3/off 2/off`; where the dice could go either way round to different
+positions, as in `8 6` with 3-1, it is refused), `double`, `take`,
+`drop`, `play` to make the computer move, `end game` to let it play out the game,
 `resign` (`single`, `gammon` or `backgammon`, a single game if not said)
 to offer to end it for that many points times the cube, answered by
 `accept` or `reject` (`agree` and `decline` answer only a resignation),

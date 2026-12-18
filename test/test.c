@@ -608,11 +608,52 @@ static void test_play_parse(void) {
     EXPECT_PARSE(low, 2, 2, "2(2) 3/1(2)", "3/1 3/1 2/off 2/off");
     EXPECT_PARSE(home, 6, 6, "6(2) 5(2)", "6/off 6/off 5/off 5/off");
     EXPECT_PARSE(home, 4, 2, "6", "6/2 2/off");
-    EXPECT_PARSE(low, 3, 2, "3 3", "error: that cannot be played with 3-2");
-    EXPECT_PARSE(start, 3, 1, "6 8",
-                 "error: a move is written from/to, as in 13/8");
-    EXPECT_PARSE(start, 3, 1, "6 5",
+    EXPECT_PARSE(low, 3, 2, "3 3", "3/off 3/1");
+    EXPECT_PARSE(low, 3, 2, "2 2", "error: that is not a legal play of 3-2");
+
+    /* A source on its own plays one die from there. With doubles that
+     * says it all, counts too. */
+    const char *const two_ways = "error: that can be played more than one "
+                                 "way; give each step, as in 24/18/13";
+    EXPECT_PARSE(start, 3, 3, "8 8 6 6", "8/5 8/5 6/3 6/3");
+    EXPECT_PARSE(start, 3, 3, "8(2) 6 6", "8/5 8/5 6/3 6/3");
+    EXPECT_PARSE(start, 3, 3, "8(2) 6(2)", "8/5 8/5 6/3 6/3");
+    EXPECT_PARSE(start, 3, 3, "13(3) 6", "13/10 13/10 13/10 6/3");
+    EXPECT_PARSE(start, 3, 3, "13(4)", "13/10 13/10 13/10 13/10");
+    EXPECT_PARSE(start, 3, 3, "13(2) 10(2)", "13/10 13/10 10/7 10/7");
+    EXPECT_PARSE(start, 2, 2, "13 11 9 7", "13/11 11/9 9/7 7/5");
+    EXPECT_PARSE(start, 3, 1, "6 5", "6/3 3/2");
+    EXPECT_PARSE(start, 6, 6, "24(2) 13(2)", "24/18 24/18 13/7 13/7");
+    EXPECT_PARSE(start, 3, 3, "8/5(2) 6(2)", "8/5 8/5 6/3 6/3");
+    EXPECT_PARSE(start, 3, 3, "13(2) 8",
+                 "error: that leaves part of the 3-3 unplayed");
+    EXPECT_PARSE(start, 3, 3, "8(3) 6(2)",
+                 "error: that is more moves than the roll has");
+    EXPECT_PARSE(start, 5, 5, "24(2) 13(2)",
+                 "error: that cannot be played with 5-5");
+    EXPECT_PARSE(barred, 4, 4, "b(2) 13(2)", "bar/21 bar/21 13/9 13/9");
+    EXPECT_PARSE(barred, 4, 4, "25(2) 21(2)", "bar/21 bar/21 21/17 21/17");
+
+    /* With two dice, a source on its own plays the die the others leave. */
+    EXPECT_PARSE(start, 6, 5, "24/18 13", "24/18 13/8");
+    EXPECT_PARSE(start, 6, 5, "13 24/18", "24/18 13/8");
+    EXPECT_PARSE(start, 6, 5, "24/18 18", "24/18 18/13");
+    EXPECT_PARSE(start, 3, 1, "8/5 6", "8/5 6/5");
+    EXPECT_PARSE(start, 3, 1, "24/23 8", "8/5 24/23");
+    EXPECT_PARSE(s, 5, 3, "bar/22 6", "bar/22* 6/1");
+    EXPECT_PARSE(s, 5, 3, "bar 6/1", "bar/22* 6/1");
+    /* Two of them: fine where the dice can go only one way round, or
+     * either way to the same position; refused where it matters. */
+    EXPECT_PARSE(start, 6, 5, "24 13", "24/18 13/8");
+    EXPECT_PARSE(start, 6, 5, "13 13", "13/7 13/8");
+    EXPECT_PARSE(start, 3, 1, "6 8", two_ways);
+    EXPECT_PARSE(start, 6, 4, "24 13", two_ways);
+    EXPECT_PARSE(start, 6, 5, "13",
+                 "error: that leaves part of the 6-5 unplayed");
+    EXPECT_PARSE(start, 3, 1, "8/5 5/4 6",
                  "error: that cannot be played with 3-1");
+    EXPECT_PARSE(start, 3, 1, "0 6",
+                 "error: a move starts at a point, 1 to 24, or the bar");
 
     /* Counts are 1 to 4, closed, and only after a move. */
     EXPECT_PARSE(start, 3, 3, "8/5(1) 8/5 6/3(2)", "8/5 8/5 6/3 6/3");

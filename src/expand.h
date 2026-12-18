@@ -83,9 +83,13 @@ void play_format(const Expansion *e, const GameState *parent, int roll, int i,
 
 /* The inverse of play_format: the play of a roll that text names. It takes
  * moves such as "13/8", chains such as "24/18/13" or just "24/13", "bar" or
- * "b" for the bar, "off" or "0" for bearing off, a home point on its own
- * such as "2" for 2/off, counts such as "8/5(2)", and
- * commas or spaces between moves. The order of the moves does not matter, and
+ * "b" for the bar, "off" or "0" for bearing off, counts such as "8/5(2)",
+ * and commas or spaces between moves. A source on its own plays one die
+ * from there, whichever die the other moves leave it: "13(2) 6(2)" for
+ * 13/10(2) 6/3(2) with 3-3, "24/18 13" for 24/18 13/8 with 6-5. From a
+ * home point it may also bear off with more than one die, as in "6" for
+ * 6/off with 4-2. If the dice can go either way round to different
+ * positions, as in "8 6" with 3-1, it is refused as ambiguous. The order of the moves does not matter, and
  * hits need no "*": a play is found by the position it reaches. Where a move
  * could be made with or without a hit, the plain reading wins, unless only
  * one of them is legal. Returns the play's position in the roll, or -1 with

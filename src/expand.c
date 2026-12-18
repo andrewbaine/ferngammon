@@ -441,10 +441,10 @@ void play_format(const Expansion *e, const GameState *parent, int roll, int i,
  * destination and whether a hit was marked there. A search then makes the
  * moves in every order and with every split of the dice, and each position
  * it reaches is looked up among the roll's plays. */
-enum { PARSE_MOVES_MAX = 4 };
+enum { PARSE_MOVES_MAX = 4, PARSE_BARE = -1 };
 
 typedef struct {
-    int8_t src, dst; /* dst 0 is off */
+    int8_t src, dst; /* dst 0 is off, PARSE_BARE a source on its own */
     bool hit;        /* "*" was written at dst */
 } ParsedMove;
 
@@ -512,10 +512,9 @@ static const char *parse_moves(Parse *q, const char *text) {
         int src = parse_point(&p);
         if (src < 1)
             return "a move starts at a point, 1 to 24, or the bar";
-        /* A home point on its own bears a checker off, as in "2 3" for
-         * 2/off 3/off: nowhere else could it go. */
-        if (*p != '/' && src <= 6)
-            chain[nchain++] = (ParsedMove){(int8_t)src, 0, false};
+        /* A source on its own: the search says where it goes. */
+        if (*p != '/')
+            chain[nchain++] = (ParsedMove){(int8_t)src, PARSE_BARE, false};
         while (*p == '/') {
             p++;
             int dst = parse_point(&p);
@@ -535,9 +534,6 @@ static const char *parse_moves(Parse *q, const char *text) {
                 break;
             src = dst;
         }
-        if (nchain == 0)
-            return "a move is written from/to, as in 13/8";
-
         int times = 1;
         if (*p == '(') {
             p++;
@@ -585,20 +581,47 @@ static void parse_finish(Parse *q, const int8_t c[BAR + 1], int ndice) {
 static void parse_search(Parse *q, const int8_t c[BAR + 1], unsigned done,
                          unsigned used);
 
+/* True if die d is free and no equal die before it is: equal dice give
+ * equal branches, so only the first one left is tried. */
+static bool parse_die_free(const Parse *q, unsigned used, int d) {
+    if (used & (1u << d))
+        return false;
+    for (int x = 0; x < d; x++)
+        if (!(used & (1u << x)) && q->dice[x] == q->dice[d])
+            return false;
+    return true;
+}
+
+/* Move k is a source on its own: plays one die from it to a point on the
+ * board, whichever die, then goes on to the other moves. */
+static void parse_bare(Parse *q, const int8_t c[BAR + 1], unsigned done,
+                       unsigned used, int k) {
+    int src = q->moves[k].src;
+    for (int d = 0; d < q->ndice; d++) {
+        int to = src - q->dice[d];
+        if (!parse_die_free(q, used, d) || to <= 0 || c[to] <= -2)
+            continue;
+        int8_t n[BAR + 1];
+        memcpy(n, c, sizeof n);
+        n[src]--;
+        if (n[to] == -1) {
+            n[to] = 1;
+            n[OPP_BAR]--;
+        } else {
+            n[to]++;
+        }
+        parse_search(q, n, done | (1u << k), used | (1u << d));
+    }
+}
+
 /* Moves the checker at "at" on toward move k's destination, one die at a
- * time, then goes on to the other moves. */
+ * time, then goes on to the other moves. A source on its own goes off. */
 static void parse_step(Parse *q, const int8_t c[BAR + 1], unsigned done,
                        unsigned used, int k, int at) {
     const ParsedMove *m = &q->moves[k];
+    int dst = m->dst == PARSE_BARE ? 0 : m->dst;
     for (int d = 0; d < q->ndice; d++) {
-        if (used & (1u << d))
-            continue;
-        /* Equal dice give equal branches. */
-        bool repeat = false;
-        for (int x = 0; x < d; x++)
-            if (!(used & (1u << x)) && q->dice[x] == q->dice[d])
-                repeat = true;
-        if (repeat)
+        if (!parse_die_free(q, used, d))
             continue;
 
         int to = at - q->dice[d];
@@ -606,11 +629,11 @@ static void parse_step(Parse *q, const int8_t c[BAR + 1], unsigned done,
         memcpy(n, c, sizeof n);
         n[at]--;
         if (to <= 0) {
-            if (m->dst == 0)
+            if (dst == 0)
                 parse_search(q, n, done | (1u << k), used | (1u << d));
             continue;
         }
-        if (to < m->dst || n[to] <= -2)
+        if (to < dst || n[to] <= -2)
             continue;
         bool hit = n[to] == -1;
         if (hit) {
@@ -619,7 +642,7 @@ static void parse_step(Parse *q, const int8_t c[BAR + 1], unsigned done,
         } else {
             n[to]++;
         }
-        if (to == m->dst) {
+        if (to == dst) {
             if (m->hit && !hit)
                 continue;
             parse_search(q, n, done | (1u << k), used | (1u << d));
@@ -651,7 +674,13 @@ static void parse_search(Parse *q, const int8_t c[BAR + 1], unsigned done,
                 repeat = true;
         if (repeat || c[q->moves[k].src] <= 0)
             continue;
-        parse_step(q, c, done, used, k, q->moves[k].src);
+        /* A source on its own plays one die, wherever that lands; from a
+         * home point it may instead bear off, with as many dice as that
+         * takes, as in "6" for 6/off with 4-2. */
+        if (q->moves[k].dst == PARSE_BARE)
+            parse_bare(q, c, done, used, k);
+        if (q->moves[k].dst != PARSE_BARE || q->moves[k].src <= 6)
+            parse_step(q, c, done, used, k, q->moves[k].src);
     }
 }
 

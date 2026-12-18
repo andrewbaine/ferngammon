@@ -2175,10 +2175,10 @@ const char *table_command(Table *t, char **words, int n) {
     else if (strcmp(cmd, "t") == 0)
         cmd = "take";
 
-    /* A play on its own, as in 13/7 8/5, or 2 3 for bearing off. */
+    /* A play on its own, as in 13/7 8/5, or just its sources, 13 8. */
+    size_t digits = strspn(cmd, "0123456789");
     if (strchr(cmd, '/') != NULL ||
-        (cmd[0] >= '1' && cmd[0] <= '6' &&
-         (cmd[1] == '\0' || cmd[1] == '('))) {
+        (digits > 0 && (cmd[digits] == '\0' || cmd[digits] == '('))) {
         cmd = "move";
         rest = words;
         m = n;
