@@ -37,10 +37,10 @@ the total would exceed that budget.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| DMP trunk s1 | `cbl-mewhup-pzppkos1-c9988-x-s1` |  | `s3://fern-runs/dmp4cbl/cbl-mewhup-pzppkos1-c9988-x-s1/` | L4 (g6.4xlarge, spot) |  | ~$6.84 |  |  |  |  |  |  |
-| Cubeless control s1 | `cbl-taznob-whmppis1-c9988-x-s1` |  | `s3://fern-runs/dmp4cbl/cbl-taznob-whmppis1-c9988-x-s1/` | L4 (g6.4xlarge, spot) |  | ~$6.84 |  |  |  |  |  |  |
-| DMP trunk s2 | `cbl-mewhup-pzppkos1-c9988-x-s2` |  | `s3://fern-runs/dmp4cbl/cbl-mewhup-pzppkos1-c9988-x-s2/` | L4 (g6.4xlarge, spot) |  | ~$6.84 |  |  |  |  |  |  |
-| Cubeless control s2 | `cbl-taznob-whmppis1-c9988-x-s2` |  | `s3://fern-runs/dmp4cbl/cbl-taznob-whmppis1-c9988-x-s2/` | L4 (g6.4xlarge, spot) |  | ~$6.84 |  |  |  |  |  |  |
+| DMP trunk s1 | `cbl-mewhup-pzppkos1-c9988-x-s1` | 2047 | `s3://fern-runs/dmp4cbl/cbl-mewhup-pzppkos1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-19 00:36 | ~$6.84 |  |  |  |  |  |  |
+| Cubeless control s1 | `cbl-taznob-whmppis1-c9988-x-s1` | 2048 | `s3://fern-runs/dmp4cbl/cbl-taznob-whmppis1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-19 00:36 | ~$6.84 |  |  |  |  |  |  |
+| DMP trunk s2 | `cbl-mewhup-pzppkos1-c9988-x-s2` | 2049 | `s3://fern-runs/dmp4cbl/cbl-mewhup-pzppkos1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-19 00:37 | ~$6.84 |  |  |  |  |  |  |
+| Cubeless control s2 | `cbl-taznob-whmppis1-c9988-x-s2` | 2050 | `s3://fern-runs/dmp4cbl/cbl-taznob-whmppis1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-19 00:37 | ~$6.84 |  |  |  |  |  |  |
 
 ## Measurement and decision
 
