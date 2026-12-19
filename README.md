@@ -585,6 +585,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/pbt-signals.sh` | `tools/pbt.sh`'s signal handling, in its own session |
 | `test/session.c`   | `test-session`: runs a signal test in a session of its own |
 | `test/bearoff_probe.c` | `bearoff-probe`: a bearoff database in use; not a test |
+| `test/ply_agree.c` | `ply-agree`: where 2-ply play differs from 0-ply's, in 0-ply self-play and on a benchmark; not a test |
 | `tools/fingerprint.c` | A build's identity: hash of compiler, flags and sources |
 | `tools/gcc.sh`     | `make gcc`: the tree built and tested under gcc 13 in docker, or the local gcc |
 | `tools/embed.c`    | A file as a C array: how `gui.html` gets into `fern`  |

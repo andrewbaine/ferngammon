@@ -67,6 +67,7 @@ FERN_OBJ    := $(call objs,obj,src/main.c $(LIB)) $(call GPU_OBJ,obj)
 TEST_OBJ    := $(call objs,obj,test/test.c $(REF) $(LIB)) $(call GPU_OBJ,obj)
 SUCC_OBJ    := $(call objs,obj,test/successors.c $(LIB)) $(call GPU_OBJ,obj)
 PROBE_OBJ   := $(call objs,obj,test/bearoff_probe.c $(LIB)) $(call GPU_OBJ,obj)
+AGREE_OBJ   := $(call objs,obj,test/ply_agree.c $(LIB)) $(call GPU_OBJ,obj)
 ASAN_OBJ    := $(call objs,asan,test/test.c $(REF) $(LIB)) $(call GPU_OBJ,asan)
 TSAN_OBJ    := $(call objs,tsan,test/test.c $(REF) $(LIB)) $(call GPU_OBJ,tsan)
 ASAN_FERN   := $(call objs,asan,src/main.c $(LIB)) $(call GPU_OBJ,asan)
@@ -89,6 +90,11 @@ build/test-successors: $(SUCC_OBJ)
 # How a bearoff database behaves in use (test/bearoff_probe.c): a tool for
 # measuring, not a test, so make test does not build it.
 build/bearoff-probe: $(PROBE_OBJ)
+	$(CC) $(CFLAGS) -o $@ $^ $(GPU_LIBS) $(LIBM)
+
+# Where 2-ply play would differ from 0-ply in self-play and on a benchmark
+# (test/ply_agree.c): a tool for measuring too.
+build/ply-agree: $(AGREE_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(GPU_LIBS) $(LIBM)
 
 build/test-asan: $(ASAN_OBJ)
