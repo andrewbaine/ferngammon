@@ -91,5 +91,5 @@ state, and only training hours count against the 24.
 
 | Arm | Run name | Managed job id | S3 prefix | Accelerator | Launched UTC | Est. cost | Ended UTC | Outcome | Games | Training h | Cost | 0-ply loss (benchmark, checkpoint) |
 |---|---|---|---|---|---|---|---|---|---:|---:|---:|---:|
-| jac-s1 | `jac-qenqkm-wgntlxs1-c9988-x-s1` | | `s3://fern-runs/money24/jac-qenqkm-wgntlxs1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | | ~$14 | | | | | | |
-| jac-s2 | `jac-qenqkm-wgntlxs1-c9988-x-s2` | | `s3://fern-runs/money24/jac-qenqkm-wgntlxs1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | | ~$14 | | | | | | |
+| jac-s1 | `jac-qenqkm-wgntlxs1-c9988-x-s1` | 2045 | `s3://fern-runs/money24/jac-qenqkm-wgntlxs1-c9988-x-s1/` | L4 (g6.4xlarge, spot) | 2026-12-19 00:23 | ~$14 | | | | | | |
+| jac-s2 | `jac-qenqkm-wgntlxs1-c9988-x-s2` | 2046 | `s3://fern-runs/money24/jac-qenqkm-wgntlxs1-c9988-x-s2/` | L4 (g6.4xlarge, spot) | 2026-12-19 00:24 | ~$14 | | | | | | |
