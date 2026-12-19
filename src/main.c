@@ -1400,10 +1400,17 @@ static const char *cmd_show(Session *s, const char *key) {
                  setting_write(s, SETTINGS[i], stdout);
         return ok && puts("\n}") >= 0 ? NULL : "show settings: cannot write";
     }
-    if (strcmp(key, "jacoby") == 0)
-        printf("This money session is played with%s the Jacoby rule.\n",
-               s->jacoby ? "" : "out");
-    else if (strcmp(key, "seed") == 0)
+    if (strcmp(key, "jacoby") == 0) {
+        /* gnubg's two lines: the rule of the game in progress, which keeps
+         * the rules it started with, and the setting, for the next. */
+        Rules game = CUBELESS;
+        bool now = s->table != NULL && table_game_rules(s->table, &game)
+                       ? game == JACOBY
+                       : s->jacoby;
+        printf("This money session is played with%s the Jacoby rule.\n"
+               "New money sessions are played with%s the Jacoby rule.\n",
+               now ? "" : "out", s->jacoby ? "" : "out");
+    } else if (strcmp(key, "seed") == 0)
         printf("The current seed is %llu\n", (unsigned long long)s->seed);
     else if (strcmp(key, "threads") == 0)
         printf("%d calculation thread%s.\n", s->threads,

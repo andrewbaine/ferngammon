@@ -161,6 +161,12 @@ grep -q "|     Cube offered at 2$" "$dir/game1"
 # A game keeps its rules: a change during it waits for the next game.
 printf 'set seed 4\nnew game\nset cube use on\ndouble\n' | $fern > "$dir/game1b"
 grep -q "^${ts}set cube use on: the game in progress keeps its rules (cubeless); this takes effect from the next game$" "$dir/game1b"
+# show jacoby says both, as gnubg does: the game's rule, then the next's.
+printf 'set cube use on\nset jacoby on\nnew game\nset jacoby off\nshow jacoby\n' |
+    $fern | grep 'Jacoby rule' > "$dir/game1c"
+printf '%s\n' 'This money session is played with the Jacoby rule.' \
+    'New money sessions are played without the Jacoby rule.' |
+    cmp - "$dir/game1c"
 grep -q "^fern accepts the cube at 2.$" "$dir/game1"
 grep -q "+     O: fern (Cube: 2)$" "$dir/game1"
 grep -q "^You have already rolled the dice.$" "$dir/game1"
@@ -446,9 +452,11 @@ printf 'set cube use on\nset jacoby on\nset hidden 64\nshow jacoby\nshow hidden\
     $fern | grep -v "^${ts}" > "$dir/show2"
 cat > "$dir/show2.want" <<'END'
 This money session is played with the Jacoby rule.
+New money sessions are played with the Jacoby rule.
 [64]
 "off"
 This money session is played without the Jacoby rule.
+New money sessions are played without the Jacoby rule.
 [32]
 ["relu"]
 The current seed is 7

@@ -201,8 +201,13 @@ The rules are three settings, each `on` or `off`: `cube use` (default off),
 `gammons` (default on) and `jacoby` (default off), which needs the other two.
 The cube with gammons off is not a game. A game keeps the rules it
 started with, which its net and bearoff database must match: changing one
-during a game says so, and takes effect from the next game (gnubg's
-`set cube use` takes effect at once).
+during a game says so, and takes effect from the next game. gnubg's
+`set cube use` takes effect at once, since its one net values a position
+under any cube; a fern net, and a bearoff database, is of one rules, and
+`load weights` sets the rules to its own, so a game whose rules changed
+under it would have no net that fits and be played by the random mover.
+gnubg's own `set jacoby on` waits in the same way, for the next session,
+and its `show jacoby` names both rules, the one in play and the next.
 
 The game is played at the prompt as in gnubg, under the session's rules, with
 gnubg's commands and gnubg's words: `new game` (or `new session`, which also
@@ -994,7 +999,9 @@ from before a setting existed gets its default.
 `show <setting>` reads back what `set` set, as `config.json` holds it:
 `show alpha` prints `0.003`, `show optimizer` `"sgd"`. `show jacoby`,
 `show seed` and `show threads` say it in gnubg's words, as in `This money
-session is played without the Jacoby rule.`. `hidden`, `activation` and
+session is played without the Jacoby rule.` (the game in progress, else
+the setting) and `New money sessions are played with the Jacoby rule.`
+(the setting). `hidden`, `activation` and
 `encoding` are the loaded net's when there is one, since a run from it
 keeps its shape, and `load weights` sets the rules to its own. `show
 settings` prints every setting as one JSON object: `config.json`'s keys
