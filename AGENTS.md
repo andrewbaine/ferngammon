@@ -483,7 +483,10 @@ ids.
   running and their rows have landed.
 - **Collect:** at launch, create a collect bead blocked by launch and run
   `bd defer <collect> --until <expected-end>`. Never hold a claim to wait.
-  Collecting reads S3: label the collect bead `s3` and `effort:low`, and
+  Give the end in hours from now, as `--until=+3h`: bd reads `+150m` as
+  150 months, and a clock time such as `"2026-12-19 01:00"` as some other
+  hour, with no more than a warning. Then check the date it took, in
+  `bd show <collect> --json | grep defer_until`. Collecting reads S3: label the collect bead `s3` and `effort:low`, and
   check your access before claiming ("Beads", above).
   Put interim checks on the epic or collect bead. For each job, confirm
   `SUCCEEDED` and a `done` marker, or link its failure bead. Relaunches
