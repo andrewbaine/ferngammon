@@ -21,7 +21,7 @@
   #out .tutor { color: #ffd166; font-weight: bold; }
   #status.tutor { color: #ffd166; }
   #line { display: flex; padding: 4px 10px 8px; }
-  #prompt { white-space: pre; color: #8fd18f; }
+  #prompt, #search { white-space: pre; color: #8fd18f; }
   #input { flex: 1; background: transparent; border: 0; outline: 0;
            color: #eee; font: inherit; padding: 0; }
 </style>
@@ -36,7 +36,8 @@
 </div>
 <div id="term">
   <div id="out"></div>
-  <div id="line"><span id="prompt"></span><input id="input" autofocus
+  <div id="line"><span id="prompt"></span><span id="search"
+       hidden></span><input id="input" autofocus
        autocomplete="off" spellcheck="false"></div>
 </div>
 <script>
@@ -379,8 +380,40 @@ async function moveTo(b) {
 const out = document.getElementById("out");
 const input = document.getElementById("input");
 const promptEl = document.getElementById("prompt");
-const typed = [];
-let place = 0;
+const searchEl = document.getElementById("search");
+
+// The lines typed, oldest first, kept in the browser's localStorage so that
+// Up and Down recall them after a reload or a restart of fern, as the
+// terminal's history file does: at most the last 1000, and no line twice in
+// a row. localStorage belongs to the origin, so each host and port the page
+// is opened at keeps its own. Without storage, as when it is turned off,
+// the history lasts as long as the page.
+const HISTORY_KEY = "fern.history", HISTORY_MAX = 1000;
+const typed = loadTyped();
+let place = typed.length;
+
+function loadTyped() {
+  try {
+    const got = JSON.parse(localStorage.getItem(HISTORY_KEY));
+    if (Array.isArray(got)) {
+      return got.filter(l => typeof l === "string").slice(-HISTORY_MAX);
+    }
+  } catch (e) {
+    // No storage, or nothing usable in it: start empty.
+  }
+  return [];
+}
+
+function remember(line) {
+  if (!line.trim() || typed[typed.length - 1] === line) return;
+  typed.push(line);
+  if (typed.length > HISTORY_MAX) typed.splice(0, typed.length - HISTORY_MAX);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(typed));
+  } catch (e) {
+    // Storage is off or full: the history lasts as long as the page.
+  }
+}
 
 // The tutor's last word, or the quiz's offer or verdict, a line each, shown
 // over the board until the next command. The quiz's question stays there
@@ -499,11 +532,79 @@ async function run(line) {
   }
 }
 
+// Ctrl-R searches the history backwards as readline does: the search shows
+// in place of the prompt, each key typed narrows it to the newest line at
+// or before the one shown that contains it, and Ctrl-R again finds an older
+// one. Enter runs the line found, Escape or Ctrl-G puts back what was typed
+// before, and any other key keeps the line found and does its usual work.
+let search = null; // {query, at, before} while searching
+
+function searchFrom(at) {
+  for (let i = Math.min(at, typed.length - 1); i >= 0; i--) {
+    if (typed[i].includes(search.query)) {
+      search.at = i;
+      search.failed = false;
+      input.value = typed[i];
+      const where = typed[i].indexOf(search.query);
+      input.setSelectionRange(where, where);
+      return;
+    }
+  }
+  search.failed = true;
+}
+
+function showSearch() {
+  if (!search) {
+    searchEl.hidden = true;
+    promptEl.hidden = false;
+    return;
+  }
+  searchEl.textContent = (search.failed ? "(failed reverse-i-search)`" :
+                          "(reverse-i-search)`") + search.query + "': ";
+  searchEl.hidden = false;
+  promptEl.hidden = true;
+}
+
+// Handles a key while searching; true if it was the search's to handle.
+function searchKey(e) {
+  const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
+  const key = e.key.toLowerCase();
+  if (ctrl && key === "r") {
+    if (search.query && !search.failed) searchFrom(search.at - 1);
+  } else if (e.key === "Escape" || (ctrl && key === "g")) {
+    input.value = search.before;
+    search = null;
+  } else if (e.key === "Backspace") {
+    search.query = search.query.slice(0, -1);
+    search.at = typed.length;
+    if (search.query) searchFrom(typed.length - 1);
+    else search.failed = false;
+  } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    search.query += e.key;
+    searchFrom(search.at);
+  } else {
+    search = null; // Enter, arrows and the rest act on the line found
+    place = typed.length;
+    showSearch();
+    return false;
+  }
+  e.preventDefault();
+  showSearch();
+  return true;
+}
+
 input.addEventListener("keydown", e => {
-  if (e.key === "Enter") {
+  if (e.isComposing) return;
+  if (search && searchKey(e)) return;
+  if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "r") {
+    search = {query: "", at: typed.length, before: input.value,
+              failed: false};
+    e.preventDefault();
+    showSearch();
+  } else if (e.key === "Enter") {
     const line = input.value;
     input.value = "";
-    if (line.trim()) typed.push(line);
+    remember(line);
     place = typed.length;
     queue = queue.then(() => run(line));
   } else if (e.key === "ArrowUp" && place > 0) {

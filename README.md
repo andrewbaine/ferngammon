@@ -321,7 +321,12 @@ most: 0.0064 s at 0-ply, 0.14 at 1, 6.4 at 2, 286 at 3 and 8170 (2 h
 
 `gui [port]` moves the prompt to a browser, at `http://127.0.0.1:<port>/`
 (default 8086), over a board drawn from each board the game draws, until
-Ctrl-C or `quit` there. The page keeps the game's Position ID and Match ID
+Ctrl-C or `quit` there. Up and Down recall the lines typed there, and
+Ctrl-R searches them backwards as readline does (Escape or Ctrl-G gives
+up the search). The page keeps the last 1000 in the browser's
+localStorage, so they come back after a reload or a restart of fern:
+apart from `~/.fern_history`, and apart for each host and port the page
+is opened at. The page keeps the game's Position ID and Match ID
 in its URL, as `?pos=<id>&match=<id>`, so that a reload after fern
 restarts, or a bookmark, finds the game again: on loading, if fern's game
 is not that one, the page starts a game if there is none and sends `set
