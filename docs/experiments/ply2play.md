@@ -218,7 +218,14 @@ them, a close turn would be searched with probability of about 1.3%
   less: 24k to 60k games an hour on an L4 at d = 0.02, against 4.6-6.1M
   at 0-ply.
 
-The proposal that follows from this, close-turn 2-ply play at a delta of
-0.02 to 0.04 searched with a probability that sets its share of the
-time, is filed for design as the question of mixing 2-ply turns into
-0-ply self-play.
+The obvious proposal, close-turn 2-ply play (search at 2-ply only the
+turns 0-ply's filter at a delta of 0.02 to 0.04 finds close), was
+rejected on 2026-12-19, and is not to be built. Training at 2-ply may
+let the net's 0-ply values diverge, because it learns that only the
+2-ply measure needs to be right. Picking the searched turns by 0-ply's
+closeness makes that worse: they are where 0-ply's own choice is wrong
+(87-94% of the changes), so search would replace exactly the plays
+whose consequences would otherwise correct the 0-ply values they came
+from. The afterstates 0-ply overrates there would never be played, and
+nothing would pull their values down. A mix of 2-ply turns into 0-ply
+self-play, if any, picks its turns without regard to 0-ply's ranking.
