@@ -48,7 +48,8 @@ matter most:
 
   Codex takes it from `-c model_reasoning_effort=...` there, else
   from `model_reasoning_effort` in the config of `-p <profile>`, else
-  in `~/.codex/config.toml`, else the model's own default. Pi takes
+  in `~/.codex/<session-id>/config.toml` in an aoe sandbox (or
+  `~/.codex/config.toml` outside one), else the model's own default. Pi takes
   it from `--thinking <level>` or `--model <model>:<level>`, else
   from `defaultThinkingLevel` in `.pi/settings.json` or
   `~/.pi/agent/settings.json`, else medium. A level changed during
