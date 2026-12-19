@@ -2238,7 +2238,16 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
             snprintf(msg, sizeof msg, "%s is on or off", key);
             return msg;
         }
+        bool was = *flag;
         *flag = strcmp(value, "on") == 0;
+        /* A game's rules are fixed when it starts, to agree with the net
+         * and the bearoff database, so say so: gnubg's would change now. */
+        Rules game;
+        if (flag != &s->clamp && *flag != was && s->table != NULL &&
+            table_game_rules(s->table, &game))
+            log_line(stdout, "set %s %s: the game in progress keeps its "
+                     "rules (%s); this takes effect from the next game",
+                     key, value, rules_name(game));
     } else if (strcmp(key, "hidden") == 0) {
         char list[256], *save = NULL;
         if (strlen(value) >= sizeof list)

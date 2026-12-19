@@ -199,7 +199,10 @@ from `seed`, the work is spread over `threads`, and the result does not
 depend on the thread count. The session's loaded net is left alone.
 The rules are three settings, each `on` or `off`: `cube use` (default off),
 `gammons` (default on) and `jacoby` (default off), which needs the other two.
-The cube with gammons off is not a game.
+The cube with gammons off is not a game. A game keeps the rules it
+started with, which its net and bearoff database must match: changing one
+during a game says so, and takes effect from the next game (gnubg's
+`set cube use` takes effect at once).
 
 The game is played at the prompt as in gnubg, under the session's rules, with
 gnubg's commands and gnubg's words: `new game` (or `new session`, which also
