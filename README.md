@@ -581,6 +581,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `test/launch.sh`   | `launch.sh` names the runs sky failed to launch, and fails; refuses unknown names |
 | `test/names.sh`    | Run names and `launch.sh`'s checks against `jobs/runs.tsv` |
 | `test/fingerprint.sh` | Dirty source or new flags change a build's identity |
+| `test/agents-size.sh` | `AGENTS.md` is at most 24 KiB, so that Codex, which stops at 32 KiB, reads it whole |
 | `test/signals.sh`  | `fern`'s signal handling, signalling only its own children |
 | `test/pbt-signals.sh` | `tools/pbt.sh`'s signal handling, in its own session |
 | `test/session.c`   | `test-session`: runs a signal test in a session of its own |
@@ -1363,7 +1364,9 @@ counts, and its sparse form against its dense one on random boards.
 and the scripts in `test/`: `smoke.sh`, `gnubg-ports.sh` (skipped, with a
 line saying so, off Linux or without gnubg), `signals.sh`,
 `pbt-signals.sh`, `fingerprint.sh`, `names.sh`, `launch.sh`,
-`rollout-launch.sh`, `sky-api.sh` and `analysis.sh`. One after another
+`rollout-launch.sh`, `sky-api.sh`, `analysis.sh` and `agents-size.sh`
+(`AGENTS.md` is at most 24 KiB: Codex reads no more than 32 KiB of it
+and a global file together, and drops the rest silently). One after another
 they take about two and a half minutes on an idle 8-core laptop
 (i9-9880H), most of it in `build/test` and `smoke.sh`, and much longer
 on a loaded machine. `make asan` takes about 15 minutes and `make tsan`

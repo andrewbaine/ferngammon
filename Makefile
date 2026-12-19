@@ -211,7 +211,7 @@ $(eval $(call parts,tsan,build/fern-tsan,build/test-tsan))
 # its own directory by mktemp and stands in its own sky, aws or docker, so
 # that they run side by side.
 SCRIPTS := rollout-launch analysis launch names gnubg-ports pbt-signals \
-           sky-api fingerprint
+           sky-api fingerprint agents-size
 
 test: test-unit-$(firstword $(UNITS_RUN)) test-smoke $(SCRIPTS:%=test-%) \
       test-goldens test-signals test-units \
@@ -230,7 +230,7 @@ test-fingerprint: build/fingerprint
 	sh test/fingerprint.sh
 test-analysis: build/fern
 	sh test/analysis.sh
-test-rollout-launch test-launch test-names test-sky-api:
+test-rollout-launch test-launch test-names test-sky-api test-agents-size:
 	sh test/$(@:test-%=%).sh
 
 # The tree under gcc 13 on Linux, in docker, or else the local GNU gcc,

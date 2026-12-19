@@ -286,8 +286,8 @@ notes say what is left, so that whoever chooses it next resumes with
 
 `make test` runs `build/test`, the speedy goldens, and `test/smoke.sh`,
 `gnubg-ports.sh`, `signals.sh`, `pbt-signals.sh`, `fingerprint.sh`,
-`names.sh`, `launch.sh`, `rollout-launch.sh`, `sky-api.sh` and
-`analysis.sh`, each unit test and each script a target of its own, so
+`names.sh`, `launch.sh`, `rollout-launch.sh`, `sky-api.sh`,
+`analysis.sh` and `agents-size.sh`, each unit test and each script a target of its own, so
 that `make -j8 test` runs them at once; plain `make test` runs them one
 after another. One after another they take about 2.5 min on an idle
 i9-9880H laptop, and several times that on a loaded machine; `-j8`
@@ -295,6 +295,8 @@ about halves it, `rollout_file` setting the end. `make asan`
 takes about 15 min and `make tsan` about 37 min: give the shell timeouts
 to match.
 README.md ("Building") explains the build: objects, flags, ccache.
+`agents-size.sh` fails when this file passes 24 KiB, since Codex reads
+no more than 32 KiB: move how-tos into `docs/agents/`, never the limit.
 
 - **Docs-only changes run no tests**, neither before a commit nor when
   landing, even if main has moved. A branch is docs-only when every file
