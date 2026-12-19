@@ -102,6 +102,13 @@ static const char HELP[] =
  * compilers to take. */
 static const char HELP_NET[] =
     "The rules and the net.\n"
+    "show <setting>                 the value of a setting below: jacoby,\n"
+    "                               seed and threads in gnubg's words, the\n"
+    "                               rest as config.json holds them; hidden,\n"
+    "                               activation and encoding the loaded net's\n"
+    "                               if there is one\n"
+    "show settings                  all of them as a JSON object, those of\n"
+    "                               config.json first and in its order\n"
     "set cube use on|off            cube in play (default off)\n"
     "set gammons on|off             gammons count (default on)\n"
     "set jacoby on|off              gammons count only once the cube is turned\n"
@@ -1148,108 +1155,223 @@ static const char *cmd_compare(Session *s, const char *target, long n,
     return err;
 }
 
+/* A double with enough digits to read back as the same double. */
+static void format_double(double v, char *out, size_t size) {
+    for (int digits = 15; digits <= 17; digits++) {
+        snprintf(out, size, "%.*g", digits, v);
+        if (strtod(out, NULL) == v)
+            return;
+    }
+}
+
+/* Every setting of set that is the session's, by name: those config.json
+ * holds first, in its order, then the rest in HELP's. */
+static const char *const SETTINGS[] = {
+    "cube use", "gammons", "jacoby", "hidden", "activation", "encoding",
+    "episodes", "alpha", "optimizer", "batch", "momentum", "adam beta1",
+    "adam beta2", "adam epsilon", "weight-decay", "init", "threads", "seed",
+    "checkpoint-every", "backup", "clamp", "slots", "train ply",
+    "train play-candidates", "train play-delta", "schedule", "schedule end",
+    "warmup", "gpu", "bearoff training",
+    /* Not in config.json. */
+    "checkpoints", "gnubg", "match reference", "bearoff requirement",
+    "sample decisions", "sample ply", "sample play-candidates",
+    "sample play-delta", "sample candidates", "sample delta",
+    "sample cube-delta", "rollout games", "rollout truncate", "rollout vr",
+    "score ply", "score play-candidates", "score play-delta", "score cap",
+};
+enum { SETTINGS_COUNT = sizeof SETTINGS / sizeof SETTINGS[0] };
+
+/* The setting's value to f as config.json holds it, a JSON value; the
+ * net's shape is the loaded net's, as a run from it trains, else the one
+ * set gives a new net. False if f fails or there is no such setting. */
+static bool setting_write(const Session *s, const char *key, FILE *f) {
+    char v[384];
+    const char *str = NULL; /* a string value, else v is the JSON */
+    const NetTraining *t = &s->training;
+    v[0] = '\0';
+    if (strcmp(key, "cube use") == 0 || strcmp(key, "gammons") == 0 ||
+        strcmp(key, "jacoby") == 0 || strcmp(key, "clamp") == 0 ||
+        strcmp(key, "rollout vr") == 0 ||
+        strcmp(key, "bearoff requirement") == 0) {
+        bool on = strcmp(key, "cube use") == 0  ? s->cube
+                  : strcmp(key, "gammons") == 0 ? s->gammons
+                  : strcmp(key, "jacoby") == 0  ? s->jacoby
+                  : strcmp(key, "clamp") == 0   ? s->clamp
+                  : strcmp(key, "rollout vr") == 0 ? s->rollout_vr
+                                                   : s->bearoff_requirement;
+        str = on ? "on" : "off";
+    } else if (strcmp(key, "hidden") == 0 || strcmp(key, "activation") == 0) {
+        bool act = strcmp(key, "activation") == 0;
+        const NetShape *sh = s->net != NULL ? &s->net->shape : NULL;
+        int count = sh != NULL ? sh->layers
+                    : act && s->nact != 1 ? s->nact
+                                          : s->layers;
+        strcpy(v, "[");
+        for (int k = 0; k < count; k++) {
+            size_t at = strlen(v);
+            if (act)
+                snprintf(v + at, sizeof v - at, "%s\"%s\"", k ? ", " : "",
+                         activation_name(sh != NULL ? sh->act[k]
+                                         : s->nact == 1 ? s->act[0]
+                                                        : s->act[k]));
+            else
+                snprintf(v + at, sizeof v - at, "%s%d", k ? ", " : "",
+                         sh != NULL ? sh->width[k] : s->width[k]);
+        }
+        strcat(v, "]");
+    } else if (strcmp(key, "encoding") == 0) {
+        str = encoding_name(s->net != NULL ? s->net->shape.encoding
+                                           : s->encoding);
+    } else if (strcmp(key, "episodes") == 0) {
+        snprintf(v, sizeof v, "%ld", s->episodes);
+    } else if (strcmp(key, "alpha") == 0) {
+        /* One rate is a number, as runs before per-layer rates wrote it. */
+        char list[352];
+        format_alpha(s, ", ", list, sizeof list);
+        snprintf(v, sizeof v, s->nalpha == 1 ? "%s" : "[%s]", list);
+    } else if (strcmp(key, "optimizer") == 0) {
+        str = optimizer_name(t->optimizer);
+    } else if (strcmp(key, "batch") == 0) {
+        snprintf(v, sizeof v, "%d", t->batch);
+    } else if (strcmp(key, "momentum") == 0) {
+        format_float(t->momentum, v, sizeof v);
+    } else if (strcmp(key, "adam beta1") == 0) {
+        format_float(t->beta1, v, sizeof v);
+    } else if (strcmp(key, "adam beta2") == 0) {
+        format_float(t->beta2, v, sizeof v);
+    } else if (strcmp(key, "adam epsilon") == 0) {
+        format_float(t->epsilon, v, sizeof v);
+    } else if (strcmp(key, "weight-decay") == 0) {
+        format_float(t->weight_decay, v, sizeof v);
+    } else if (strcmp(key, "init") == 0) {
+        init_format(&s->init, v, sizeof v);
+        str = v;
+    } else if (strcmp(key, "threads") == 0) {
+        snprintf(v, sizeof v, "%d", s->threads);
+    } else if (strcmp(key, "seed") == 0) {
+        snprintf(v, sizeof v, "%llu", (unsigned long long)s->seed);
+    } else if (strcmp(key, "checkpoint-every") == 0) {
+        snprintf(v, sizeof v, "%ld", s->checkpoint_every);
+    } else if (strcmp(key, "backup") == 0) {
+        str = backup_name(s->backup);
+    } else if (strcmp(key, "slots") == 0) {
+        snprintf(v, sizeof v, "%d", s->slots);
+    } else if (strcmp(key, "train ply") == 0) {
+        snprintf(v, sizeof v, "%d", s->train_ply);
+    } else if (strcmp(key, "train play-candidates") == 0) {
+        snprintf(v, sizeof v, "%d", s->train_play_candidates);
+    } else if (strcmp(key, "train play-delta") == 0) {
+        format_double(s->train_play_delta, v, sizeof v);
+    } else if (strcmp(key, "schedule") == 0) {
+        str = schedule_name(s->schedule.kind);
+    } else if (strcmp(key, "schedule end") == 0) {
+        format_float(s->schedule.end, v, sizeof v);
+    } else if (strcmp(key, "warmup") == 0) {
+        snprintf(v, sizeof v, "%llu", (unsigned long long)s->schedule.warmup);
+    } else if (strcmp(key, "gpu") == 0) {
+        str = GPU_USES[s->gpu];
+    } else if (strcmp(key, "bearoff training") == 0) {
+        str = bearoff_training_name(s->bearoff_training);
+    } else if (strcmp(key, "checkpoints") == 0) {
+        str = s->checkpoints;
+    } else if (strcmp(key, "gnubg") == 0) {
+        str = s->gnubg;
+    } else if (strcmp(key, "match reference") == 0) {
+        str = s->match_reference[0] != '\0' ? s->match_reference : "off";
+    } else if (strcmp(key, "sample decisions") == 0) {
+        if (s->sample_decisions == 0)
+            str = "off";
+        else
+            snprintf(v, sizeof v, "%ld", s->sample_decisions);
+    } else if (strcmp(key, "sample ply") == 0) {
+        snprintf(v, sizeof v, "%d", s->sample_ply);
+    } else if (strcmp(key, "sample play-candidates") == 0) {
+        snprintf(v, sizeof v, "%d", s->sample_play_candidates);
+    } else if (strcmp(key, "sample candidates") == 0) {
+        snprintf(v, sizeof v, "%d", s->sample_candidates);
+    } else if (strcmp(key, "sample play-delta") == 0) {
+        format_double(s->sample_play_delta, v, sizeof v);
+    } else if (strcmp(key, "sample delta") == 0) {
+        format_double(s->sample_delta, v, sizeof v);
+    } else if (strcmp(key, "sample cube-delta") == 0) {
+        format_double(s->sample_cube_delta, v, sizeof v);
+    } else if (strcmp(key, "rollout games") == 0) {
+        snprintf(v, sizeof v, "%ld", s->rollout_games);
+    } else if (strcmp(key, "rollout truncate") == 0) {
+        if (s->rollout_truncate == 0)
+            str = "off";
+        else
+            snprintf(v, sizeof v, "%d", s->rollout_truncate);
+    } else if (strcmp(key, "score ply") == 0) {
+        snprintf(v, sizeof v, "%d", s->score_ply);
+    } else if (strcmp(key, "score play-candidates") == 0) {
+        snprintf(v, sizeof v, "%d", s->score_play_candidates);
+    } else if (strcmp(key, "score play-delta") == 0) {
+        format_double(s->score_play_delta, v, sizeof v);
+    } else if (strcmp(key, "score cap") == 0) {
+        if (s->score_cap == 0)
+            str = "off";
+        else
+            format_double(s->score_cap, v, sizeof v);
+    } else {
+        return false;
+    }
+    return str != NULL ? config_string(f, str) : fputs(v, f) >= 0;
+}
+
+/* ,\n  "key": value, as config.json and show settings write each line. */
+static bool setting_line(const Session *s, const char *key, FILE *f) {
+    return fprintf(f, ",\n  \"%s\": ", key) >= 0 && setting_write(s, key, f);
+}
+
 /* The run's settings, so that resume needs nothing but the directory. */
 static const char *write_config(const Session *s) {
     static char path[2048], msg[2304];
-    char alpha[384], list[352], hidden[256] = "", activation[256] = "";
-    const NetShape *sh = &s->net->shape;
-    /* One rate is a number, as runs before per-layer rates wrote it. */
-    format_alpha(s, ", ", list, sizeof list);
-    snprintf(alpha, sizeof alpha, s->nalpha == 1 ? "%s" : "[%s]", list);
-    for (int k = 0; k < sh->layers; k++) {
-        snprintf(hidden + strlen(hidden), sizeof hidden - strlen(hidden),
-                 "%s%d", k ? ", " : "", sh->width[k]);
-        snprintf(activation + strlen(activation),
-                 sizeof activation - strlen(activation), "%s\"%s\"",
-                 k ? ", " : "", activation_name(sh->act[k]));
-    }
-    const NetTraining *t = &s->training;
-    char m[32], b1[32], b2[32], eps[32], wd[32], init[32];
-    format_float(t->momentum, m, sizeof m);
-    format_float(t->beta1, b1, sizeof b1);
-    format_float(t->beta2, b2, sizeof b2);
-    format_float(t->epsilon, eps, sizeof eps);
-    format_float(t->weight_decay, wd, sizeof wd);
-    init_format(&s->init, init, sizeof init);
     snprintf(path, sizeof path, "%s/config.json", s->checkpoints);
     char tmp[2100];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
-    bool ok = f != NULL &&
-        fprintf(f,
-                "{\n"
-                "  \"version\": 3,\n"
-                "  \"cube use\": \"%s\",\n"
-                "  \"gammons\": \"%s\",\n"
-                "  \"jacoby\": \"%s\",\n"
-                "  \"hidden\": [%s],\n"
-                "  \"activation\": [%s],\n"
-                "  \"encoding\": \"%s\",\n"
-                "  \"episodes\": %ld,\n"
-                "  \"alpha\": %s,\n"
-                "  \"optimizer\": \"%s\",\n"
-                "  \"batch\": %d,\n"
-                "  \"momentum\": %s,\n"
-                "  \"adam beta1\": %s,\n"
-                "  \"adam beta2\": %s,\n"
-                "  \"adam epsilon\": %s,\n"
-                "  \"weight-decay\": %s,\n"
-                "  \"init\": \"%s\",\n"
-                "  \"threads\": %d,\n"
-                "  \"seed\": %llu,\n"
-                "  \"checkpoint-every\": %ld",
-                s->cube ? "on" : "off", s->gammons ? "on" : "off",
-                s->jacoby ? "on" : "off",
-                hidden, activation, encoding_name(sh->encoding), s->episodes,
-                alpha, optimizer_name(t->optimizer), t->batch, m, b1, b2, eps,
-                wd,
-                init, s->threads,
-                (unsigned long long)s->seed, s->checkpoint_every) >= 0;
+    bool ok = f != NULL && fputs("{\n  \"version\": 3", f) >= 0;
+    /* Those every run writes, up to checkpoint-every. */
+    for (int i = 0; ok && strcmp(SETTINGS[i], "backup") != 0; i++)
+        ok = setting_line(s, SETTINGS[i], f);
     if (ok && s->from[0] != '\0')
         ok = fputs(",\n  \"from\": ", f) >= 0 && config_string(f, s->from) &&
              fprintf(f, ",\n  \"from games\": %llu",
                      (unsigned long long)s->from_games) >= 0;
     if (ok && s->backup != BACKUP_BELLMAN)
-        ok = fprintf(f, ",\n  \"backup\": \"%s\"",
-                     backup_name(s->backup)) >= 0;
+        ok = setting_line(s, "backup", f);
     /* Written only when on, as runs from before it were off. */
     if (ok && s->clamp)
-        ok = fputs(",\n  \"clamp\": \"on\"", f) >= 0;
+        ok = setting_line(s, "clamp", f);
     if (ok && s->slots != 1)
-        ok = fprintf(f, ",\n  \"slots\": %d", s->slots) >= 0;
+        ok = setting_line(s, "slots", f);
     /* Written only above 0, as runs from before it trained at 0-ply. */
     if (ok && s->train_ply > 0)
-        ok = fprintf(f, ",\n  \"train ply\": %d,\n"
-                        "  \"train play-candidates\": %d,\n"
-                        "  \"train play-delta\": %.17g",
-                     s->train_ply, s->train_play_candidates,
-                     s->train_play_delta) >= 0;
+        ok = setting_line(s, "train ply", f) &&
+             setting_line(s, "train play-candidates", f) &&
+             setting_line(s, "train play-delta", f);
     /* A schedule, and the games its run started from, which it is a
      * function of; written only when the rates move, as runs before it
      * kept them constant. */
-    if (ok && (s->schedule.kind != SCHED_CONSTANT || s->schedule.warmup > 0)) {
-        char end[32];
-        format_float(s->schedule.end, end, sizeof end);
-        ok = fprintf(f, ",\n  \"schedule\": \"%s\",\n"
-                        "  \"schedule end\": %s,\n"
-                        "  \"warmup\": %llu,\n"
-                        "  \"start\": %llu",
-                     schedule_name(s->schedule.kind), end,
-                     (unsigned long long)s->schedule.warmup,
+    if (ok && (s->schedule.kind != SCHED_CONSTANT || s->schedule.warmup > 0))
+        ok = setting_line(s, "schedule", f) &&
+             setting_line(s, "schedule end", f) &&
+             setting_line(s, "warmup", f) &&
+             fprintf(f, ",\n  \"start\": %llu",
                      (unsigned long long)s->start) >= 0;
-    }
     /* The GPU rounds otherwise, so a run says if it trained on one. */
     if (ok && s->gpu != GPU_OFF)
-        ok = fprintf(f, ",\n  \"gpu\": \"%s\"", GPU_USES[s->gpu]) >= 0;
+        ok = setting_line(s, "gpu", f);
     /* Only a run that trains with a database names one: it must have the
      * same one to resume. */
     if (ok && s->bearoff_training != BEAROFF_TRAINING_OFF)
         ok = fputs(",\n  \"bearoff\": ", f) >= 0 &&
              config_string(f, s->bearoff_path) &&
-             fprintf(f, ",\n  \"bearoff hash\": \"%016llx\",\n"
-                        "  \"bearoff training\": \"%s\"",
-                     (unsigned long long)s->bearoff->hash,
-                     bearoff_training_name(s->bearoff_training)) >= 0;
+             fprintf(f, ",\n  \"bearoff hash\": \"%016llx\"",
+                     (unsigned long long)s->bearoff->hash) >= 0 &&
+             setting_line(s, "bearoff training", f);
     if (ok)
         ok = fputs("\n}\n", f) >= 0;
     if (f != NULL && fclose(f) != 0)
@@ -1260,6 +1382,35 @@ static const char *write_config(const Session *s) {
         int saved = errno;
         remove(tmp);
         snprintf(msg, sizeof msg, "cannot write %s: %s", path, strerror(saved));
+        return msg;
+    }
+    return NULL;
+}
+
+/* show <setting>: its value, in gnubg's words where gnubg has the command,
+ * else as config.json holds it; show settings, all of them as a JSON
+ * object, in config.json's order. */
+static const char *cmd_show(Session *s, const char *key) {
+    static char msg[128];
+    if (strcmp(key, "settings") == 0) {
+        bool ok = true;
+        for (int i = 0; ok && i < SETTINGS_COUNT; i++)
+            ok = printf("%s  \"%s\": ", i ? ",\n" : "{\n", SETTINGS[i]) >= 0 &&
+                 setting_write(s, SETTINGS[i], stdout);
+        return ok && puts("\n}") >= 0 ? NULL : "show settings: cannot write";
+    }
+    if (strcmp(key, "jacoby") == 0)
+        printf("This money session is played with%s the Jacoby rule.\n",
+               s->jacoby ? "" : "out");
+    else if (strcmp(key, "seed") == 0)
+        printf("The current seed is %llu\n", (unsigned long long)s->seed);
+    else if (strcmp(key, "threads") == 0)
+        printf("%d calculation thread%s.\n", s->threads,
+               s->threads == 1 ? "" : "s");
+    else if (setting_write(s, key, stdout))
+        putchar('\n');
+    else {
+        snprintf(msg, sizeof msg, "Unknown keyword `%.64s'.", key);
         return msg;
     }
     return NULL;
@@ -3044,6 +3195,17 @@ static const char *run(Session *s, char *line) {
         }
         return n >= 3 ? cmd_set(s, key, words[n - 1])
                       : "usage: set <setting> <value>";
+    }
+    if (strcmp(cmd, "show") == 0) {
+        char key[64] = "";
+        for (int i = 1; i < n; i++) {
+            if (strlen(key) + strlen(words[i]) + 2 > sizeof key)
+                return "show: too long";
+            if (i > 1)
+                strcat(key, " ");
+            strcat(key, words[i]);
+        }
+        return n >= 2 ? cmd_show(s, key) : "usage: show <setting>|settings";
     }
     if (strcmp(cmd, "load") == 0) {
         if (n >= 2 && strcmp(words[1], "bearoff") == 0)

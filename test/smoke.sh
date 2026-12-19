@@ -169,7 +169,7 @@ grep -q "^                 Match ID   : cAgAAAAAAAAA$" "$dir/game1" # a bare pos
 if printf 'load x.net\n' | $fern 2> "$dir/err18"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: usage: load weights <file>$" "$dir/err18"
 if printf 'show 4HPwATDgc/ABMA\n' | $fern 2> "$dir/err19"; then echo "expected an error"; exit 1; fi
-grep -q "^${ts}line 1: unknown command" "$dir/err19"
+grep -q "^${ts}line 1: Unknown keyword \`4HPwATDgc/ABMA'.$" "$dir/err19"
 if printf 'tui\n' | $fern 2> "$dir/err20"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: unknown command" "$dir/err20"
 # A line too long is refused whole, not split with its tail run as a command.
@@ -427,6 +427,39 @@ if printf 'set train play-candidates 0\n' | $fern 2> "$dir/errp3"; then echo "ex
 grep -q "^${ts}line 1: train play-candidates is a positive number$" "$dir/errp3"
 if printf 'set train play-delta -1\n' | $fern 2> "$dir/errp4"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: train play-delta is an equity of at least 0$" "$dir/errp4"
+# show settings: every setting as config.json holds it, in its order, so
+# each line of a run's config.json, but for what is not a setting, is one
+# of a session set the same way. show <setting> reads back one; after load
+# weights, the rules and shape are the net's.
+printf 'set encoding tesauro\nset hidden 16\nset cube use on\nset train ply 2\nset train play-candidates 2\nset train play-delta 0.05\nset slots 2\nset episodes 1\nset threads 2\nset seed 5\nshow settings\n' |
+    $fern | sed 's/,$//' > "$dir/show1"
+head -1 "$dir/show1" | grep -qx '{'
+tail -1 "$dir/show1" | grep -qx '}'
+grep -v '^[{}]$\|"version"' "$dir/ply/config.json.bak" | sed 's/,$//' |
+    while IFS= read -r line; do grep -qxF "$line" "$dir/show1"; done
+grep -n '"cube use"\|"checkpoint-every"\|"slots"\|"bearoff training"\|"score cap"' "$dir/show1" |
+    cut -d: -f1 | tr '\n' ' ' | grep -qx '2 20 23 31 49 '
+printf 'set cube use on\nset jacoby on\nset hidden 64\nshow jacoby\nshow hidden\nload weights %s/tes2/latest.net\nshow cube use\nshow jacoby\nshow hidden\nshow activation\nset seed 7\nshow seed\nset threads 1\nshow threads\nset threads 3\nshow threads\nset match reference x.net\nshow match reference\nshow rollout truncate\nset score cap 0.5\nshow score cap\n' "$dir" |
+    $fern | grep -v "^${ts}" > "$dir/show2"
+cat > "$dir/show2.want" <<'END'
+This money session is played with the Jacoby rule.
+[64]
+"off"
+This money session is played without the Jacoby rule.
+[32]
+["relu"]
+The current seed is 7
+1 calculation thread.
+3 calculation threads.
+"x.net"
+"off"
+0.5
+END
+diff "$dir/show2.want" "$dir/show2"
+if printf 'show gammons\nshow bogus\n' | $fern > /dev/null 2> "$dir/errsh1"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 2: Unknown keyword \`bogus'.$" "$dir/errsh1"
+if printf 'show\n' | $fern 2> "$dir/errsh2"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: usage: show <setting>|settings$" "$dir/errsh2"
 printf 'set slots 1\nset slots 65536\n' | $fern
 if printf 'set slots 0\n' | $fern 2> "$dir/errs1"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: slots is 1..65536 games$" "$dir/errs1"

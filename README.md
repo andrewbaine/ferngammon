@@ -988,6 +988,18 @@ is an experiment to measure, with `match` or `tools/pbt.sh`, rather than a
 guess. Every setting is in `config.json`, and `resume` reads it back; a run
 from before a setting existed gets its default.
 
+`show <setting>` reads back what `set` set, as `config.json` holds it:
+`show alpha` prints `0.003`, `show optimizer` `"sgd"`. `show jacoby`,
+`show seed` and `show threads` say it in gnubg's words, as in `This money
+session is played without the Jacoby rule.`. `hidden`, `activation` and
+`encoding` are the loaded net's when there is one, since a run from it
+keeps its shape, and `load weights` sets the rules to its own. `show
+settings` prints every setting as one JSON object: `config.json`'s keys
+first, in its order and all of them, whether or not a run would write
+them, then those it does not hold (`checkpoints`, `gnubg`, `match
+reference` and the bearoff, sample, rollout and score settings). The
+same code writes `config.json`, so the two cannot disagree.
+
 - `set optimizer sgd|momentum|adam`, default sgd. momentum is heavy-ball,
   `v = momentum * v + g; w += rate * v`, by `set momentum` (default 0.9).
   adam is Kingma and Ba's, with bias correction, by `set adam beta1` (0.9),
