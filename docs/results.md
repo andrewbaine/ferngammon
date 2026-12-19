@@ -261,6 +261,7 @@ are in `../runs/puretd-bench/<rules>/`, made and scored by
 
 | player | all | move | double | take |
 | ------ | --- | ---- | ------ | ---- |
+| fern `deep4/jac-wgntlx-zijkois2-d9988-x-s1/run/105340000.net` at 2-ply | 0.0006 | 0.0007 | 0.0005 | 0.0000 |
 | PureTD `cubeful-5lw` (768,768,256,256,256) | 0.0013 | 0.0013 | 0.0014 | 0.0014 |
 | PureTD `cubeful-4l`, the sampler | 0.0016 | 0.0017 | 0.0015 | 0.0001 |
 | gnubg 2-ply | 0.0016 | 0.0017 | 0.0007 | 0.0001 |
@@ -334,6 +335,7 @@ moves). Loss at 0-ply unless named:
 
 | player | all |
 | ------ | --- |
+| fern `deep4/cbl-ofnpoe-rqqydws1-c998-x-s1/run/96090937.net` at 2-ply | 0.0004 |
 | gnubg 2-ply | 0.0008 |
 | PureTD `prob5-5lw` (768,768,256,256,256) | 0.0010 |
 | PureTD `prob5-4l`, the sampler | 0.0013 |
@@ -851,6 +853,7 @@ its moves score the same within 0.0004, but it doubled worse at 0 and
 | gnubg 0-ply | 0.0065 (0.0078) | 0.0111 (0.0034) | 0.0075 (0.0041) | 0.0059 (0.0049) |
 | gnubg 1-ply | 0.0042 (0.0051) | 0.0084 (0.0032) | 0.0057 (0.0041) | 0.0038 (0.0035) |
 | gnubg 2-ply | 0.0023 (0.0017) | 0.0067 (0.0033) | 0.0032 (0.0013) | 0.0021 (0.0021) |
+| fern's best at 2-ply | 0.0012 (0.0003) | | | |
 
 | cubeless | bench-cl512 | bench-cl256 |
 | -------- | ----------- | ----------- |
@@ -865,6 +868,7 @@ its moves score the same within 0.0004, but it doubled worse at 0 and
 | gnubg 0-ply | 0.0040 | 0.0050 |
 | gnubg 1-ply | 0.0026 | 0.0031 |
 | gnubg 2-ply | 0.0011 | 0.0019 |
+| fern's best at 2-ply | 0.0007 | |
 
 | dmp | bench-dmp512 | bench-dmp256 |
 | --- | ------------ | ------------ |
@@ -876,6 +880,14 @@ its moves score the same within 0.0004, but it doubled worse at 0 and
 | gnubg 0-ply | 0.0038 | 0.0042 |
 | gnubg 1-ply | 0.0021 | 0.0031 |
 | gnubg 2-ply | 0.0012 | 0.0020 |
+
+fern's best nets at 2-ply (`set score ply 2`, the play filter's
+defaults, 2026-12-19, [ply2play](experiments/ply2play.md)) beat gnubg
+2-ply on all four benchmarks they were scored on: 2-ply takes 58-80% off
+their move loss at 0-ply. Those are the money and cubeless bests only;
+the cubeful and dmp bests and the other benchmarks have not been scored
+at 2-ply. As everywhere here, 0-ply is the key metric, and these rows
+stand beside it, not in its place.
 
 `small_models/` is PureTD's `best_models/experimental/small_models/`,
 the stronger of its 512,512,256 nets for cubeful and cubeless; its

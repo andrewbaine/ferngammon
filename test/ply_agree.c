@@ -87,8 +87,14 @@ enum {
     B_BOARD = B_KEPT + CANDIDATES - 1, /* BOARDS of them */
     B_CUBE = B_BOARD + 5,        /* cube: close, not close */
     B_TAKE = B_CUBE + 2,         /* take: close, not close */
-    BINS = B_TAKE + 2
+    B_DEF = B_TAKE + 2,          /* changes by DEF_BINS of their deficit */
+    BINS = B_DEF + 5
 };
+
+/* A change by how far below the best by 0-ply 2-ply's pick is: what play
+ * filter it would take to keep it. */
+enum { DEF_BINS = 5 };
+static const double DEF_EDGE[DEF_BINS] = {0.01, 0.02, 0.04, 0.08, 0.16};
 
 static const char *const BOARD_NAME[5] = {
     "no contact", "not behind, <2 back", "not behind, 2+ back",
@@ -333,6 +339,18 @@ static void self_game(Self *self, long g, Search *search, Lookahead *la,
                            .cand = kept};
                 acc_add(acc_of(tab, g, B_GAP + gap_bin(gap)), &one);
                 acc_add(acc_of(tab, g, B_KEPT + kept - 2), &one);
+                for (int d = 0; d < DEF_BINS; d++)
+                    acc_of(tab, g, B_DEF + d)->cand += search_filter(
+                        values, count, CANDIDATES, DEF_EDGE[d]);
+                if (best != 0) {
+                    double deficit = (double)values[0] - (double)values[best];
+                    int d = 0;
+                    while (d < DEF_BINS - 1 && deficit > DEF_EDGE[d])
+                        d++;
+                    Acc *a = acc_of(tab, g, B_DEF + d);
+                    a->n++;
+                    a->gain += gain;
+                }
                 Acc *b = acc_of(tab, g, B_BOARD + board);
                 b->chg += one.chg;
                 b->gain += one.gain;
@@ -451,6 +469,21 @@ static void self_report(Table *t) {
     }
     (void)all_gain;
     (void)all_chg;
+
+    printf("\n| 2-ply's pick within this of 0-ply's best | share of "
+           "changes | share of 2-ply gain | candidates a searched turn at "
+           "this delta |\n|---|---:|---:|---:|\n");
+    double searched = table_sum(t, f_n, B_GAP, B_GAP + GAP_BINS);
+    for (int d = 0; d < DEF_BINS; d++) {
+        double se_c, se_g;
+        double chg = table_ratio(t, f_n, B_DEF, B_DEF + d + 1, f_chg, B_GAP,
+                                 B_GAP + GAP_BINS, &se_c);
+        double gain = table_ratio(t, f_gain, B_DEF, B_DEF + d + 1, f_gain,
+                                  B_GAP, B_GAP + GAP_BINS, &se_g);
+        printf("| %g | %.3f ± %.3f | %.3f ± %.3f | %.2f |\n", DEF_EDGE[d],
+               chg, se_c, gain, se_g,
+               table_sum(t, f_cand, B_DEF + d, B_DEF + d + 1) / searched);
+    }
 
     move_header("candidates the filter keeps");
     for (int k = 2; k <= CANDIDATES; k++) {
@@ -791,6 +824,21 @@ static int bench_main(int argc, char **argv) {
                "%.3f ± %.3f | %.5f ± %.5f | %.4f ± %.4f | %.0f / %.0f |\n",
                rows[i].name, dn, rate, se_r, gain, se_g, hn, hrate, se_hr,
                hgain, se_hg, pc, se_pc, m0, m2);
+    }
+    printf("\n| move decisions with gap below | share of decisions | share "
+           "of changes | share of rollout gain |\n|---|---:|---:|---:|\n");
+    for (int i = 0; i < GAP_BINS; i++) {
+        double se_n, se_c, se_g;
+        double share = table_ratio(&tab, f_n, B_FORCED, B_GAP + i + 1, f_n,
+                                   B_FORCED, B_GAP + GAP_BINS, &se_n);
+        /* Forced and wide decisions never change, so the gap bins below
+         * the edge hold every change and gain below it. */
+        double chg = table_ratio(&tab, f_chg, B_GAP, B_GAP + i + 1, f_chg,
+                                 B_FORCED, B_GAP + GAP_BINS, &se_c);
+        double gain = table_ratio(&tab, f_gain, B_GAP, B_GAP + i + 1, f_gain,
+                                  B_FORCED, B_GAP + GAP_BINS, &se_g);
+        printf("| %g | %.3f ± %.3f | %.3f ± %.3f | %.3f ± %.3f |\n",
+               GAP_EDGE[i], share, se_n, chg, se_c, gain, se_g);
     }
     if (table_sum(&tab, f_n, B_CUBE, B_CUBE + 1) > 0) {
         printf("\n| cube | decisions | changed | rollout gain a decision | "
