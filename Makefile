@@ -172,10 +172,14 @@ build/%/src/gpu.cu.o: src/gpu.cu src/gpu_dev.h src/state.h
 # all at once: one at a time most cores sit idle, and under ASan and TSan
 # the tests take many minutes. Plain make runs the same parts one after
 # another. The names come from the table at the foot of test/test.c. The
-# longest go first, since under -j the last to start sets the end.
+# longest go first, since under -j the last to start sets the end. They
+# are in their order under TSan, the slowest flavour, on a 32-core VM
+# (2026-12-19): lockstep_ply_resume took 309 s and match 291 s, near
+# smoke.sh's 281 s; under ASan match was the longest, at 135 s.
 UNITS      := $(shell sed -n 's/^    {"\([a-z0-9_]*\)", test_.*/\1/p' test/test.c)
-SLOW_UNITS := lockstep_ply_resume random_games bearoff_bellman match \
-              lookahead net_threads rollout_file
+SLOW_UNITS := lockstep_ply_resume match random_games bearoff_bellman \
+              net_threads lookahead rollout_file lockstep \
+              rollout_invariants trainer_cube backups bearoff_prefix sample
 UNITS_RUN  := $(SLOW_UNITS) $(filter-out $(SLOW_UNITS),$(UNITS))
 
 # The parts that every flavour runs: $(1) names the flavour's targets,
