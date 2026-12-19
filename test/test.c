@@ -3190,19 +3190,24 @@ static void test_match(void) {
          * and the same figures at any thread count. A pair's games are
          * one game with the seats swapped, so a net against itself has
          * no luck, and its adjusted score is 0 too. The adjusted ppg is
-         * the raw one less the luck, and seen from b both change sign. */
+         * the raw one less the luck, and seen from b both change sign.
+         * The reference values every roll of every turn, so these games
+         * cost many times the plain ones: 4 pairs, split unevenly over 3
+         * threads, check as much as 15. */
         Net *ref = net_new(10, rules, &NET_DEFAULT_SHAPE);
         Engine ea = {.kind = ENGINE_NET, .net = a};
         Engine eb = {.kind = ENGINE_NET, .net = b};
-        MatchResult l1 = match_engines(&ea, &eb, rules, 15, 3, 1, NULL, ref,
+        MatchResult plain = match_play(a, b, rules, 4, 3, 1);
+        MatchResult l1 = match_engines(&ea, &eb, rules, 4, 3, 1, NULL, ref,
                                        NULL, 0, NULL, NULL, NULL, 0);
-        MatchResult l3 = match_engines(&ea, &eb, rules, 15, 3, 3, NULL, ref,
+        MatchResult l3 = match_engines(&ea, &eb, rules, 4, 3, 3, NULL, ref,
                                        NULL, 0, NULL, NULL, NULL, 0);
-        MatchResult lb = match_engines(&eb, &ea, rules, 15, 3, 2, NULL, ref,
+        MatchResult lb = match_engines(&eb, &ea, rules, 4, 3, 2, NULL, ref,
                                        NULL, 0, NULL, NULL, NULL, 0);
-        MatchResult ls = match_engines(&ea, &ea, rules, 15, 3, 2, NULL, ref,
+        MatchResult ls = match_engines(&ea, &ea, rules, 4, 3, 2, NULL, ref,
                                        NULL, 0, NULL, NULL, NULL, 0);
-        CHECK(l1.adjusted && l1.points == one.points && l1.se == one.se);
+        CHECK(l1.games == 8 && l1.adjusted && l1.points == plain.points &&
+              l1.se == plain.se);
         CHECK(l1.adjusted_ppg == l3.adjusted_ppg &&
               l1.adjusted_se == l3.adjusted_se && l1.luck == l3.luck &&
               l1.luck_se == l3.luck_se);
