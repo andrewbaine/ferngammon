@@ -132,6 +132,16 @@ the anchor weakened, and four of eight runs ran away within four hours
 (`docs/experiments/ply256.md`, "Why 2-ply training diverges"). The mean
 is off by 0, so training toward it pulls `c` back as plain regression
 does.
+
+`set train target mean|h1|h2` chooses among them at n = 2, for both
+updates; the decisions stay at 2-ply whichever it is. `mean`, the
+default, is the above. `h1` trains toward `H1(s')` alone, and the cube
+toward `E1(s)`: `H1` is exactly the backup 0-ply training's `bellman`
+makes, each of the 21 rolls' best reply by 0-ply, so this is 0-ply's
+target with 2-ply's play, and it pulls `c` back as 0-ply training does,
+by about `2 alpha c`. Beside 0-ply training it measures what 2-ply play
+alone is worth; beside `mean`, what the deeper target adds. `h2` is the
+target that drifted, kept to study why.
 - Where a bearoff database covers a position, under `bearoff training
   backup` or `stop`, its exact values take the place of the search's, as
   they do in `search.c`. That is the lowest variance of all.
@@ -169,11 +179,13 @@ and nothing depends on the thread count.
 
 - `set train ply <n>` (0..2), `set train play-candidates <N>` (at least
   1, default 8) and `set train play-delta <d>` (at least 0, default
-  0.16), the sampler's defaults, separate from the sampler's settings.
-  Each has a `line N: ...` error for bad input.
+  0.16), the sampler's defaults, separate from the sampler's settings;
+  and `set train target mean|h1|h2` (default `mean`), which only n = 2
+  uses. Each has a `line N: ...` error for bad input.
 - `config.json` gains `"train ply"`, `"train play-candidates"` and
   `"train play-delta"`, written only when the ply is not 0, so old runs
-  resume unchanged. A run changes its ply by editing `config.json` and
+  resume unchanged, and `"train target"`, written only at 2; a run at 2
+  without it trains toward the mean. A run changes its ply by editing `config.json` and
   resuming, as with backup. `train`'s start-up line names the ply.
 - `README.md` (Training), `HELP` and `config.json` are kept consistent.
 

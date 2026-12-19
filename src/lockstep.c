@@ -120,9 +120,11 @@ struct Lockstep {
     int pending, batch;
     GameState *pend_states;
     float *pend_targets, *before, *after;
-    /* train ply: its depth, 0 for none, and its play filter. */
+    /* train ply: its depth, 0 for none, its play filter, and at 2 its
+     * target. */
     int ply, play_candidates;
     double play_delta;
+    LockstepTarget target;
     Lookahead *la;
     Buffer roots, results, ranked, ranked_values, owner; /* its search */
 };
@@ -296,6 +298,24 @@ void lockstep_set_ply(Lockstep *l, int ply, int candidates, double delta) {
     l->play_delta = delta;
     if (ply > 0 && l->la == NULL)
         l->la = lookahead_new(l->rules, l->threads);
+}
+
+static const char *const TARGET_NAMES[LOCKSTEP_TARGETS] = {"mean", "h1",
+                                                           "h2"};
+
+void lockstep_set_target(Lockstep *l, LockstepTarget target) {
+    l->target = target;
+}
+
+const char *lockstep_target_name(LockstepTarget target) {
+    return TARGET_NAMES[target];
+}
+
+int lockstep_target_parse(const char *name) {
+    for (int i = 0; i < LOCKSTEP_TARGETS; i++)
+        if (strcmp(name, TARGET_NAMES[i]) == 0)
+            return i;
+    return -1;
 }
 
 /* Draws a slot's rolls, as trainer_ply does, and expands them into its
@@ -578,14 +598,24 @@ static int by_value(const void *a, const void *b) {
 
 /* What the update is trained toward at train ply n >= 1, from the n-ply
  * backup and the 1-ply one of the same position: the n-ply one at 1, and
- * their mean at 2. Training toward H2 alone would leave an error common to
- * every value where it is: H2 is the net's value two negations on, so a
- * constant c added to every value adds c to H2 as well, and no update
- * sees it. H1 is one negation on and takes c away, so the mean holds none
- * of it, and training toward it pulls c back as a plain regression would
+ * at 2 the run's target (lockstep_set_target). Training toward H2 alone
+ * leaves an error common to every value where it is: H2 is the net's
+ * value two negations on, so a constant c added to every value adds c to
+ * H2 as well, and no update sees it. H1 is one negation on and takes c
+ * away, pulling it back by twice the rate; the mean holds none of it, and
+ * training toward it pulls c back as a plain regression would
  * (docs/train-ply.md, "Which backup"). */
 static float backup_of(const Lockstep *l, float deep, float once) {
-    return l->ply >= 2 ? (deep + once) / 2 : deep;
+    if (l->ply < 2)
+        return deep;
+    switch (l->target) {
+    case LOCKSTEP_TARGET_H1:
+        return once;
+    case LOCKSTEP_TARGET_H2:
+        return deep;
+    default:
+        return (deep + once) / 2;
+    }
 }
 
 /* The backup carried to this turn: of the position, or of it with the
@@ -601,8 +631,8 @@ static float trained_backup(const Lockstep *l, const Slot *s) {
  * tie, as search_best does, and keeps its Hn and Hn(^) for its next turn.
  * The chosen play is searched even when it is the only candidate, so that
  * they exist. The ply's target is the backup carried to this turn: Hn of
- * the position, or Hn(^) if the cube was turned, each with H1 at ply 2
- * (backup_of). */
+ * the position, or Hn(^) if the cube was turned, at ply 2 with H1 as the
+ * run's target has it (backup_of). */
 static void ply_search(Lockstep *l) {
     Trainer *t = l->t;
     GameState *states = l->states.p;

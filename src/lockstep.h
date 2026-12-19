@@ -146,13 +146,36 @@ void lockstep_set_rates(Lockstep *l, const NetRates *rates);
  *      its play is the candidate of highest -En, whose Hn and Hn(^) the
  *      slot keeps for its next turn. The backup setting is not used.
  *
- * At n = 2 both updates are toward the mean of the 2-ply target and the
- * 1-ply one the search makes on its way, E1 or H1: H2 alone keeps an
- * error common to every value, which then grows unchecked. The decisions
- * are still made at 2-ply.
+ * At n = 2 both updates are toward the target lockstep_set_target
+ * chooses from the 2-ply backup and the 1-ply one the search makes on its
+ * way, E1 or H1. The decisions are still made at 2-ply.
  *
  * A run may change its ply between a save and a load. */
 void lockstep_set_ply(Lockstep *l, int ply, int candidates, double delta);
+
+/* What both updates train toward at train ply 2, from the backups the
+ * search has made: the mean of the 2-ply and 1-ply ones, the default;
+ * the 1-ply one alone, H1 and E1, which is 0-ply's Bellman backup; or the
+ * 2-ply one alone. H2 alone cannot see an error common to every value,
+ * which passes through its two negations unchanged, while H1 pulls it
+ * back and the mean holds none of it (docs/train-ply.md). At ply 1 the
+ * two are one and the choice changes nothing. */
+typedef enum {
+    LOCKSTEP_TARGET_MEAN,
+    LOCKSTEP_TARGET_H1,
+    LOCKSTEP_TARGET_H2,
+    LOCKSTEP_TARGETS
+} LockstepTarget;
+
+/* Sets the target from now on; a run may change it between a save and a
+ * load, since every slot carries both backups. */
+void lockstep_set_target(Lockstep *l, LockstepTarget target);
+
+/* "mean", "h1" or "h2", as set train target takes them. */
+const char *lockstep_target_name(LockstepTarget target);
+
+/* The target named name, or -1. */
+int lockstep_target_parse(const char *name);
 
 /* Puts g in slot i to go on from, between steps, its backups not carried:
  * for tests and positions set up by hand. */

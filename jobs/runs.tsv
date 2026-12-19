@@ -76,3 +76,4 @@ klvmsg	backup1024	jac-klvmsg-zijkois2-c998-xb	jac	512,512,256	zijkois2	deep256 j
 obtlhw	early1024	cbl-obtlhw-root-n99-s	cbl	512,512	root	new 512,512 from random weights, 2 L4 hours, adam 1e-4 constant, batch 1024, sampled
 efqbtf	early1024	cbl-efqbtf-root-n99-x	cbl	512,512	root	new 512,512 from random weights, 2 L4 hours, adam 1e-4 constant, batch 1024, sextet control
 qenqkm	money24	jac-qenqkm-wgntlxs1-c9988-x	jac	512,512,256,256	wgntlxs1	deep4 jac s1 final (the money best) continued 24 h, one schedule: adam 5e-5 cosine to 0.1 over 21.6 h, sextet, 4096 slots, gpu learn
+sgnmpg	ply256-h1	dmp-sgnmpg-wgrofls2-c998-b2	dmp	512,512,256	wgrofls2	Repeat ply256 dmp2 with 2-ply play trained toward H1 alone (0-ply's Bellman backup, set train target h1) instead of H2: same 4 h, parent, rate, seeds and filter

@@ -416,16 +416,26 @@ grep -q "^${ts}line 1: warmup is a number of games, 0 or more$" "$dir/errsc3"
 grep -vq '"train ply"' "$dir/tes2/config.json"
 printf 'set encoding tesauro\nset hidden 16\nset cube use on\nset train ply 2\nset train play-candidates 2\nset train play-delta 0.05\nset slots 2\nset episodes 1\nset threads 2\nset seed 5\nset checkpoints %s/ply\ntrain\n' "$dir" |
     $fern > "$dir/ply.out"
-grep -q "backup bellman, train ply 2 over 2 within 0.05, sgd, 2 slots, 2 threads" "$dir/ply.out"
-for kv in '"train ply": 2' '"train play-candidates": 2' '"train play-delta": 0.05'; do
+grep -q "backup bellman, train ply 2 over 2 within 0.05 toward mean, sgd, 2 slots, 2 threads" "$dir/ply.out"
+for kv in '"train ply": 2' '"train play-candidates": 2' '"train play-delta": 0.05' '"train target": "mean"'; do
     grep -q "$kv" "$dir/ply/config.json"
 done
 test -f "$dir/ply/1.net" && test -f "$dir/ply/1.state"
 sed -i.bak 's/"episodes": 1,/"episodes": 2,/' "$dir/ply/config.json"
 resume "$dir/ply" > "$dir/ply2.out"
 grep -q "^${ts}resumed $dir/ply/1.state$" "$dir/ply2.out"
-grep -q "training to 2 games from 1, .* train ply 2 over 2 within 0.05, " "$dir/ply2.out"
+grep -q "training to 2 games from 1, .* train ply 2 over 2 within 0.05 toward mean, " "$dir/ply2.out"
 test -f "$dir/ply/2.net"
+# The target at 2 is read back from config.json, and changes on a resume.
+sed -i.bak2 's/"train target": "mean"/"train target": "h1"/; s/"episodes": 2,/"episodes": 3,/' "$dir/ply/config.json"
+resume "$dir/ply" > "$dir/ply2b.out"
+grep -q "training to 3 games from 2, .* train ply 2 over 2 within 0.05 toward h1, " "$dir/ply2b.out"
+test -f "$dir/ply/3.net"
+# At ply 1 the target is not logged nor recorded: it changes nothing.
+printf 'set encoding tesauro\nset hidden 16\nset train ply 1\nset train target h2\nset episodes 1\nset seed 5\nset checkpoints %s/ply1t\ntrain\n' "$dir" |
+    $fern > "$dir/ply1t.out"
+grep -q "backup bellman, train ply 1 over 8 within 0.16, sgd" "$dir/ply1t.out"
+if grep -q '"train target"' "$dir/ply1t/config.json"; then echo "train target recorded at ply 1"; exit 1; fi
 printf 'set hidden 16\nset train ply 1\nbench 1 3\n' | $fern > "$dir/ply3.out"
 grep -q "^${ts}cubeless, bellman backup, train ply 1, 1 slots, 1 threads: " "$dir/ply3.out"
 if printf 'set hidden 16\nset train ply 2\nset backup sextet\nset checkpoints %s/plyx\ntrain\n' "$dir" | $fern 2> "$dir/errp1"; then echo "expected an error"; exit 1; fi
@@ -436,6 +446,8 @@ if printf 'set train play-candidates 0\n' | $fern 2> "$dir/errp3"; then echo "ex
 grep -q "^${ts}line 1: train play-candidates is a positive number$" "$dir/errp3"
 if printf 'set train play-delta -1\n' | $fern 2> "$dir/errp4"; then echo "expected an error"; exit 1; fi
 grep -q "^${ts}line 1: train play-delta is an equity of at least 0$" "$dir/errp4"
+if printf 'set train target h3\n' | $fern 2> "$dir/errp5"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: train target is mean, h1 or h2$" "$dir/errp5"
 # show settings: every setting as config.json holds it, in its order, so
 # each line of a run's config.json, but for what is not a setting, is one
 # of a session set the same way. show <setting> reads back one; after load
@@ -447,7 +459,7 @@ tail -1 "$dir/show1" | grep -qx '}'
 grep -v '^[{}]$\|"version"' "$dir/ply/config.json.bak" | sed 's/,$//' |
     while IFS= read -r line; do grep -qxF "$line" "$dir/show1"; done
 grep -n '"cube use"\|"checkpoint-every"\|"slots"\|"bearoff training"\|"score cap"' "$dir/show1" |
-    cut -d: -f1 | tr '\n' ' ' | grep -qx '2 20 23 31 49 '
+    cut -d: -f1 | tr '\n' ' ' | grep -qx '2 20 23 32 50 '
 printf 'set cube use on\nset jacoby on\nset hidden 64\nshow jacoby\nshow hidden\nload weights %s/tes2/latest.net\nshow cube use\nshow jacoby\nshow hidden\nshow activation\nset seed 7\nshow seed\nset threads 1\nshow threads\nset threads 3\nshow threads\nset match reference x.net\nshow match reference\nshow rollout truncate\nset score cap 0.5\nshow score cap\n' "$dir" |
     $fern | grep -v "^${ts}" > "$dir/show2"
 cat > "$dir/show2.want" <<'END'

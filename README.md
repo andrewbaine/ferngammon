@@ -950,15 +950,19 @@ mean of the 2-ply backup and the 1-ply one the search made on its way
 which passes through its two negations unchanged, while `H1` takes it
 away, so training toward `H2` alone lets that error wander until the net
 puts off finishing its games and runs away; the mean holds none of it.
-The decisions stay at 2-ply. Nothing off the game's path is trained. The backup setting has nothing to
+The decisions stay at 2-ply. `set train target h1` trains instead
+toward `H1` and `E1` alone, which are 0-ply's Bellman backups, so that
+only the play is 2-ply's, and `set train target h2` toward `H2` and `E2`
+alone, the target that drifted; `mean` is the default
+(`docs/train-ply.md`, "Which backup"). Nothing off the game's path is trained. The backup setting has nothing to
 estimate, so it must be `bellman`.
 
 Every slot's candidates are searched together, a tree level at a time
 (`src/lookahead.*`), in batches of up to a few million positions for the
 pool or the GPU; the values equal `src/search.*`'s to the bit, and a run
 is the same at any thread count. `config.json` records the three
-settings when the ply is above 0, and the training state carries the
-backups, so a resumed run goes on exactly; one resumed at another ply
+settings when the ply is above 0, and the target at 2, and the training
+state carries the backups, so a resumed run goes on exactly; one resumed at another ply
 searches what it was not carried. On this laptop (8 threads), 128,64
 cubeless trains at about 12,800 plies/s at 0-ply, 1,200 at 1-ply and 97
 at 2-ply, and cubeful at 2-ply at about 31, where each turn searches the

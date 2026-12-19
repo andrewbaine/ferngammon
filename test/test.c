@@ -1943,6 +1943,7 @@ typedef struct {
     Lockstep *l;
     Trainer *t;
     int ply;
+    LockstepTarget target;
     PlyEnd c;
     long plies;
     int turns, dropped, taken, covered;
@@ -1952,6 +1953,16 @@ typedef struct {
  * agree: the same updates, toward the same targets, and the same play.
  * rng follows the slot's dice. Returns true if the game ended, when the
  * slot has started another, as rng does too. */
+/* The target at train ply 2 from the 2-ply and 1-ply backups, as the
+ * run's target has it; the 2-ply one below 2. */
+static float ply_target(const PlyCheck *k, float deep, float once) {
+    if (k->ply < 2)
+        return deep;
+    return k->target == LOCKSTEP_TARGET_H1   ? once
+           : k->target == LOCKSTEP_TARGET_H2 ? deep
+                                             : (deep + once) / 2;
+}
+
 static bool ply_turn(PlyCheck *k, Game *g, Rng *rng) {
     GameState plays[ROLL_PLAYS_MAX];
     float values[ROLL_PLAYS_MAX];
@@ -1964,32 +1975,31 @@ static bool ply_turn(PlyCheck *k, Game *g, Rng *rng) {
     bool over = false;
     if (!state_is_opening(&at)) {
         float target;
-        /* At ply 2 each target is the mean of the 2-ply and 1-ply ones. */
+        /* At ply 2 each target is the run's, of the 2-ply and 1-ply ones. */
         bool mix = k->ply >= 2;
         if (rules_has_cube(rules) && at.can_double) {
-            float nd, dt, v, nd1 = 0, dt1 = 0, v1;
+            float nd, dt, v, nd1 = 0, dt1 = 0, v1 = 0;
             search_cube(k->s, &at, k->ply, &nd, &dt);
             CubeAction a = cube_action(nd, dt, &v);
             if (mix) {
                 search_cube(k->s, &at, 1, &nd1, &dt1);
                 cube_action(nd1, dt1, &v1);
-                v = (v + v1) / 2;
             }
-            td[want++] = v - net_value(k->n, &at);
+            td[want++] = ply_target(k, v, v1) - net_value(k->n, &at);
             over = a == CUBE_DROPPED;
             k->dropped += over;
             k->taken += a == CUBE_TAKEN;
             if (a == CUBE_TAKEN) {
                 at = state_double(&at);
-                target = mix ? (dt / 2 + dt1 / 2) / 2 : dt / 2;
+                target = ply_target(k, dt / 2, dt1 / 2);
             } else {
                 at.can_double = false;
-                target = mix ? (nd + nd1) / 2 : nd;
+                target = ply_target(k, nd, nd1);
             }
         } else {
             target = search_hold(k->s, &at, k->ply);
             if (mix)
-                target = (target + search_hold(k->s, &at, 1)) / 2;
+                target = ply_target(k, target, search_hold(k->s, &at, 1));
         }
         if (!over)
             td[want++] = target - net_value(k->n, &at);
@@ -2032,37 +2042,53 @@ static bool ply_turn(PlyCheck *k, Game *g, Rng *rng) {
  * search_cube at n, the move by search_best over search_filter's
  * candidates of search_rank. With the rates at 0 the net stays put, so
  * each update's delta is exactly its target less V(s): the cube's En, and
- * the ply's Hn of the position the cube left, each meaned with its 1-ply
- * one at n = 2. From the start, then in
- * races set up by hand and played to their ends, where the cube is turned
- * and dropped and a database covers the last positions. */
+ * the ply's Hn of the position the cube left, at n = 2 each with its
+ * 1-ply one as the run's target has it: meaned, or either alone. From the
+ * start, then in races set up by hand and played to their ends, where the
+ * cube is turned and dropped and a database covers the last positions. */
 static void test_lockstep_ply(void) {
     NetShape shape = {2, {32, 16}, {ACT_RELU, ACT_TANH}, ENC_TESAURO};
     NetTraining still = net_training(0.01f);
     still.alpha = (NetRates){{0}};
     char err[256];
-    for (int v = 0; v < 5; v++) {
-        Rules rules = (Rules[]){DMP, CUBELESS, CUBEFUL, JACOBY, CUBEFUL}[v];
+    for (int i = 0; i < LOCKSTEP_TARGETS; i++)
+        CHECK(lockstep_target_parse(
+                  lockstep_target_name((LockstepTarget)i)) == i);
+    CHECK(lockstep_target_parse("h3") == -1);
+    for (int v = 0; v < 8; v++) {
+        Rules rules = (Rules[]){DMP,    CUBELESS, CUBEFUL, JACOBY,
+                                CUBEFUL, CUBEFUL, DMP,     JACOBY}[v];
         int ply = v == 1 ? 1 : 2;
-        Bearoff *db = v == 4 ? bearoff_build(rules, 3, 6, 2, err, sizeof err)
-                             : NULL;
-        Net *n = net_new(50 + (uint64_t)v, rules, &shape);
+        LockstepTarget target = (LockstepTarget[]){
+            LOCKSTEP_TARGET_MEAN, LOCKSTEP_TARGET_MEAN, LOCKSTEP_TARGET_MEAN,
+            LOCKSTEP_TARGET_MEAN, LOCKSTEP_TARGET_MEAN, LOCKSTEP_TARGET_H1,
+            LOCKSTEP_TARGET_H1,   LOCKSTEP_TARGET_H2}[v];
+        /* The other targets replay the mean's games of the same rules:
+         * with the net still, the target changes no decision, and those
+         * games are known to turn, take and drop the cube. */
+        uint64_t seed = (uint64_t)(int[]){0, 1, 2, 3, 4, 4, 0, 3}[v];
+        Bearoff *db = v == 4 || v == 5
+                          ? bearoff_build(rules, 3, 6, 2, err, sizeof err)
+                          : NULL;
+        Net *n = net_new(50 + seed, rules, &shape);
         Trainer *t = trainer_new(n, 3, &still);
         trainer_use_bearoff(t, db, BEAROFF_TRAINING_BACKUP);
-        Lockstep *l = lockstep_new(t, rules, 1, 70 + (uint64_t)v);
+        Lockstep *l = lockstep_new(t, rules, 1, 70 + seed);
         lockstep_set_ply(l, ply, 3, 0.2);
+        lockstep_set_target(l, target);
         Search *s = search_new(n);
         search_use_bearoff(s, db);
-        PlyCheck k = {.n = n, .s = s, .l = l, .t = t, .ply = ply};
+        PlyCheck k = {.n = n, .s = s, .l = l, .t = t, .ply = ply,
+                      .target = target};
 
-        Rng rng = rng_seed(lockstep_slot_seed(70 + (uint64_t)v, 0));
+        Rng rng = rng_seed(lockstep_slot_seed(70 + seed, 0));
         Game g;
         game_new(&g, &rng, rules);
         for (int i = 0; i < 4; i++)
             CHECK(!ply_turn(&k, &g, &rng));
         /* The races' first dice are set by hand; the slot throws the rest
          * from its own, which rng follows. */
-        Rng setup = rng_seed(90 + (uint64_t)v);
+        Rng setup = rng_seed(90 + seed);
         for (int race = 0; race < 6; race++) {
             g = (Game){.rules = rules,
                        .dice = {rng_die(&setup), rng_die(&setup)},

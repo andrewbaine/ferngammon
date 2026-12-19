@@ -156,10 +156,15 @@ static const char HELP_TRAIN[] =
     "set checkpoint-every <games>   (default 10000)\n"
     "set train ply <n>              each turn's depth, cube and play, 0..2\n"
     "                               (default 0); above 0 the target is the\n"
-    "                               search's backup, at 2 meaned with the\n"
-    "                               1-ply one, and backup is bellman\n"
+    "                               search's backup, at 2 as train target\n"
+    "                               says, and backup is bellman\n"
     "set train play-candidates <n>  plays its search considers (default 8)\n"
     "set train play-delta <eq>      ... within this of the best (default 0.16)\n"
+    "set train target mean|h1|h2    at train ply 2, what both updates train\n"
+    "                               toward: the mean of the 2-ply and 1-ply\n"
+    "                               backups, the 1-ply one alone (0-ply's\n"
+    "                               Bellman backup) or the 2-ply one alone\n"
+    "                               (default mean)\n"
     "set slots <S>                  games trained in lockstep, each a ply\n"
     "                               a step, every evaluation of a step in one\n"
     "                               batch (default 1)\n"
@@ -311,6 +316,7 @@ typedef struct {
     int slots; /* games trained in lockstep */
     int train_ply, train_play_candidates; /* each turn's depth, and filter */
     double train_play_delta;
+    LockstepTarget train_target; /* at train ply 2 */
     int gpu;   /* a GpuUse: their batches on a GPU, and learning there */
     Net *net;
     uint64_t games; /* that trained net */
@@ -581,6 +587,7 @@ static const char *cmd_bench(Session *s, int threads, long plies) {
     Lockstep *l = lockstep_new(t, rules, s->slots, 1);
     lockstep_set_ply(l, s->train_ply, s->train_play_candidates,
                      s->train_play_delta);
+    lockstep_set_target(l, s->train_target);
     Gpu *gpu = gpu_for(s, l, net, &training, &err);
     if (err != NULL) {
         lockstep_free(l);
@@ -1172,7 +1179,8 @@ static const char *const SETTINGS[] = {
     "episodes", "alpha", "optimizer", "batch", "momentum", "adam beta1",
     "adam beta2", "adam epsilon", "weight-decay", "init", "threads", "seed",
     "checkpoint-every", "backup", "clamp", "slots", "train ply",
-    "train play-candidates", "train play-delta", "schedule", "schedule end",
+    "train play-candidates", "train play-delta", "train target", "schedule",
+    "schedule end",
     "warmup", "gpu", "bearoff training",
     /* Not in config.json. */
     "checkpoints", "gnubg", "match reference", "bearoff requirement",
@@ -1264,6 +1272,8 @@ static bool setting_write(const Session *s, const char *key, FILE *f) {
         snprintf(v, sizeof v, "%d", s->train_play_candidates);
     } else if (strcmp(key, "train play-delta") == 0) {
         format_double(s->train_play_delta, v, sizeof v);
+    } else if (strcmp(key, "train target") == 0) {
+        str = lockstep_target_name(s->train_target);
     } else if (strcmp(key, "schedule") == 0) {
         str = schedule_name(s->schedule.kind);
     } else if (strcmp(key, "schedule end") == 0) {
@@ -1353,6 +1363,10 @@ static const char *write_config(const Session *s) {
         ok = setting_line(s, "train ply", f) &&
              setting_line(s, "train play-candidates", f) &&
              setting_line(s, "train play-delta", f);
+    /* Written only at 2, the one ply where it means anything; runs at 2
+     * from before it trained toward the mean. */
+    if (ok && s->train_ply >= 2)
+        ok = setting_line(s, "train target", f);
     /* A schedule, and the games its run started from, which it is a
      * function of; written only when the rates move, as runs before it
      * kept them constant. */
@@ -1458,7 +1472,7 @@ static const char *config_types(const Config *c) {
         {"schedule end", CONFIG_NUMBER}, {"warmup", CONFIG_NUMBER},
         {"start", CONFIG_NUMBER}, {"train ply", CONFIG_NUMBER},
         {"train play-candidates", CONFIG_NUMBER},
-        {"train play-delta", CONFIG_NUMBER}
+        {"train play-delta", CONFIG_NUMBER}, {"train target", CONFIG_STRING}
     };
     for (int i = 0; i < c->count; i++) {
         const ConfigField *f = &c->field[i];
@@ -1594,7 +1608,7 @@ static const char *read_config(Session *s, const char *dir) {
         {"gpu", "off"},              {"schedule", "constant"},
         {"schedule end", "0.1"},     {"warmup", "0"},
         {"train ply", "0"},          {"train play-candidates", "8"},
-        {"train play-delta", "0.16"}};
+        {"train play-delta", "0.16"}, {"train target", "mean"}};
     for (size_t i = 0; i < sizeof optional / sizeof optional[0]; i++) {
         const char *key = optional[i][0];
         const char *err = cmd_set(s, key,
@@ -2000,10 +2014,13 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
                  s->gpu == GPU_LEARN ? " learning on the gpu"
                  : s->gpu == GPU_ON  ? " on the gpu"
                                      : "");
-    char ply[96] = "";
+    char ply[128] = "";
     if (s->train_ply > 0)
-        snprintf(ply, sizeof ply, ", train ply %d over %d within %g",
-                 s->train_ply, s->train_play_candidates, s->train_play_delta);
+        snprintf(ply, sizeof ply, ", train ply %d over %d within %g%s%s",
+                 s->train_ply, s->train_play_candidates, s->train_play_delta,
+                 s->train_ply >= 2 ? " toward " : "",
+                 s->train_ply >= 2 ? lockstep_target_name(s->train_target)
+                                   : "");
     log_line(stdout, "%s, net %s: training to %ld games from %llu, alpha %s, "
              "backup %s%s%s, %s%s%s, %d threads, seed %llu%s",
              rules_name(rules), shape, s->episodes, (unsigned long long)s->games,
@@ -2019,6 +2036,7 @@ static const char *train_run(Session *s, Rules rules, bool resuming) {
     Lockstep *l = lockstep_new(t, rules, s->slots, s->seed ^ s->games);
     lockstep_set_ply(l, s->train_ply, s->train_play_candidates,
                      s->train_play_delta);
+    lockstep_set_target(l, s->train_target);
     Gpu *gpu = gpu_for(s, l, s->net, &training, &err);
     if (err != NULL) {
         lockstep_free(l);
@@ -2395,6 +2413,11 @@ static const char *cmd_set(Session *s, const char *key, const char *value) {
         if (!parse_long(value, 1, &n) || n > ROLL_PLAYS_MAX)
             return "train play-candidates is a positive number";
         s->train_play_candidates = (int)n;
+    } else if (strcmp(key, "train target") == 0) {
+        int target = lockstep_target_parse(value);
+        if (target < 0)
+            return "train target is mean, h1 or h2";
+        s->train_target = (LockstepTarget)target;
     } else if (strcmp(key, "slots") == 0) {
         if (!parse_long(value, 1, &n) || n > 1 << 16)
             return "slots is 1..65536 games";
