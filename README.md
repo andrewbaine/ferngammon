@@ -593,6 +593,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/quiz-time.py` | How long the quiz takes to judge a decision, and the wait at a game's end, at each depth |
 | `tools/hooks/`     | Git hooks: no commits on main, push main on a land; `tools/install-hooks.sh` installs them |
 | [`docs/experiments/`](docs/experiments/README.md) | Experiment records, template and worked example |
+| [`docs/agents/`](docs/agents/beads.md) | How agents follow AGENTS.md: beads, landing, experiments and the cloud, benchmarking |
 | `tools/sky/launch.sh` | Training runs as SkyPilot spot jobs                |
 | `tools/sky/arm*`   | One arm of an experiment on a VM, run by `launch.sh`; `arm-gpu.yaml` on a GPU |
 | `tools/sky/contrast.sh` | Two arms at the end of their runs, paired by seed |

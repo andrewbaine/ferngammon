@@ -18,8 +18,8 @@ bead that suits your session): $ARGUMENTS
    hold no bead: `bd list --status in_progress --assignee <worktree>`.
 3. Know your session: its thinking effort (Claude Code's
    `$CLAUDE_EFFORT`; in Codex or Pi, what it was started with, as
-   AGENTS.md's "Choosing a bead" says how to tell; an effort named
-   in the guidance wins) and whether it can read S3
+   `docs/agents/beads.md` ("Choosing a bead") says how to tell; an
+   effort named in the guidance wins) and whether it can read S3
    (`aws s3 ls s3://fern-runs/`).
 4. Choose one bead and claim it with
    `bd update fg-xxx --claim --actor <worktree>`. See the claim succeed;
@@ -28,11 +28,12 @@ bead that suits your session): $ARGUMENTS
    - If it names a bead, take that one, ready or not; if it is missing,
      closed or held by someone else, stop and tell the user. If it looks
      beyond your effort or needs S3 you lack, say so in your plan note.
-   - Otherwise choose from `bd ready --unassigned`, as AGENTS.md's
-     "Choosing a bead" says: a bead your session suits, judged from its
-     `effort:` and `s3` labels, its description and notes, and its
-     priority, within whatever kinds of bead the guidance describes
-     (narrow with `-t`, `-l`, `--label-any`, `-p`, `--parent`).
+   - Otherwise choose from `bd ready --unassigned`, as
+     `docs/agents/beads.md` ("Choosing a bead") says: a bead your
+     session suits, judged from its `effort:` and `s3` labels, its
+     description and notes, and its priority, within whatever kinds
+     of bead the guidance describes (narrow with `-t`, `-l`,
+     `--label-any`, `-p`, `--parent`).
    - If nothing fits, stop and tell the user what you looked at and what
      kind of session would suit it. Do not create a bead to fit.
 
@@ -41,7 +42,8 @@ bead that suits your session): $ARGUMENTS
 5. Link the bead to your aoe session, so it can be reached from Bead Me
    Up Scotty (the token stripped from `aoe url` is a credential: never
    put it in a bead; in a sandbox the id and base come from
-   `AOE_INSTANCE_ID` and `AOE_DASHBOARD_BASE`, as AGENTS.md says):
+   `AOE_INSTANCE_ID` and `AOE_DASHBOARD_BASE`, as `docs/agents/beads.md`
+   says):
 
        id=$AOE_INSTANCE_ID
        [ -n "$id" ] || id=$(aoe session current --json |
