@@ -113,6 +113,7 @@ static const char HELP_NET[] =
     "set gammons on|off             gammons count (default on)\n"
     "set jacoby on|off              gammons count only once the cube is turned\n"
     "                               (default off; needs the cube and gammons)\n"
+    "set beavers 0                  no beavers: fern allows none\n"
     "set hidden <w1,w2,...>         hidden widths, multiples of 16 (default 128,64)\n"
     "set activation <a1,a2,...>     relu|sigmoid|tanh per layer, or one for all\n"
     "set encoding <name>            the net's input: tesauro, from speedy\n"

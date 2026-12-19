@@ -991,6 +991,7 @@ $fern --exec 'help set cube' > "$dir/help-set"
 grep -q '^set cube value <n>' "$dir/help-set"
 grep -q '^set cube use on|off' "$dir/help-set"
 if grep -qv '^set cube' "$dir/help-set"; then echo "help set cube: other lines"; exit 1; fi
+$fern --exec 'help set beavers' | grep -q '^set beavers 0'
 $fern --exec 'help move' > "$dir/help-move"
 grep -q '^ *a source alone plays one die' "$dir/help-move"
 $fern --exec 'help take' | grep -q '^double | take | drop'
