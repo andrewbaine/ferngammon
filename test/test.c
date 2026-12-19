@@ -4442,6 +4442,34 @@ static void test_quiz_board(void) {
     table_json(t, NULL, false, json, sizeof json);
     CHECK(strstr(json, "\"game\":false") != NULL);
     CHECK(strstr(json, "\"quiz\"") == NULL);
+    /* The list is offered before it is asked, without the best. */
+    char list[4096];
+    CHECK(table_quiz_json(t, list, sizeof list) < (int)sizeof list);
+    static const char HEAD[] =
+        "{\"asking\":0,\"threshold\":0.001,\"questions\":[{\"kind\":"
+        "\"play\",\"turn\":1,\"phase\":\"rolled\",\"acting\":1,"
+        "\"checkers\":[0,-2,0,0,0,0,5,";
+    CHECK(strncmp(list, HEAD, strlen(HEAD)) == 0);
+    CHECK(strstr(list, "\"dice\":[4,1]") != NULL);
+    CHECK(strstr(list, "\"answer\":\"open\",\"misses\":0}") != NULL);
+    CHECK(strstr(list, "\"best\"") == NULL);
+    /* A size too small is told the length it needs, as snprintf. */
+    char tiny[8];
+    CHECK(table_quiz_json(t, tiny, sizeof tiny) == (int)strlen(list));
+    tell(t, "quiz");
+    CHECK(table_quiz_json(t, list, sizeof list) < (int)sizeof list);
+    CHECK(strncmp(list, "{\"asking\":1,", 12) == 0);
+    /* A give up shows the best, and the list stays after the quiz. */
+    tell(t, "give up");
+    CHECK(table_quiz_json(t, list, sizeof list) < (int)sizeof list);
+    CHECK(strstr(list, "\"answer\":\"given up\",\"misses\":0,"
+                       "\"best\":\"") != NULL);
+    table_prompt(t, prompt, sizeof prompt);
+    if (strncmp(prompt, "(quiz ", 6) == 0)
+        tell(t, "end quiz");
+    table_quiz_json(t, list, sizeof list);
+    CHECK(strncmp(list, "{\"asking\":0,", 12) == 0);
+    CHECK(strstr(list, "\"given up\"") != NULL);
     tell(t, "quiz");
     CHECK(!table_game_rules(t, &rules));
     table_prompt(t, prompt, sizeof prompt);
@@ -4455,6 +4483,8 @@ static void test_quiz_board(void) {
     CHECK(strcmp(prompt, "(No game) ") == 0);
     table_json(t, NULL, false, json, sizeof json);
     CHECK(strstr(json, "\"quiz\"") == NULL);
+    table_quiz_json(t, list, sizeof list);
+    CHECK(strcmp(list, "null") == 0);
     table_free(t);
     net_free(n);
     fclose(f);

@@ -12,7 +12,9 @@
  *                 over, if no command has waited since
  *   POST /command the body is one line; the answer is
  *                 {"frames": [{"text": ..., "board": ...}, ...],
- *                  "text": ..., "board": ..., "prompt": ..., "quit": ...}
+ *                  "text": ..., "board": ..., "prompt": ..., "quit": ...,
+ *                  "quiz": ...}, the quiz's list as table_quiz_json has
+ *                 it, which /state has too
  *   POST /stop    ends the wait for the judging, if there is one; the
  *                 answer is {"stopped": true} or {"stopped": false}
  *
@@ -283,7 +285,24 @@ static const char *run_command(Server *sv, char *line, Buf *out) {
     return err;
 }
 
-/* The prompt and the board, the end of every answer about the game. */
+/* The quiz's list, of any length. */
+static void buf_quiz(Buf *b, const Table *t) {
+    char small[BOARD_MAX];
+    int n = table_quiz_json(t, small, sizeof small);
+    if ((size_t)n < sizeof small) {
+        buf_add(b, small, (size_t)n);
+        return;
+    }
+    char *big = malloc((size_t)n + 1);
+    if (big == NULL)
+        abort();
+    table_quiz_json(t, big, (size_t)n + 1);
+    buf_add(b, big, (size_t)n);
+    free(big);
+}
+
+/* The prompt, the board and the quiz's list, the end of every answer about
+ * the game. */
 static void add_state(const GuiHost *h, Buf *out) {
     char prompt[64];
     h->prompt(h->ctx, prompt, sizeof prompt);
@@ -291,6 +310,8 @@ static void add_state(const GuiHost *h, Buf *out) {
     buf_json(out, prompt, strlen(prompt));
     buf_str(out, ",\"board\":");
     buf_board(out, h->table, NULL, false);
+    buf_str(out, ",\"quiz\":");
+    buf_quiz(out, h->table);
     buf_str(out, "}");
 }
 

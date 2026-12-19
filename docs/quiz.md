@@ -136,6 +136,11 @@ waits for the rest.
   reload would otherwise start a game from it.
 - In the browser the question and each verdict go over the board, as the
   tutor's line does. Answers are typed, as in a game.
+- Added on 2026-12-19, at the user's asking: in the browser the quiz's
+  lines have colours by kind, apart from the tutor's yellow, and the
+  questions are listed beside the board, a row each with the position as
+  a small board, what was played and, once answered, the best, as the
+  README tells.
 - `test/smoke.sh` covers the offer, a miss, a pass, `give up`, `end quiz`,
   each kind of decision, two humans, the settings' error messages, and
   a script that sees no offer. README and `HELP` describe the commands.

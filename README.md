@@ -296,6 +296,17 @@ so the game's end waits only for what is left; Ctrl-C ends the wait, and
 over the board, with a button, Stop waiting, that ends it; Ctrl-C at the
 terminal ends `gui` itself.
 
+In the browser the quiz's lines go over the board and into the terminal
+in colours of their own, the tutor's being yellow: a question or word of
+the quiz blue, a miss red, a pass green and an answer given up orange.
+Beside the board, from the offer until the next game, a new threshold,
+depth, net or database, the quiz is listed a question to a row: the
+position as a small board, what was played and what it lost, how the
+question went (asked now, passed, passed after misses, given up) in the
+same colours, and once it is answered the best and what passed. The best
+of a question not yet answered stays hidden. Every answer of the server
+carries the list as `quiz`, null when there is none.
+
 How long judging takes, by `tools/quiz-time.py` with a 512,512,512 jacoby
 net on a 16-cpu Linux sandbox that was busy with other work (load 11 to
 28), so an idle machine should do better. Seconds a decision are the

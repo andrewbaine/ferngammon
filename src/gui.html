@@ -4,22 +4,67 @@
 <meta charset="utf-8">
 <title>ferngammon</title>
 <style>
+  /* The tutor is yellow. The quiz's lines are coloured by what they say: a
+     question or a word about the quiz blue, a miss red, a pass green, and
+     an answer given up orange. Its list's rows take the same colours. */
+  :root { --tutor: #ffd166; --ask: #8ecae6; --miss: #ff7b7b;
+          --pass: #7bd88f; --late: #e9c46a; --gave: #f4a261; --dim: #888; }
   html, body { margin: 0; height: 100%; background: #2b2b2b; color: #ddd; }
   body { display: flex; flex-direction: column; }
-  #top { flex: 0 0 62%; min-height: 0; display: flex; flex-direction: column;
-         align-items: center; padding: 8px 8px 0; box-sizing: border-box; }
+  #top { flex: 0 0 62%; min-height: 0; display: flex; padding: 8px 8px 0;
+         box-sizing: border-box; gap: 8px; }
+  #stage { flex: 1; min-width: 0; display: flex; flex-direction: column;
+           align-items: center; }
   #status { font: 15px sans-serif; min-height: 22px; white-space: pre; }
-  #judging { font: 15px sans-serif; color: #ffd166; padding-bottom: 4px; }
+  #judging { font: 15px sans-serif; color: var(--tutor);
+             padding-bottom: 4px; }
   #judging button { font: inherit; margin-left: 8px; }
-  svg { flex: 1; min-height: 0; width: 100%; }
+  #board { flex: 1; min-height: 0; width: 100%; }
+  .tutor { color: var(--tutor); font-weight: bold; }
+  .q-ask { color: var(--ask); font-weight: bold; }
+  .q-miss { color: var(--miss); font-weight: bold; }
+  .q-pass { color: var(--pass); font-weight: bold; }
+  .q-gave { color: var(--gave); font-weight: bold; }
+  .q-info { color: var(--ask); }
+  #quiz { flex: 0 0 clamp(300px, 32vw, 460px); min-height: 0;
+          display: flex; flex-direction: column; background: #1c1c1c;
+          border-radius: 6px; font: 13px sans-serif; }
+  #quiz[hidden] { display: none; }
+  #quiz header { padding: 8px 10px 6px; border-bottom: 1px solid #333; }
+  #quiz h2 { font-size: 15px; margin: 0 0 2px; color: #eee; }
+  #quiz .tally { color: #aaa; }
+  #quiz .rows { flex: 1; min-height: 0; overflow-y: auto; }
+  #quiz table { width: 100%; border-collapse: collapse; }
+  #quiz th { position: sticky; top: 0; background: #1c1c1c; color: #999;
+             font-weight: normal; text-align: left; padding: 4px 6px; }
+  #quiz td { padding: 5px 6px; vertical-align: top;
+             border-top: 1px solid #2c2c2c; }
+  #quiz tr { border-left: 4px solid #444; }
+  #quiz tr.open td { color: #bbb; }
+  #quiz tr.asking { border-left-color: var(--ask); background: #1f2d36; }
+  #quiz tr.passed { border-left-color: var(--pass); }
+  #quiz tr.late { border-left-color: var(--late); }
+  #quiz tr.gave { border-left-color: var(--gave); }
+  #quiz .mini { width: 150px; height: 114px; display: block; }
+  #quiz td:first-child { width: 150px; }
+  #quiz td + td { width: 50%; }
+  #quiz .n { color: #999; font-size: 11px; }
+  #quiz .play { font-family: ui-monospace, Menlo, Consolas, monospace;
+                color: #eee; }
+  #quiz .loss { color: var(--miss); }
+  #quiz .good { color: var(--pass); }
+  #quiz .chip { font-size: 11px; }
+  #quiz .asking .chip { color: var(--ask); }
+  #quiz .passed .chip { color: var(--pass); }
+  #quiz .late .chip { color: var(--late); }
+  #quiz .gave .chip { color: var(--gave); }
+  #quiz .hidden { color: #666; font-size: 18px; }
   #term { flex: 1; min-height: 0; display: flex; flex-direction: column;
           margin: 8px; background: #111; border-radius: 6px;
           font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; }
   #out { flex: 1; overflow-y: auto; padding: 8px 10px 0; white-space: pre-wrap;
          word-break: break-word; }
   #out .cmd { color: #8fd18f; }
-  #out .tutor { color: #ffd166; font-weight: bold; }
-  #status.tutor { color: #ffd166; }
   #line { display: flex; padding: 4px 10px 8px; }
   #prompt, #search { white-space: pre; color: #8fd18f; }
   #input { flex: 1; background: transparent; border: 0; outline: 0;
@@ -28,11 +73,20 @@
 </head>
 <body>
 <div id="top">
-  <div id="status"></div>
-  <div id="judging" hidden><span></span><button type="button">Stop
-      waiting</button></div>
-  <svg id="board" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet"
-       xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="stage">
+    <div id="status"></div>
+    <div id="judging" hidden><span></span><button type="button">Stop
+        waiting</button></div>
+    <svg id="board" viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid meet"
+         xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+  <aside id="quiz" hidden>
+    <header><h2></h2><div class="tally"></div></header>
+    <div class="rows"><table>
+      <thead><tr><th>Position</th><th>Played</th><th>Best</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </aside>
 </div>
 <div id="term">
   <div id="out"></div>
@@ -261,10 +315,21 @@ function statusLine(board) {
     what = "no game";
   }
   const status = document.getElementById("status");
-  const over = told.concat(board.quiz ? [board.quiz.question] : []);
-  status.className = over.length ? "tutor" : "";
-  status.textContent = over.join("\n") ||
-      parts.join("      ") + (what ? "      — " + what : "");
+  // A question comes before its misses, after the verdict on the last one.
+  const ask = board.quiz ? [{text: board.quiz.question, cls: "q-ask"}] : [];
+  const misses = told.filter(l => l.cls === "q-miss");
+  const over = told.filter(l => l.cls !== "q-miss").concat(ask, misses);
+  if (!over.length) {
+    status.textContent = parts.join("      ") +
+                         (what ? "      — " + what : "");
+    return;
+  }
+  status.replaceChildren(...over.map((l, i) => {
+    const span = document.createElement("span");
+    span.className = l.cls;
+    span.textContent = (i ? "\n" : "") + l.text;
+    return span;
+  }));
 }
 
 // ---- the board as shown, and moving it on ----
@@ -415,33 +480,138 @@ function remember(line) {
   }
 }
 
-// The tutor's last word, or the quiz's offer or verdict, a line each, shown
-// over the board until the next command. The quiz's question stays there
-// until it is answered: it comes with the board.
+// The tutor's last word, or the quiz's offer or verdict, a line each with
+// its colour, shown over the board until the next command. The quiz's
+// question stays there until it is answered: it comes with the board.
 let told = [];
-const QUIZ = new RegExp("^(Passed\\.|In the game:|The quiz is over:| *(Now|Best): )" +
-                        "|Try again, or `give up'\\.$|Type `quiz' to ");
 const QUESTION = /^Error \d+ of \d+: /;
+let quizCls = "q-info"; // a verdict's Now and Best lines take its colour
+
+// The colour of one of the quiz's lines, or "" for any other.
+function quizClass(line) {
+  if (QUESTION.test(line)) return "q-ask";
+  if (/ Try again, or `give up'\.$/.test(line)) return "q-miss";
+  if (line.startsWith("Passed. ")) return quizCls = "q-pass";
+  if (line.startsWith("In the game: ")) return quizCls = "q-gave";
+  if (/^ *(Now|Best): /.test(line)) return quizCls;
+  if (/^(The quiz is over: |You have left the quiz\.)|Type `quiz' to /
+      .test(line)) return "q-info";
+  return "";
+}
 
 function print(text, cls) {
   if (!text) return;
   // The terminal's colours mean nothing here.
   text = text.replace(/\x1b\[[0-9;]*m/g, "");
   // The tutor's lines stand out, and the last one goes over the board; so
-  // do the quiz's, all of them.
+  // do the quiz's, all of them but its questions, which come with boards.
   const lines = text.split(/(?<=\n)/);
   for (const line of lines) {
     const tutor = !cls && line.startsWith("Tutor");
-    const quiz = !cls && QUIZ.test(line.trimEnd());
-    if (tutor) told = [line.trim()];
-    if (quiz) told.push(line.trim());
+    const quiz = cls ? "" : quizClass(line.trimEnd());
+    if (tutor) told = [{text: line.trim(), cls: "tutor"}];
+    if (quiz && quiz !== "q-ask") told.push({text: line.trim(), cls: quiz});
     const span = document.createElement("span");
-    if (cls) span.className = cls;
-    else if (tutor || quiz || QUESTION.test(line)) span.className = "tutor";
+    span.className = cls || (tutor ? "tutor" : quiz);
     span.textContent = line;
     out.appendChild(span);
   }
   out.scrollTop = out.scrollHeight;
+}
+
+// ---- the quiz's list ----
+
+// The quiz's questions beside the board, a row each, from fern's "quiz":
+// the position as a small board, what was played and what it lost, and
+// once the question is answered, the best and what passed. The best stays
+// hidden until then, as it would give the answer away.
+const quizEl = document.getElementById("quiz");
+let listed = "";
+
+function miniBoard(q) {
+  const s = el("svg", {class: "mini", viewBox: `0 0 ${W} ${H}`,
+                       preserveAspectRatio: "xMidYMid meet"});
+  const b = Object.assign({game: true}, q);
+  drawBoard(el("g", {}, s));
+  const g = el("g", {}, s);
+  drawCheckers(g, locations(b), {});
+  cube(g, b);
+  // The dice twice their size, about where they lie, to be read this small.
+  if (b.dice) {
+    const cx = b.turn === 1 ? barX + BAR + 3 * POINT_W : FRAME + 3 * POINT_W;
+    dice(el("g", {transform: `translate(${cx} ${MID}) scale(2)` +
+                             ` translate(${-cx} ${-MID})`}, g), b);
+  }
+  return s;
+}
+
+function cell(row, ...parts) {
+  const td = document.createElement("td");
+  for (const [text, cls] of parts) {
+    if (!text) continue;
+    const div = document.createElement("div");
+    if (cls) div.className = cls;
+    div.textContent = text;
+    td.appendChild(div);
+  }
+  row.appendChild(td);
+  return td;
+}
+
+const loss = x => "\u2212" + x.toFixed(3);
+
+function showQuiz(quiz) {
+  const key = JSON.stringify(quiz);
+  if (key === listed) return;
+  listed = key;
+  quizEl.hidden = !quiz;
+  if (!quiz) return;
+  const qs = quiz.questions;
+  const count = k => qs.filter(q => q.answer === k).length;
+  const first = qs.filter(q => q.answer === "passed" && !q.misses).length;
+  quizEl.querySelector("h2").textContent =
+      `Quiz: ${qs.length} error${qs.length === 1 ? "" : "s"} of ` +
+      `${quiz.threshold.toFixed(3)} or more`;
+  const open = count("open");
+  quizEl.querySelector(".tally").textContent =
+      `${count("passed")} passed (${first} at the first try), ` +
+      `${count("given up")} given up, ${open} to go` +
+      (quiz.asking ? "" : open ? " (type `quiz')" : "");
+  const body = quizEl.querySelector("tbody");
+  const names = new Set(qs.map(q => q.who));
+  const rows = qs.map((q, i) => {
+    const row = document.createElement("tr");
+    const asking = quiz.asking === i + 1;
+    const misses = q.misses ? `${q.misses} miss${q.misses > 1 ? "es" : ""}`
+                            : "";
+    const state = asking ? ["asking", "now asking" + (misses ? ", " + misses
+                                                           : "")]
+        : q.answer === "passed" ? [q.misses ? "late" : "passed",
+                                   misses ? "passed after " + misses
+                                          : "passed"]
+        : q.answer === "given up" ? ["gave", "given up"]
+        : ["open", ""];
+    row.className = state[0];
+    const pos = cell(row, [`${i + 1}` + (names.size > 1 ? ` · ${q.who}` : ""),
+                           "n"]);
+    pos.insertBefore(miniBoard(q), pos.firstChild);
+    cell(row, [q.played, "play"], [loss(q.loss), "loss"],
+         [state[1], "chip"]);
+    if (q.answer === "open") {
+      cell(row, ["?", "hidden"]);
+    } else if (q.answer === "passed" && q.now === q.best) {
+      cell(row, [q.best, "play"], ["now: the best", "good"]);
+    } else if (q.answer === "passed") {
+      cell(row, [q.best, "play"], ["now: " + q.now, "good"],
+           [loss(q.nowloss), "good"]);
+    } else {
+      cell(row, [q.best, "play"]);
+    }
+    return row;
+  });
+  body.replaceChildren(...rows);
+  if (quiz.asking)
+    rows[quiz.asking - 1].scrollIntoView({block: "nearest"});
 }
 
 // What a command waits for, if it waits for the quiz's judging, over the
@@ -525,6 +695,7 @@ async function run(line) {
   // may have moved on since its last board, as when it ends.
   if (!last || last.game) await moveTo(r.board);
   keep(r.board, true);
+  showQuiz(r.quiz);
   promptEl.textContent = r.prompt;
   if (r.quit) {
     print("fern has quit.\n");
@@ -715,6 +886,7 @@ addEventListener("popstate", () => {
     const r = await restore(await (await fetch("/state")).json());
     promptEl.textContent = r.prompt;
     await moveTo(r.board);
+    showQuiz(r.quiz);
   }).catch(e => print("fern is not answering: " + e.message + "\n"));
 });
 
@@ -756,6 +928,7 @@ async function main() {
   const r = waited ? first : await restore(first);
   promptEl.textContent = r.prompt;
   await moveTo(r.board);
+  showQuiz(r.quiz);
   watch(first.server);
 }
 main();

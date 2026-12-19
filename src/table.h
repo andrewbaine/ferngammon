@@ -95,6 +95,19 @@ void table_on_wait(Table *t, TableWait wait, void *ctx);
 int table_json(const Table *t, const GameState *s, bool game, char *out,
                size_t size);
 
+/* The quiz's questions as one JSON object, for a page to list, or null when
+ * there is no list: none is offered, or a new game, net, database, depth or
+ * threshold has made it stale. It has "asking", the question asked, from
+ * 1, or 0; "threshold"; and "questions", each with its position drawn as a
+ * board is ("turn", "phase", "acting", "checkers", "dice", "cube",
+ * "owner"), its "kind" (play, double or take), "who" chose, what was
+ * "played" and its "loss", the "answer" so far (open, passed or given up)
+ * and its "misses". A pass adds what passed, "now", and its "nowloss";
+ * once answered, "best" is the best choice. The best is left out until
+ * then, so that the list does not give the answer away. Returns the
+ * length, as snprintf. */
+int table_quiz_json(const Table *t, char *out, size_t size);
+
 /* The prompt, as gnubg's: the name of the side to act in parentheses, or
  * "(No game)". */
 void table_prompt(const Table *t, char *buf, size_t size);

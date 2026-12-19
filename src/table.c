@@ -32,6 +32,24 @@ static const char NOT_ASKING[] = "You are not in the quiz.";
 static const char COMPUTER_TURN[] =
     "It is the computer's turn -- type `play' to force it to move immediately.";
 
+/* A question of the quiz as the browser lists it, kept by the table from
+ * when the errors are listed, so that the list is read without the judge,
+ * whose search may be changing a choice's values. */
+typedef enum { ANSWER_OPEN, ANSWER_PASSED, ANSWER_GIVEN_UP } Answer;
+
+typedef struct {
+    Game g;           /* the position asked, with its dice */
+    ChoiceKind kind;
+    int side;         /* who chose */
+    char played[64];  /* what was chosen in the game */
+    long lost;        /* what it lost, in thousandths */
+    Answer answer;
+    int misses;
+    char now[64];     /* the answer that passed */
+    long now_lost;
+    char best[64];    /* once answered */
+} Question;
+
 typedef enum {
     NO_GAME,
     ON_ROLL, /* the side on roll may double before rolling */
@@ -70,7 +88,8 @@ struct Table {
                           While it is asked, g and phase are its position, so
                           that it is drawn and shown as a game's is */
     int *errors;       /* the choices the quiz asks about, as judge has them */
-    int nerrors;
+    Question *questions; /* the same, as the browser lists them */
+    int nerrors;       /* 0 once the list no longer stands */
     int misses;        /* at this question */
     int passed, first; /* questions passed, and those without a miss */
     char question[160];
@@ -482,7 +501,7 @@ static void quiz_tend(Table *t);
  * the higher plays both, its own die first. */
 static void opening(Table *t, Rules rules) {
     judge_clear(t->judge); /* the last game's choices go, and its quiz */
-    t->asking = 0;
+    t->asking = t->nerrors = 0;
     t->hold = false;
     int o, x;
     do {
@@ -704,6 +723,7 @@ void table_free(Table *t) {
         return;
     judge_free(t->judge);
     free(t->errors);
+    free(t->questions);
     if (t->np != NULL)
         net_player_free(t->np);
     expansion_free(t->e);
@@ -1043,6 +1063,7 @@ static void quiz_tend(Table *t) {
     if (judge_uses(t->judge, net, t->bearoff, t->quiz_ply))
         return;
     quiz_leave(t);
+    t->nerrors = 0; /* their losses no longer stand */
     judge_use(t->judge, net, t->bearoff, t->quiz_ply);
 }
 
@@ -1077,18 +1098,49 @@ static bool quiz_wait(Table *t) {
     return how == JUDGE_DONE;
 }
 
+/* The play of c's roll that leads to play, as written. */
+static void play_name(Table *t, const Choice *c, const GameState *play,
+                      char *buf, size_t size) {
+    int roll = roll_index(c->g.dice[0], c->g.dice[1]), i = 0;
+    expand_roll(&c->g.state, roll, t->e);
+    while (i < roll_plays(t->e, roll) - 1 &&
+           !state_equal(roll_state(t->e, roll, i), play))
+        i++;
+    play_format(t->e, &c->g.state, roll, i, buf, size);
+}
+
 /* Lists the choices that are errors, in the order they were made, once all
- * are judged. Returns how many there are. */
+ * are judged, each with its question as yet unanswered. Returns how many
+ * there are. */
 static int quiz_errors(Table *t) {
     int n = judge_count(t->judge);
     free(t->errors);
+    free(t->questions);
     t->errors = malloc((size_t)(n + 1) * sizeof *t->errors);
-    if (t->errors == NULL)
+    /* A Question holds a GameState, so is 32-byte aligned, as its size is
+     * a multiple of. */
+    size_t bytes = (size_t)(n + 1) * sizeof *t->questions;
+    t->questions = aligned_alloc(32, bytes);
+    if (t->errors == NULL || t->questions == NULL)
         abort();
+    memset(t->questions, 0, bytes);
     t->nerrors = 0;
-    for (int i = 0; i < n; i++)
-        if (loses(judge_choice(t->judge, i)->loss, t->quiz))
-            t->errors[t->nerrors++] = i;
+    for (int i = 0; i < n; i++) {
+        const Choice *c = judge_choice(t->judge, i);
+        if (!loses(c->loss, t->quiz))
+            continue;
+        Question *q = &t->questions[t->nerrors];
+        t->errors[t->nerrors++] = i;
+        q->g = c->g;
+        q->kind = c->kind;
+        q->side = c->side;
+        q->lost = thousandths(c->loss);
+        if (c->kind == CHOICE_PLAY)
+            play_name(t, c, &c->play, q->played, sizeof q->played);
+        else
+            snprintf(q->played, sizeof q->played, "%s",
+                     cube_name(&c->g.state, c->kind, c->yes));
+    }
     return t->nerrors;
 }
 
@@ -1163,17 +1215,6 @@ static const Choice *asked(const Table *t) {
     return judge_choice(t->judge, t->errors[t->asking - 1]);
 }
 
-/* The play of c's roll that leads to play, as written. */
-static void play_name(Table *t, const Choice *c, const GameState *play,
-                      char *buf, size_t size) {
-    int roll = roll_index(c->g.dice[0], c->g.dice[1]), i = 0;
-    expand_roll(&c->g.state, roll, t->e);
-    while (i < roll_plays(t->e, roll) - 1 &&
-           !state_equal(roll_state(t->e, roll, i), play))
-        i++;
-    play_format(t->e, &c->g.state, roll, i, buf, size);
-}
-
 /* Puts question k, from 1, on the table. */
 static void quiz_ask(Table *t, int k) {
     t->asking = k;
@@ -1182,9 +1223,8 @@ static void quiz_ask(Table *t, int k) {
     bool re = c->g.state.cube != CUBE_CENTERED;
     char what[96];
     if (c->kind == CHOICE_PLAY) {
-        char play[64];
-        play_name(t, c, &c->play, play, sizeof play);
-        snprintf(what, sizeof what, "moved %s", play);
+        snprintf(what, sizeof what, "moved %s",
+                 t->questions[k - 1].played);
     } else if (c->kind == CHOICE_TAKE) {
         snprintf(what, sizeof what, "%s the cube",
                  c->yes ? "took" : "dropped");
@@ -1219,6 +1259,11 @@ static void quiz_answer(Table *t, const char *now, double loss, bool best) {
         snprintf(top, sizeof top, "%s",
                  cube_name(&c->g.state, c->kind, !c->yes));
     }
+    Question *q = &t->questions[t->asking - 1];
+    q->answer = now != NULL ? ANSWER_PASSED : ANSWER_GIVEN_UP;
+    snprintf(q->now, sizeof q->now, "%s", now != NULL ? now : "");
+    q->now_lost = now != NULL && loss > 0 ? thousandths(loss) : 0;
+    snprintf(q->best, sizeof q->best, "%s", best ? q->now : top);
     const char *passed = now != NULL ? "Passed. " : "";
     int in = (int)strlen(passed);
     say(t, "%sIn the game: %s, loses %.3f.", passed, mine,
@@ -1244,6 +1289,7 @@ static void quiz_answer(Table *t, const char *now, double loss, bool best) {
 static void quiz_try(Table *t, const char *now, double loss) {
     if (loses(loss, t->quiz)) {
         t->misses++;
+        t->questions[t->asking - 1].misses = t->misses;
         say(t, "%s loses %.3f. Try again, or `give up'.", now,
             (double)thousandths(loss) / 1000);
         return;
@@ -1388,6 +1434,69 @@ void table_quiz_default(Table *t) {
         return;
     t->quiz = QUIZ_DEFAULT;
     quiz_tend(t);
+}
+
+int table_quiz_json(const Table *t, char *out, size_t size) {
+    static const char *const KIND[] = {
+        [CHOICE_PLAY] = "play", [CHOICE_DOUBLE] = "double",
+        [CHOICE_TAKE] = "take"};
+    static const char *const PHASE[] = {
+        [CHOICE_PLAY] = "rolled", [CHOICE_DOUBLE] = "on roll",
+        [CHOICE_TAKE] = "doubled"};
+    static const char *const ANSWER[] = {
+        [ANSWER_OPEN] = "open", [ANSWER_PASSED] = "passed",
+        [ANSWER_GIVEN_UP] = "given up"};
+    size_t n = 0;
+#define PUT(...)                                                        \
+    (n += (size_t)snprintf(out + (n < size ? n : size),                 \
+                           n < size ? size - n : 0, __VA_ARGS__))
+#define STR(text)                                                       \
+    (n += (size_t)json_string((text), out + (n < size ? n : size),      \
+                              n < size ? size - n : 0))
+    if (t->nerrors == 0) {
+        PUT("null");
+        return (int)n;
+    }
+    PUT("{\"asking\":%d,\"threshold\":%.3f,\"questions\":[", t->asking,
+        (double)thousandths(t->quiz) / 1000);
+    for (int i = 0; i < t->nerrors; i++) {
+        const Question *q = &t->questions[i];
+        const GameState *s = &q->g.state;
+        GameState x = s->turn == P1 ? *s : state_next(s);
+        int acting = q->kind == CHOICE_TAKE ? !s->turn : s->turn;
+        PUT("%s{\"kind\":\"%s\",\"turn\":%d,\"phase\":\"%s\","
+            "\"acting\":%d,\"checkers\":[",
+            i ? "," : "", KIND[q->kind], player_of(s->turn), PHASE[q->kind],
+            player_of(acting));
+        for (int p = 0; p <= BAR; p++)
+            PUT("%s%d", p ? "," : "", x.checkers[p]);
+        PUT("]");
+        if (q->kind == CHOICE_PLAY)
+            PUT(",\"dice\":[%d,%d]", q->g.dice[0], q->g.dice[1]);
+        if (rules_has_cube(q->g.rules))
+            PUT(",\"cube\":%d,\"owner\":%d", 1 << s->cube_turns,
+                s->cube == CUBE_CENTERED ? -1 : player_of(s->cube));
+        PUT(",\"who\":");
+        STR(quiz_who(t, q->side));
+        PUT(",\"played\":");
+        STR(q->played);
+        PUT(",\"loss\":%.3f,\"answer\":\"%s\",\"misses\":%d",
+            (double)q->lost / 1000, ANSWER[q->answer], q->misses);
+        if (q->answer == ANSWER_PASSED) {
+            PUT(",\"now\":");
+            STR(q->now);
+            PUT(",\"nowloss\":%.3f", (double)q->now_lost / 1000);
+        }
+        if (q->answer != ANSWER_OPEN) {
+            PUT(",\"best\":");
+            STR(q->best);
+        }
+        PUT("}");
+    }
+    PUT("]}");
+#undef STR
+#undef PUT
+    return (int)n;
 }
 /* ---- commands ---- */
 
@@ -2013,8 +2122,10 @@ static const char *set_quiz(Table *t, char **words, int n) {
         if (n != 1 || !parse_threshold(words[0], &loss))
             return "usage: set quiz off|blunder|bad|doubtful|<loss>, a loss "
                    "from 0.001 to 3, or set quiz ply <n>";
-        if (loss != t->quiz)
+        if (loss != t->quiz) {
             quiz_leave(t); /* its questions are those of the old one */
+            t->nerrors = 0;
+        }
         t->quiz = loss;
         t->quiz_chosen = true;
     }

@@ -112,6 +112,8 @@ if command -v curl > /dev/null; then
     curl -sf "${url}state" > "$dir/gui.state"
     grep -q '"prompt":"(No game) ".*"id":"4HPwATDgc/ABMA","game":false' \
         "$dir/gui.state"
+    # The quiz's list ends every answer, null with no quiz offered.
+    grep -q '"game":false[^}]*},"quiz":null}$' "$dir/gui.state"
     # The server's start id, by which the page knows fern restarted: the
     # same while it runs, another in another fern.
     server=$(sed -n 's/^{"ok":true,"server":"\([^"]*\)",.*/\1/p' \
@@ -124,6 +126,7 @@ if command -v curl > /dev/null; then
         "$dir/gui.new"
     grep -q '"dice":\[5,2\]' "$dir/gui.new"
     grep -q '"matchid":"cIkKAAAAAAAA","phase":"rolled"' "$dir/gui.new"
+    grep -q ',"quiz":null}$' "$dir/gui.new"
     curl -sf -d '13/8 13/11' "${url}command" > "$dir/gui.move"
     grep -q '"text":"fern moves [^"]*\\n"' "$dir/gui.move"
     curl -sf -d 'roll' "${url}command" | grep -q '"text":"You have already rolled the dice.\\n"'
