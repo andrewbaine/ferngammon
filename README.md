@@ -962,8 +962,13 @@ toward `Hn` of the position the cube left. At 2-ply each target is the
 mean of the 2-ply backup and the 1-ply one the search made on its way
 (`E1`, `H1`): `H2` alone cannot see an error common to every value,
 which passes through its two negations unchanged, while `H1` takes it
-away, so training toward `H2` alone lets that error wander until the net
-puts off finishing its games and runs away; the mean holds none of it.
+away. And the play pushes that error down: the move is chosen by the
+very backup the next turn trains toward, so the play kept is likeliest
+to be one whose backup erred low for the side that then trains on it,
+and on average its target sits below the net's value. Training toward
+`H2` alone lets the push carry the error off until the net puts off
+finishing its games and runs away; the mean, which pulls it back, is
+left with a small one.
 The decisions stay at 2-ply. `set train target h1` trains instead
 toward `H1` and `E1` alone, which are 0-ply's Bellman backups, so that
 only the play is 2-ply's, and `set train target h2` toward `H2` and `E2`

@@ -118,6 +118,12 @@ Each update trains toward a backup the search has already made:
 - `V(s)`'s cube update is trained toward `En(s)` at n = 1 and
   `(E1(s) + E2(s)) / 2` at n = 2, from the same backups.
 - The decisions, cube and play, are made at n-ply either way.
+- Where a bearoff database covers a position, under `bearoff training
+  backup` or `stop`, its exact values take the place of the search's, as
+  they do in `search.c`. That is the lowest variance of all.
+- At n >= 1, `set backup` must be `bellman`. Sextet and sampled trade
+  variance for cost, and here the full backup costs nothing, so `train`
+  refuses the combination: `train ply 2 needs backup bellman`.
 
 `H2` alone, which this spec first chose as resting on the net one ply
 further off, does not work. Say every value the net gives is off by the
@@ -125,13 +131,33 @@ same `c`. `H1` is the opponent's values one ply on, negated, so it is
 off by `-c`; `H2` is two negations on, off by `+c`. Training toward `H1`
 pulls `c` back by about `2 alpha c` an update; training toward `H2`
 leaves it where it is, so only the game's ends, which are exact, hold
-it. In the ply256 experiment every 2-ply run drifted that way, and once
-`c` was well below 0 a play that ends the game looked better than any
-that does not, so the net put off ending its games. Fewer games ended,
-the anchor weakened, and four of eight runs ran away within four hours
-(`docs/experiments/ply256.md`, "Why 2-ply training diverges"). The mean
-is off by 0, so training toward it pulls `c` back as plain regression
-does.
+it. The mean is off by 0, so training toward it pulls `c` back as plain
+regression does.
+
+Nothing holding `c` would only let it wander, but the play pushes it
+down. The move is chosen by `-En` of each candidate, and the next turn
+trains the opponent's value of the one chosen toward that same `Hn`.
+Wherever the backup errs by what the net cannot fit, the candidate
+chosen is likeliest to be one whose backup erred low for the opponent,
+who is the one trained there, so on the positions training visits the
+target sits below `V`: a push down on every update, whoever is on turn,
+which is the same for every value and so moves `c`. 0-ply training's
+choice does the reverse: it keeps the play of lowest `V` for the
+opponent, so there `V` is what erred low, and the target sits above it.
+At fixed weights, on a 64,32 DMP net with almost no offset, `H2 - V` on
+2-ply self-play's trained positions is -0.014 a position: -0.011 from
+the choice and -0.003 from `H2` on the filter's candidates on average.
+On 0-ply's choice of the same turns it is +0.004. At 512,512,256 it is
+-0.0013, three quarters of it the choice's. In ply256 every 2-ply run
+drifted down (`docs/experiments/ply256.md`, "Why 2-ply training
+diverges" and "What pushes the offset down"). At `c < 0` the mover's
+value of a play that does not end the game, `-V`, is too high by `|c|`,
+while one that ends it is exact, so the net put off ending its games.
+Fewer games ended, the anchor weakened, and four of eight runs ran away
+within four hours. The damped targets turn the push into a small fixed
+offset: training toward the mean pulls `c` back by about `alpha c` an
+update and toward `H1` by `2 alpha c`, so `c` settles where that pull
+equals the push, at about -0.001 under the mean at 512,512,256.
 
 `set train target mean|h1|h2` chooses among them at n = 2, for both
 updates; the decisions stay at 2-ply whichever it is. `mean`, the
@@ -142,12 +168,6 @@ target with 2-ply's play, and it pulls `c` back as 0-ply training does,
 by about `2 alpha c`. Beside 0-ply training it measures what 2-ply play
 alone is worth; beside `mean`, what the deeper target adds. `h2` is the
 target that drifted, kept to study why.
-- Where a bearoff database covers a position, under `bearoff training
-  backup` or `stop`, its exact values take the place of the search's, as
-  they do in `search.c`. That is the lowest variance of all.
-- At n >= 1, `set backup` must be `bellman`. Sextet and sampled trade
-  variance for cost, and here the full backup costs nothing, so `train`
-  refuses the combination: `train ply 2 needs backup bellman`.
 
 ### Off-trajectory positions
 
