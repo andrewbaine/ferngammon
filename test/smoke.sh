@@ -951,6 +951,15 @@ if printf 'bench 0\n' | $fern 2> "$dir/err31"; then echo "expected an error"; ex
 grep -q "^${ts}line 1: usage: bench <threads> \[plies\]" "$dir/err31"
 $fern --exec help > "$dir/help"
 grep -q 'FERN_GUI_HTML' "$dir/help"
+$fern --exec 'help set cube' > "$dir/help-set"
+grep -q '^set cube value <n>' "$dir/help-set"
+grep -q '^set cube use on|off' "$dir/help-set"
+if grep -qv '^set cube' "$dir/help-set"; then echo "help set cube: other lines"; exit 1; fi
+$fern --exec 'help move' > "$dir/help-move"
+grep -q '^ *a source alone plays one die' "$dir/help-move"
+$fern --exec 'help take' | grep -q '^double | take | drop'
+if printf 'help zzz\n' | $fern 2> "$dir/err-help"; then echo "expected an error"; exit 1; fi
+grep -q "^${ts}line 1: no command starts with \`zzz'" "$dir/err-help"
 for bad in 'gui 65536' 'gui x' 'gui 1 2'; do
     if printf '%s\n' "$bad" | $fern 2> "$dir/err32"; then
         echo "expected an error: $bad"; exit 1

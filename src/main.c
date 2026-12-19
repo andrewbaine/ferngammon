@@ -53,6 +53,7 @@ static const char HELP[] =
     "fern --exec <command>          one command\n"
     "Scripts stop on errors or signals; signal exit status is 128 + signal.\n"
     "Ctrl-C returns to an interactive prompt; SIGTERM exits.\n"
+    "help [<prefix>]                this, or the commands that start with it\n"
     "\n"
     "The game, as in gnubg. You are X, player 1; fern is O, player 0, playing\n"
     "the loaded net, or without one a random mover.\n"
@@ -2937,6 +2938,47 @@ static const char *cmd_gui(Session *s, int port) {
 }
 
 /* Runs one command. Returns NULL, an error message, or "quit". */
+/* Whether a help line names a command that starts with prefix: at the
+ * line's start, or after "| " as in "double | take | drop". */
+static bool help_matches(const char *line, size_t len, const char *prefix) {
+    size_t n = strlen(prefix);
+    for (size_t i = 0; i + n <= len; i++)
+        if ((i == 0 || (i >= 2 && line[i - 2] == '|' && line[i - 1] == ' ')) &&
+            strncmp(line + i, prefix, n) == 0)
+            return true;
+    return false;
+}
+
+/* Prints the help, or with a prefix only its entries that start with it:
+ * an entry is an unindented line and the indented lines below it. Returns
+ * whether it printed anything. */
+static bool help_show(const char *prefix) {
+    const char *texts[] = {HELP, HELP_NET, HELP_TRAIN, HELP_MATCH,
+                           HELP_BENCH, HELP_BEAROFF};
+    bool any = false;
+    for (size_t t = 0; t < sizeof texts / sizeof texts[0]; t++) {
+        if (prefix[0] == '\0') {
+            fputs(texts[t], stdout);
+            any = true;
+            continue;
+        }
+        bool in = false;
+        for (const char *line = texts[t]; *line != '\0';) {
+            const char *end = strchr(line, '\n');
+            size_t len = end != NULL ? (size_t)(end - line) + 1
+                                     : strlen(line);
+            if (line[0] != ' ')
+                in = help_matches(line, len, prefix);
+            if (in) {
+                fwrite(line, 1, len, stdout);
+                any = true;
+            }
+            line += len;
+        }
+    }
+    return any;
+}
+
 static const char *run(Session *s, char *line) {
     char *words[16];
     int n = 0;
@@ -2952,13 +2994,21 @@ static const char *run(Session *s, char *line) {
     if (strcmp(cmd, "quit") == 0 || strcmp(cmd, "exit") == 0)
         return "quit";
     if (strcmp(cmd, "help") == 0) {
-        fputs(HELP, stdout);
-        fputs(HELP_NET, stdout);
-        fputs(HELP_TRAIN, stdout);
-        fputs(HELP_MATCH, stdout);
-        fputs(HELP_BENCH, stdout);
-        fputs(HELP_BEAROFF, stdout);
-        return NULL;
+        char prefix[256] = "";
+        size_t len = 0;
+        for (int i = 1; i < n; i++) {
+            int w = snprintf(prefix + len, sizeof prefix - len, "%s%s",
+                             i > 1 ? " " : "", words[i]);
+            if (w < 0 || (size_t)w >= sizeof prefix - len)
+                return "help: too long";
+            len += (size_t)w;
+        }
+        static char unknown[300];
+        if (help_show(prefix))
+            return NULL;
+        snprintf(unknown, sizeof unknown, "no command starts with `%s'",
+                 prefix);
+        return unknown;
     }
     if (strcmp(cmd, "gui") == 0)
         return n <= 2 && (n == 1 || (parse_long(words[1], 0, &a) &&

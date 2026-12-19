@@ -63,6 +63,8 @@ results. A signal stops further script commands and exits with `128 + signal`
 returns to the prompt; SIGTERM still exits. `load weights <file>` gives the game at the prompt a net to play and
 hint with, or starts a new run from its weights. `help` lists the rest:
 `save weights`, `selfplay`, `bench`, `match`, `moves`, and the game's commands.
+`help <prefix>`, such as `help set cube`, lists only the commands that start
+with it, each with its notes; a prefix no command starts with is an error.
 
 `match <a> <b> <games> [<every>]` plays two engines against each other
 and prints a log line of a's points per game, its standard error, and a's
