@@ -3,6 +3,13 @@
 # fern with CUDA where it finds nvidia-smi. Spot or on-demand in us-east-1
 # or us-east-2, whichever has one: on 2026-12-02 neither region had every
 # kind every time, and us-west-2 has no default VPC.
+#
+# gr6.4xlarge is the same L4, CPU and 16 vCPUs with twice the memory, and
+# trains to the same bits (tools/sky/gpu-same.yaml), so a run may start
+# or recover on either. Its spot price is about half g6's, so SkyPilot
+# takes it first when it has one. Every other type is left out: a run on
+# the GPU is deterministic per device model, and the build is
+# -march=native, so a type joins only once gpu-same.yaml matches g6's.
 
 name: fern-arm-gpu
 
@@ -13,6 +20,8 @@ resources:
   any_of:
     - {infra: aws/us-east-1, instance_type: g6.4xlarge}
     - {infra: aws/us-east-2, instance_type: g6.4xlarge}
+    - {infra: aws/us-east-1, instance_type: gr6.4xlarge}
+    - {infra: aws/us-east-2, instance_type: gr6.4xlarge}
 
 workdir: .
 

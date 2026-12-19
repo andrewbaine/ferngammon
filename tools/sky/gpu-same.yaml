@@ -1,0 +1,51 @@
+# Whether a GPU instance type trains as g6.4xlarge does, to the bit: a
+# short set gpu learn run of 512,512,256,256 jacoby by sextet, built as
+# tools/sky/arm.sh builds it, twice on one VM, printing the CPU, the
+# flags -march=native resolves to, the GPU and driver, and the hash of
+# every checkpoint and state. A run on the GPU is deterministic per device
+# model, and the CPU's build is -march=native, so a type may join
+# arm-gpu.yaml's any_of, where a spot recovery can move a run onto it,
+# only if its lines here match g6.4xlarge's. Run it on each type as a
+# cluster that takes itself down:
+#
+#   sky launch -y -c fern-same-g6 --down -i 15 \
+#       --instance-type g6.4xlarge tools/sky/gpu-same.yaml
+name: fern-gpu-same
+
+resources:
+  any_of:
+    - {infra: aws/us-east-1, use_spot: false}
+    - {infra: aws/us-east-2, use_spot: false}
+
+workdir: .
+
+envs:
+  EPISODES: "100000"
+
+setup: |
+  set -e
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq build-essential > /dev/null
+
+run: |
+  set -e
+  export PATH=/usr/local/cuda/bin:$PATH
+  cpus=$(nproc --all)
+  lanes=8
+  grep -q avx512f /proc/cpuinfo && lanes=16
+  imds=http://169.254.169.254/latest
+  token=$(curl -s -m 5 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' $imds/api/token || :)
+  type=$(curl -s -m 5 -H "X-aws-ec2-metadata-token: $token" $imds/meta-data/instance-type || :)
+  echo "== ${type:-unknown}, $cpus cpus, lanes $lanes"
+  echo "cpu:$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+  echo "march: $(gcc -march=native -Q --help=target | grep -E '^ +-m' | sha256sum | cut -c1-16)"
+  echo "gpu: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)"
+  make CUDA=1 -j"$cpus" build/fern CFLAGS="-std=c11 -O2 -g -march=native -pthread -Wall -Wextra -Wpedantic -DNET_LANES=$lanes" 2>&1 | grep -E 'warning|error' || :
+  for i in 1 2; do
+      rm -rf "$HOME/same$i"
+      printf 'set hidden 512,512,256,256\nset activation relu\nset encoding tesauro\nset cube use on\nset gammons on\nset jacoby on\nset seed 1\nset alpha 5e-5\nset backup sextet\nset slots 4096\nset batch 1024\nset optimizer adam\nset gpu learn\nset episodes %s\nset checkpoint-every %s\nset threads %s\nset checkpoints %s\ntrain\n' \
+          "$EPISODES" "$((EPISODES / 2))" "$cpus" "$HOME/same$i" | ./build/fern | tail -n 2
+      (cd "$HOME/same$i" && sha256sum [0-9]*.net [0-9]*.state | cut -c1-16,65- |
+          sed "s/^/run $i: /")
+  done
+  echo "== done"

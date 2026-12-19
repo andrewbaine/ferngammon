@@ -613,7 +613,7 @@ under a symlink. `make CCACHE=` builds without ccache.
 | `tools/sky/compare*` | Two arms paired by seed at equal hours, with matches; `compare-job*` on a VM |
 | `tools/sky/bench*` | `bench` on a VM, by backup, cube and threads         |
 | `tools/sky/check*` | `make asan`, `tsan` and `gcc` on a VM, by `make -j`, with the tree as it stands |
-| `tools/sky/gpu-*`  | GPU VMs: `gpu-check` the VM, `gpu-test` `make CUDA=1 test` and bench, `gpu-learn-rate` the learner's speed |
+| `tools/sky/gpu-*`  | GPU VMs: `gpu-check` the VM, `gpu-test` `make CUDA=1 test` and bench, `gpu-learn-rate` the learner's speed, `gpu-same` whether a type trains as g6.4xlarge does |
 | `tools/sky/ply-rate.yaml` | `train`'s speed on a GPU VM at each `train ply`, from the best nets |
 | `tools/sky/api.sh` | Brings up the SkyPilot API server's container before a launch |
 | `tools/sky/server.md` | The SkyPilot API server: login, AWS, version, setting it up |
@@ -882,6 +882,20 @@ checkpoint. This changes what training does: with S slots and a batch of
 B, every target of a step was made on the weights as the step began, up
 to S / B - 1 steps behind. `test_gpu` checks the GPU's values, and its
 steps for each optimizer, against the CPU's.
+
+A GPU arm (`tools/sky/arm-gpu.yaml`) runs on a g6.4xlarge or a
+gr6.4xlarge in us-east-1 or us-east-2, and a spot recovery may move it
+from one to the other. Both are an L4 with 16 vCPUs of AMD EPYC 7R13; gr6
+has twice the memory and, on 2026-12-19, about half the spot price
+($0.53 to $0.65 an hour against $0.99 to $1.05). Since a GPU run is
+deterministic per device model and fern is built `-march=native`, a type
+joins only once `tools/sky/gpu-same.yaml` trains to the same bits on it as
+on g6.4xlarge: on 2026-12-19 100,000 games of 512,512,256,256 by
+`gpu learn` gave the same checkpoints and states on both, twice each. No
+other type has been checked. In us-east-1 the account's quota of G spot
+vCPUs, which gr6 counts against too, stopped a fifth of these VMs on
+2026-12-19 (`MaxSpotInstanceCountExceeded`), so gr6 helps only in
+us-east-2, which ran short of capacity (`InsufficientInstanceCapacity`).
 
 Measured on a g6.4xlarge (an NVIDIA L4 and 16 vCPUs), 512,512,256,256,
 4096 slots, adam, batch 1024, in plies a second:
